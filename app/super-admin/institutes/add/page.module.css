@@ -1,0 +1,463 @@
+.pageContainer {
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - var(--header-height) - 12px);
+  overflow: hidden;
+  padding: 14px 24px 20px;
+  gap: 12px;
+  background: var(--color-bg);
+}
+
+.headerContainer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-shrink: 0;
+}
+
+.headerLeft {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.backButton {
+  display: inline-flex;
+  width: 34px;
+  height: 34px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: var(--color-primary-light);
+  color: var(--color-primary);
+  flex-shrink: 0;
+}
+
+.backButton svg {
+  width: 20px;
+  height: 20px;
+}
+
+.breadcrumb {
+  margin-bottom: 4px;
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.pageActions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.pageActions :global(.btn-outline),
+.pageActions :global(.btn-primary) {
+  height: 38px;
+  min-height: 38px;
+  border-radius: 8px;
+  padding: 0 16px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.formPanel {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow-y: auto;
+  overflow-x: hidden;
+  gap: 16px;
+  padding-bottom: 24px;
+}
+
+.section {
+  display: grid;
+  grid-template-columns: 244px minmax(0, 1fr);
+  column-gap: 24px;
+  padding: 20px 24px;
+  background: #fff;
+  border: 1px solid #f1f5f9;
+  border-radius: 10px;
+  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.05), 0 1px 2px -1px rgba(0, 0, 0, 0.05);
+  flex-shrink: 0;
+}
+
+.sectionTitle {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.sectionTitle > span {
+  display: inline-flex;
+  width: 20px;
+  height: 20px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--color-primary);
+  color: white;
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.sectionTitle h2 {
+  margin: 0;
+  color: #1e293b;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.sectionTitle p {
+  margin: 4px 0 0;
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+.gridFour {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px 16px;
+  min-width: 0;
+}
+
+.formField {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.formField > span,
+.logoField > span {
+  color: #334155;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.formField em {
+  color: var(--color-danger);
+  font-style: normal;
+  margin-left: 3px;
+}
+
+.fieldControl {
+  position: relative;
+  min-width: 0;
+}
+
+.fieldControl input,
+.fieldControl select,
+.fieldControl textarea {
+  width: 100%;
+  height: 38px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  outline: 0;
+  background: #fff;
+  color: #1e293b;
+  padding: 0 13px;
+  font-size: 13px;
+  font-weight: 500;
+  transition: all 0.15s ease-in-out;
+}
+
+.fieldControl select {
+  appearance: none;
+  padding-right: 36px;
+}
+
+.fieldControl textarea {
+  height: 60px;
+  resize: none;
+  padding-top: 9px;
+}
+
+.fieldControl input::placeholder,
+.fieldControl textarea::placeholder {
+  color: #94a3b8;
+}
+
+.fieldControl input:focus,
+.fieldControl select:focus,
+.fieldControl textarea:focus,
+.phoneInput:focus-within {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.1);
+}
+
+.controlIcon,
+.controlSuffix {
+  position: absolute;
+  right: 13px;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  color: #64748b;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.controlSuffix {
+  left: 13px;
+  right: auto;
+}
+
+.controlSuffix + input,
+.fieldControl:has(.controlSuffix) input {
+  padding-left: 39px;
+}
+
+.phoneInput {
+  display: grid;
+  grid-template-columns: 50px 18px minmax(0, 1fr);
+  align-items: center;
+  height: 38px;
+  overflow: hidden;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #fff;
+  transition: all 0.15s ease-in-out;
+}
+
+.phoneInput span {
+  display: flex;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.phoneInput svg {
+  width: 13px;
+  height: 13px;
+  color: #64748b;
+}
+
+.phoneInput input {
+  height: 100%;
+  border: 0;
+  border-left: 1px solid #cbd5e1;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.settingsSection {
+  padding-top: 20px;
+}
+
+.settingsGrid {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr 1.8fr 2.4fr;
+  align-items: flex-start;
+  gap: 16px;
+  min-width: 0;
+}
+
+.toggleFieldContainer {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.toggleLabel {
+  color: #334155;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.toggleControl {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  min-width: 0;
+}
+
+.toggleDescription {
+  color: #334155;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.switch {
+  position: relative;
+  display: inline-block;
+  width: 32px;
+  height: 18px;
+}
+
+.switch input {
+  width: 0;
+  height: 0;
+  opacity: 0;
+}
+
+.switch i {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: #cbd5e1;
+  cursor: pointer;
+}
+
+.switch i::before {
+  position: absolute;
+  content: "";
+  width: 12px;
+  height: 12px;
+  left: 3px;
+  top: 3px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.2);
+  transition: transform 0.18s ease;
+}
+
+.switch input:checked + i {
+  background: var(--color-primary);
+}
+
+.switch input:checked + i::before {
+  transform: translateX(14px);
+}
+
+.logoField {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.logoUploadBox {
+  display: flex;
+  width: 100%;
+  height: 58px;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  border: 1.5px dashed #cbd5e1;
+  border-radius: 8px;
+  background: #fff;
+  color: #475569;
+  cursor: pointer;
+  transition: all 0.15s ease-in-out;
+}
+
+.logoUploadBox:hover {
+  border-color: var(--color-primary);
+  background: #fcfcff;
+}
+
+.logoUploadIconWrapper {
+  display: inline-flex;
+  width: 66px;
+  height: 38px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: #f5f3ff;
+  color: var(--color-primary);
+  flex-shrink: 0;
+}
+
+.logoUploadIconWrapper svg {
+  width: 20px;
+  height: 20px;
+}
+
+.logoUploadBox strong,
+.logoUploadBox em {
+  display: block;
+  text-align: left;
+}
+
+.logoUploadBox strong {
+  font-size: 12px;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.logoUploadBox em {
+  margin-top: 3px;
+  color: #64748b;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 500;
+}
+
+@media (max-width: 1280px) {
+  .pageContainer {
+    padding: 14px 16px 20px;
+  }
+
+  .section {
+    grid-template-columns: 200px minmax(0, 1fr);
+    padding: 16px;
+  }
+
+  .gridFour {
+    gap: 12px 14px;
+  }
+
+  .settingsGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  .logoField {
+    grid-column: span 3;
+  }
+}
+
+@media (max-width: 768px) {
+  .headerContainer {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .headerLeft {
+    width: 100%;
+  }
+
+  .pageActions {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+  
+  .section {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  
+  .gridFour {
+    grid-template-columns: 1fr;
+  }
+  
+  .settingsGrid {
+    grid-template-columns: 1fr;
+  }
+  
+  .logoField {
+    grid-column: span 1;
+  }
+}

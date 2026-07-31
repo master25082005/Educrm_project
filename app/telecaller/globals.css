@@ -1,0 +1,162 @@
+@import "tailwindcss";
+
+
+:root {
+  --background: #f8fafc;
+  --foreground: #0f172a;
+}
+
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  margin: 0;
+  font-family: 'Inter', var(--font-sans);
+  font-weight: 500;
+}
+
+/* Custom Scrollbar Styles for elegant UI */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+/* EduCRM Layout Grid System */
+.edu-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+@media (max-width: 1024px) {
+  .edu-kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .edu-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.edu-row {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+  width: 100%;
+}
+
+.edu-span-1 {
+  grid-column: span 1 / span 1;
+}
+
+.edu-span-2 {
+  grid-column: span 2 / span 2;
+}
+
+.edu-span-3 {
+  grid-column: span 3 / span 3;
+}
+
+.edu-span-4 {
+  grid-column: span 4 / span 4;
+}
+
+.edu-span-5 {
+  grid-column: span 5 / span 5;
+}
+
+.edu-span-6 {
+  grid-column: span 6 / span 6;
+}
+
+.edu-span-7 {
+  grid-column: span 7 / span 7;
+}
+
+.edu-span-8 {
+  grid-column: span 8 / span 8;
+}
+
+.edu-span-9 {
+  grid-column: span 9 / span 9;
+}
+
+.edu-span-10 {
+  grid-column: span 10 / span 10;
+}
+
+.edu-span-11 {
+  grid-column: span 11 / span 11;
+}
+
+.edu-span-12 {
+  grid-column: span 12 / span 12;
+}
+
+.edu-card {
+  background-color: #ffffff;
+  border: 1px solid #f1f5f9;
+  border-radius: 1rem;
+  padding: 0.75rem;
+  box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+  display: flex;
+  flex-direction: column;
+}
+
+/* ── Responsive table scroll wrapper ── */
+.edu-table-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* ── Mobile: all edu-span-* go full width ── */
+@media (max-width: 767px) {
+  .edu-span-1, .edu-span-2, .edu-span-3,
+  .edu-span-4, .edu-span-5, .edu-span-6,
+  .edu-span-7, .edu-span-8, .edu-span-9,
+  .edu-span-10, .edu-span-11, .edu-span-12 {
+    grid-column: 1 / -1;
+  }
+
+  .edu-row {
+    grid-template-columns: 1fr;
+    gap: 0.5rem;
+  }
+
+  /* Page headers: wrap on small screens */
+  .edu-page-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.75rem;
+  }
+
+  .edu-page-header .edu-header-actions {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+}
+
+/* ── Tablet: side-by-side edu-span for wider spans ── */
+@media (min-width: 640px) and (max-width: 1023px) {
+  .edu-span-3, .edu-span-4 { grid-column: span 6 / span 6; }
+  .edu-span-5, .edu-span-6 { grid-column: span 6 / span 6; }
+  .edu-span-7, .edu-span-8 { grid-column: span 12 / span 12; }
+  .edu-span-9, .edu-span-10, .edu-span-11, .edu-span-12 { grid-column: span 12 / span 12; }
+}

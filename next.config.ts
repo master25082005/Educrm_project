@@ -1,7 +1,21 @@
-import type { NextConfig } from "next";
-
-const nextConfig: NextConfig = {
-  /* config options here */
+/** @type {import('next').NextConfig} */
+const nextConfig = {
+  reactStrictMode: true,
+  experimental: {
+    optimizePackageImports: [
+      "lucide-react",
+      "recharts",
+      "@supabase/supabase-js",
+      "framer-motion",
+      "react-icons",
+      "jspdf",
+      "xlsx",
+      "zustand"
+    ]
+  },
+  allowedDevOrigins: [
+    "casino-bobcat-chaos.ngrok-free.dev",
+  ],
 };
 
-export default nextConfig;
+module.exports = nextConfig;
