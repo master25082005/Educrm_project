@@ -28,58 +28,139 @@ import {
 } from 'lucide-react';
 
 interface FeedbackItem {
-  id: number;
+  id: number | string;
   title: string;
   description: string;
   category: 'Course Content' | 'Instructor' | 'Support' | 'Platform' | 'Suggestion';
   status: 'Under Review' | 'Resolved';
   date: string;
   time: string;
-  icon: React.ComponentType<any>;
-  iconBg: string;
-  iconColor: string;
+  rating?: number;
+  relatedTo?: string;
+  specificItem?: string;
+  feedbackType?: string;
+  responseRequired?: string;
 }
+
+const LOCAL_STORAGE_KEY = 'educrm_student_feedback_v2';
+
+const DEFAULT_FEEDBACKS: FeedbackItem[] = [
+  {
+    id: 'fb-seed-1',
+    title: 'Course Content Feedback - Full Stack React Project Examples',
+    description: 'Would love to have more real-world project modules covering Next.js App Router and Server Actions.',
+    category: 'Course Content',
+    status: 'Under Review',
+    date: 'Aug 02, 2026',
+    time: '11:20 AM',
+    rating: 5,
+    relatedTo: 'Course',
+    specificItem: 'Full Stack Project Workspace',
+    feedbackType: 'Suggestion',
+    responseRequired: 'yes'
+  },
+  {
+    id: 'fb-seed-2',
+    title: 'Platform Feedback - Dashboard Video Player Controls',
+    description: 'The video player playback speed control is working great! Thanks for adding 1.5x option.',
+    category: 'Platform',
+    status: 'Resolved',
+    date: 'Jul 28, 2026',
+    time: '04:45 PM',
+    rating: 5,
+    relatedTo: 'Platform',
+    specificItem: 'Other / Platform Itself',
+    feedbackType: 'Compliment',
+    responseRequired: 'no'
+  }
+];
+
+const getCategoryIconStyle = (category: string) => {
+  switch (category) {
+    case 'Course Content':
+      return { Icon: BookOpen, iconBg: 'bg-purple-50 border-purple-100', iconColor: 'text-purple-600' };
+    case 'Instructor':
+      return { Icon: User, iconBg: 'bg-blue-50 border-blue-100', iconColor: 'text-blue-600' };
+    case 'Support':
+      return { Icon: Headphones, iconBg: 'bg-orange-50 border-orange-100', iconColor: 'text-orange-600' };
+    case 'Platform':
+      return { Icon: Layout, iconBg: 'bg-pink-50 border-pink-100', iconColor: 'text-pink-600' };
+    default:
+      return { Icon: Lightbulb, iconBg: 'bg-emerald-50 border-emerald-100', iconColor: 'text-emerald-600' };
+  }
+};
 
 export default function FeedbackPage() {
   // Feedbacks state
   const [feedbacks, setFeedbacks] = useState<FeedbackItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [successToast, setSuccessToast] = useState<string | null>(null);
 
-  useEffect(() => {
-    const fetchFeedbacks = async () => {
-      setLoading(true);
-      const { data } = await supabase
+  const saveToLocalStorage = (items: FeedbackItem[]) => {
+    try {
+      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(items));
+    } catch (e) {
+      console.warn('LocalStorage save failed:', e);
+    }
+  };
+
+  const loadFromLocalStorage = (): FeedbackItem[] => {
+    try {
+      const stored = localStorage.getItem(LOCAL_STORAGE_KEY);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed;
+        }
+      }
+    } catch (e) {
+      console.warn('LocalStorage load failed:', e);
+    }
+    return DEFAULT_FEEDBACKS;
+  };
+
+  const fetchFeedbacks = async () => {
+    setLoading(true);
+    const localFeedbacks = loadFromLocalStorage();
+    setFeedbacks(localFeedbacks);
+
+    try {
+      const { data, error } = await supabase
         .from('feedback')
         .select('*')
         .eq('student_id', STUDENT_ID)
         .order('created_at', { ascending: false });
 
-      const categoryIconMap: Record<string, { icon: any; iconBg: string; iconColor: string }> = {
-        'Course Content': { icon: BookOpen, iconBg: 'bg-purple-50 border-purple-100', iconColor: 'text-purple-600' },
-        'Instructor': { icon: User, iconBg: 'bg-blue-50 border-blue-100', iconColor: 'text-blue-600' },
-        'Support': { icon: Headphones, iconBg: 'bg-orange-50 border-orange-100', iconColor: 'text-orange-600' },
-        'Platform': { icon: Layout, iconBg: 'bg-pink-50 border-pink-100', iconColor: 'text-pink-600' },
-        'Suggestion': { icon: Lightbulb, iconBg: 'bg-emerald-50 border-emerald-100', iconColor: 'text-emerald-600' },
-      };
-
-      if (data) {
-        setFeedbacks(data.map((f: any, idx: number) => {
-          const style = categoryIconMap[f.category] || categoryIconMap['Suggestion'];
-          const dt = new Date(f.created_at);
+      if (!error && data && data.length > 0) {
+        const mapped: FeedbackItem[] = data.map((f: any, idx: number) => {
+          const dt = new Date(f.created_at || Date.now());
           return {
-            id: idx + 1,
+            id: f.id || `fb-db-${idx}`,
             title: f.title,
             description: f.description,
-            category: f.category,
+            category: f.category || 'Suggestion',
             status: f.status || 'Under Review',
-            date: dt.toLocaleDateString(),
-            time: dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            ...style,
+            date: dt.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' }),
+            time: dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
           };
-        }));
+        });
+
+        const mergedMap = new Map<string | number, FeedbackItem>();
+        localFeedbacks.forEach(item => mergedMap.set(item.id, item));
+        mapped.forEach(item => mergedMap.set(item.id, item));
+        const mergedList = Array.from(mergedMap.values());
+
+        setFeedbacks(mergedList);
+        saveToLocalStorage(mergedList);
       }
+    } catch (err) {
+      console.warn('Supabase feedback fetch skipped, using LocalStorage:', err);
+    } finally {
       setLoading(false);
-    };
+    }
+  };
+
+  useEffect(() => {
     fetchFeedbacks();
   }, []);
 
@@ -150,51 +231,46 @@ export default function FeedbackPage() {
   };
 
   // Submit new feedback
-  const handleCreateFeedback = (e: React.FormEvent) => {
+  const handleCreateFeedback = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTitle.trim() || !newDescription.trim()) return;
 
-    let icon = BookOpen;
-    let iconBg = "bg-purple-50 border-purple-100";
-    let iconColor = "text-purple-600";
-
-    switch (newCategory) {
-      case 'Instructor':
-        icon = User;
-        iconBg = "bg-blue-50 border-blue-100";
-        iconColor = "text-blue-600";
-        break;
-      case 'Support':
-        icon = Headphones;
-        iconBg = "bg-orange-50 border-orange-100";
-        iconColor = "text-orange-600";
-        break;
-      case 'Platform':
-        icon = Layout;
-        iconBg = "bg-pink-50 border-pink-100";
-        iconColor = "text-pink-600";
-        break;
-      case 'Suggestion':
-        icon = Lightbulb;
-        iconBg = "bg-emerald-50 border-emerald-100";
-        iconColor = "text-emerald-600";
-        break;
-    }
-
+    const now = new Date();
     const newItem: FeedbackItem = {
-      id: Date.now(),
-      title: `${newCategory} Feedback - ${newTitle}`,
-      description: newDescription,
+      id: `fb-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      title: `${newCategory} Feedback - ${newTitle.trim()}`,
+      description: newDescription.trim(),
       category: newCategory,
       status: 'Under Review',
-      date: new Date().toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' }),
-      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      icon,
-      iconBg,
-      iconColor
+      date: now.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' }),
+      time: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      rating: newRating,
+      relatedTo: newRelatedTo,
+      specificItem: newSpecificItem,
+      feedbackType: newFeedbackType,
+      responseRequired: newResponseRequired
     };
 
-    setFeedbacks([newItem, ...feedbacks]);
+    // 1. Immediately update state & LocalStorage
+    setFeedbacks(prev => {
+      const updated = [newItem, ...prev];
+      saveToLocalStorage(updated);
+      return updated;
+    });
+
+    // 2. Background insert to Supabase if database table exists
+    try {
+      await supabase.from('feedback').insert([{
+        student_id: STUDENT_ID,
+        title: newItem.title,
+        description: newItem.description,
+        category: newItem.category,
+        status: 'Under Review'
+      }]);
+    } catch (err) {
+      console.warn('Database insert skipped, saved locally:', err);
+    }
+
     setNewTitle('');
     setNewDescription('');
     setNewCategory('Course Content');
@@ -204,6 +280,8 @@ export default function FeedbackPage() {
     setNewFeedbackType('Suggestion');
     setNewResponseRequired('yes');
     setAttachedFile(null);
+    setSuccessToast(`Feedback "${newItem.title}" submitted successfully!`);
+    setTimeout(() => setSuccessToast(null), 3500);
     setView('list');
   };
 
@@ -274,6 +352,19 @@ export default function FeedbackPage() {
           </button>
         )}
       </div>
+
+      {/* Success Notification Toast */}
+      {successToast && (
+        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-between shadow-xs mb-3 animate-in fade-in duration-200">
+          <div className="flex items-center gap-2">
+            <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+            <span>{successToast}</span>
+          </div>
+          <button onClick={() => setSuccessToast(null)} className="text-emerald-600 hover:text-emerald-900 font-bold ml-4">
+            ×
+          </button>
+        </div>
+      )}
 
       {view === 'list' ? (
         <>
@@ -362,13 +453,13 @@ export default function FeedbackPage() {
             <div className="overflow-y-auto divide-y divide-slate-100 flex-1 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
               {filteredFeedbacks.length > 0 ? (
                 filteredFeedbacks.map((item) => {
-                  const Icon = item.icon;
+                  const { Icon, iconBg, iconColor } = getCategoryIconStyle(item.category);
                   return (
                     <div key={item.id} className="p-4 flex items-center justify-between hover:bg-slate-50/40 transition-colors">
                       <div className="flex items-center gap-3.5 min-w-0 flex-1">
                         {/* Icon */}
-                        <div className={`h-8 w-8 rounded-full flex items-center justify-center border shrink-0 ${item.iconBg}`}>
-                          <Icon className={`h-4.5 w-4.5 ${item.iconColor}`} />
+                        <div className={`h-8 w-8 rounded-full flex items-center justify-center border shrink-0 ${iconBg}`}>
+                          <Icon className={`h-4.5 w-4.5 ${iconColor}`} />
                         </div>
 
                         {/* Meta & Description */}
