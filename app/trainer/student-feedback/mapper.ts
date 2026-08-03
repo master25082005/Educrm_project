@@ -32,39 +32,91 @@ export function formatTime(isoStr: string): string {
 }
 
 /**
- * Maps database row to FeedbackItem type.
+ * Derives a FeedbackItem.type value from the category column.
+ *
+ * Deployed category values: 'Course Content' | 'Instructor' | 'Support' |
+ *   'Platform' | 'Suggestion'
+ *
+ * Mapping rationale:
+ *   'Suggestion'   → 'Suggestion'  (exact match)
+ *   'Support'      → 'Issue'       (support requests imply a problem)
+ *   everything else → 'Positive'   (course/instructor/platform feedback)
+ */
+function categoryToType(category: string | null | undefined): FeedbackItem["type"] {
+  if (!category) return "Positive";
+  if (category === "Suggestion") return "Suggestion";
+  if (category === "Support") return "Issue";
+  return "Positive";
+}
+
+/**
+ * Derives a synthetic rating (1–5) from the category column.
+ *
+ * Since the deployed `feedback` table has no `rating` column, we synthesize
+ * one from the category for the UI charts that expect a numeric rating.
+ *   'Support'     → 2  (issue-type, below average)
+ *   'Suggestion'  → 3  (neutral improvement request)
+ *   everything else → 5  (positive feedback)
+ */
+function categoryToRating(category: string | null | undefined): number {
+  if (!category) return 5;
+  if (category === "Support") return 2;
+  if (category === "Suggestion") return 3;
+  return 5;
+}
+
+/**
+ * Maps a row from the deployed `public.feedback` table to a FeedbackItem.
+ *
+ * Deployed schema column → FeedbackItem field mapping:
+ *   row.title           → used as additional context (prepended to feedback text)
+ *   row.description     → feedback  (the main feedback text)
+ *   row.category        → type      (via categoryToType)
+ *   row.category        → rating    (via categoryToRating — no real rating column)
+ *   row.status          → (not directly surfaced in UI, retained for reference)
+ *   student.name        → name
+ *   student.username    → email fallback (enrollment ID, not auth email)
+ *   student.batch       → batch
+ *   student.course      → course
+ *
+ * Non-existent in deployed schema (always default):
+ *   rating column       → synthesized from category
+ *   feedback_replies    → always empty array (table does not exist)
+ *   profile_photo_path  → pravatar CDN fallback
  */
 export function mapFeedbackItem(row: any): FeedbackItem {
+  // ── Student fields ─────────────────────────────────────────────────────────
+  // The query joins students via the FK feedback.student_id → students.username.
   const student = Array.isArray(row.students) ? row.students[0] : row.students;
-  const profile = student?.student_profiles;
-  const user = Array.isArray(profile) ? profile[0]?.users : profile?.users;
-  
-  const studentName = user?.full_name ?? "Student";
-  const studentEmail = user?.email ?? "student@educrm.com";
-  const avatarUrl = user?.profile_photo_path ?? `https://i.pravatar.cc/150?u=${row.id}`;
 
-  const batch = Array.isArray(row.batches) ? row.batches[0] : row.batches;
-  const course = batch?.courses;
-  const batchName = batch?.name ?? "No Batch";
-  const courseName = Array.isArray(course) ? course[0]?.name : (course?.name ?? "No Course");
+  const studentName: string = student?.name ?? "Student";
+  // username is an enrollment ID (e.g. "ENR-2026-0001"), not an email.
+  // It is used as a display fallback — the auth emailMap enrichment in
+  // actions.ts will override this when a matching auth user ID is found.
+  const studentEmail: string = student?.username ?? "student@educrm.com";
+  const avatarUrl: string = `https://i.pravatar.cc/150?u=${row.id}`;
 
-  // Determine feedback type tab category
-  const rating = row.rating ?? 5;
-  let type: FeedbackItem['type'] = 'Positive';
-  if (rating === 3) type = 'Suggestion';
-  else if (rating <= 2) type = 'Issue';
+  // ── Batch / course ─────────────────────────────────────────────────────────
+  const batchName: string = student?.batch ?? "No Batch";
+  const courseName: string = student?.course ?? "No Course";
 
-  // Map replies relation
-  const rawReplies = row.feedback_replies || [];
-  const replies: FeedbackReply[] = rawReplies.map((r: any) => {
-    const replier = Array.isArray(r.users) ? r.users[0] : r.users;
-    return {
-      id: r.id,
-      message: r.message ?? "",
-      repliedBy: replier?.full_name ?? "Trainer",
-      date: formatDate(r.created_at)
-    };
-  });
+  // ── Type and rating ────────────────────────────────────────────────────────
+  // The deployed table has `category` but no `rating` or `feedback_type`.
+  const category: string | undefined = row.category;
+  const type = categoryToType(category);
+  const rating = categoryToRating(category);
+
+  // ── Feedback text ──────────────────────────────────────────────────────────
+  // `description` is the feedback body. `title` provides additional context.
+  const feedbackText: string =
+    row.title
+      ? `${row.title}${row.description ? ` — ${row.description}` : ""}`
+      : row.description ?? "";
+
+  // ── Replies ────────────────────────────────────────────────────────────────
+  // `feedback_replies` does not exist in the deployed database (PGRST205).
+  // Always default to empty — no join is performed in the query.
+  const replies: FeedbackReply[] = [];
 
   return {
     id: row.id,
@@ -72,12 +124,12 @@ export function mapFeedbackItem(row: any): FeedbackItem {
     email: studentEmail,
     batch: batchName,
     course: courseName,
-    feedback: row.message ?? "",
+    feedback: feedbackText,
     rating,
     type,
     date: formatDate(row.created_at),
     time: formatTime(row.created_at),
     avatar: avatarUrl,
-    replies
+    replies,
   };
 }
