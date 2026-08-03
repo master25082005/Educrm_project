@@ -1,18 +1,5 @@
-import React from "react";
-import MessagesClient from "./MessagesClient";
-import { getTrainerConversationsList } from "./actions";
+import MessagesPage from "@/components/messages/MessagesPage";
 
-export default async function Page() {
-  // Pre-load the first page of conversation lists in parallel on the server
-  const res = await getTrainerConversationsList({
-    page: 1,
-    limit: 10
-  });
-
-  return (
-    <MessagesClient
-      initialConversations={res.conversations}
-      initialTotal={res.totalCount}
-    />
-  );
+export default function Page() {
+  return <MessagesPage />;
 }
