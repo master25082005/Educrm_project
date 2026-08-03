@@ -25,12 +25,13 @@ export default function Sidebar({ onLinkClick }: SidebarProps) {
       localStorage.removeItem("crm_user");
       localStorage.removeItem("telecaller_session");
       localStorage.removeItem("student_id");
+      localStorage.removeItem("educrm_auth_user");
     }
     setUser(null);
     try {
       await supabase.auth.signOut();
     } catch (e) {}
-    router.push("/");
+    window.location.href = "/login";
   };
 
   // Dynamically match user role based on current pathname

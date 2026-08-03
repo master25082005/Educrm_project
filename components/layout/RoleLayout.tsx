@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect } from "react";
 import * as Icons from "lucide-react";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useUIStore } from "@/store/uiStore";
 import { ROLES } from "@/config/roles";
 import { cn } from "@/lib/utils/cn";
@@ -68,8 +68,24 @@ function buildGrid(year: number, month: number): (number | null)[] {
 
 export default function RoleLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const { sidebarOpen, toggleSidebar } = useUIStore();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [isAuthVerified, setIsAuthVerified] = useState(false);
+
+  // Authentication protection check
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const crmUser = localStorage.getItem("crm_user");
+      const tcSession = localStorage.getItem("telecaller_session");
+      if (!crmUser && !tcSession) {
+        setIsAuthVerified(false);
+        router.replace("/login");
+        return;
+      }
+      setIsAuthVerified(true);
+    }
+  }, [pathname, router]);
 
   // States for Date Range Selector
   const [startDate, setStartDate] = useState<Date>(new Date(2025, 4, 16)); // May 16, 2025
@@ -190,6 +206,16 @@ export default function RoleLayout({ children }: { children: React.ReactNode }) 
   const dashboardTitle = roleTitles[currentRole] || "Dashboard";
   const userDetails = roleUsernames[currentRole] || { name: "User", shortName: "User", label: "Dashboard", initials: "US", overviewText: "portal" };
   const avatarUrl = roleAvatars[currentRole] || "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150";
+  if (!isAuthVerified) {
+    return (
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
+          <p className="text-xs font-bold text-slate-400">Verifying session...</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 flex">

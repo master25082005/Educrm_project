@@ -1,31 +1,51 @@
-import { redirect } from "next/navigation";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+"use client";
 
-// ─── Role → Dashboard path mapping ────────────────────────────────────────────
+import { useEffect } from "react";
+import { useRouter } from "next/navigation";
+
 const ROLE_DASHBOARD_MAP: Record<string, string> = {
-  trainer: "/trainer/dashboard",
-  institute_admin: "/institution-admin/dashboard",
+  student: "/student/dashboard",
   super_admin: "/super-admin/dashboard",
-  student: "/login",
+  institution_owner: "/institution-owner/dashboard",
+  institution_admin: "/institution-admin/dashboard",
+  branch_manager: "/branch-manager/dashboard",
+  admission_manager: "/admission-manager/dashboard",
+  accountant: "/accountant/dashboard",
+  telecaller: "/telecaller/dashboard",
+  trainer: "/trainer/dashboard",
 };
 
-export default async function HomePage() {
-  const supabase = await createSupabaseServerClient();
+export default function HomePage() {
+  const router = useRouter();
 
-  // Check session
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const storedUser = localStorage.getItem("crm_user");
+      if (storedUser) {
+        try {
+          const user = JSON.parse(storedUser);
+          if (user && user.role) {
+            const roleKey = user.role.toLowerCase().replace(/ /g, "_");
+            const targetPath = ROLE_DASHBOARD_MAP[roleKey] || "/student/dashboard";
+            router.replace(targetPath);
+            return;
+          }
+        } catch (e) {}
+      }
 
-  if (!user) {
-    redirect("/login");
-  }
+      const telecallerSession = localStorage.getItem("telecaller_session");
+      if (telecallerSession) {
+        router.replace("/telecaller/dashboard");
+        return;
+      }
+    }
 
-  // Resolve role via the pre-built DB function (no JOIN in app code)
-  const { data: role } = await supabase.rpc("current_user_role");
+    router.replace("/login");
+  }, [router]);
 
-  const dashboardPath =
-    (role && ROLE_DASHBOARD_MAP[role as string]) ?? "/login";
-
-  redirect(dashboardPath);
+  return (
+    <div className="min-h-screen bg-[#090D16] flex items-center justify-center">
+      <div className="w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
+    </div>
+  );
 }

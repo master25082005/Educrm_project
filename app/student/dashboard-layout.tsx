@@ -65,11 +65,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     avatar: "https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=facearea&facepad=2&w=256&h=256&q=80"
   });
 
+  const [isCheckingAuth, setIsCheckingAuth] = useState(true);
+
   useEffect(() => {
     const verifyStudentAccess = async () => {
       // 1. Check local session
       if (typeof window !== "undefined") {
         const crmUserStr = localStorage.getItem("crm_user");
+        const studentIdStr = localStorage.getItem("student_id");
         if (crmUserStr) {
           try {
             const user = JSON.parse(crmUserStr);
@@ -88,11 +91,15 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               setStudentInfo({
                 name: user.name,
                 email: user.email || "student@educrm.ai",
-                avatar: "https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=facearea&facepad=2&w=256&h=256&q=80"
+                avatar: user.avatar || "https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=facearea&facepad=2&w=256&h=256&q=80"
               });
+              setIsCheckingAuth(false);
               return;
             }
           } catch (e) {}
+        } else if (studentIdStr) {
+          setIsCheckingAuth(false);
+          return;
         }
 
         const telecallerSession = localStorage.getItem("telecaller_session");
@@ -103,41 +110,47 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       }
 
       // 2. Check Supabase Auth session
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session?.user) {
-        const email = session.user.email?.toLowerCase().trim() || "";
-        const role = session.user.user_metadata?.role;
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (session?.user) {
+          const email = session.user.email?.toLowerCase().trim() || "";
+          const role = session.user.user_metadata?.role;
 
-        if (role && role !== "Student") {
-          if (role === "Admission Manager") {
-            router.replace("/admission-manager/dashboard");
-            return;
-          } else if (role === "Telecaller") {
-            router.replace("/telecaller/dashboard");
-            return;
-          } else if (role === "Accountant") {
-            router.replace("/accountant/dashboard");
+          if (role && role !== "Student") {
+            if (role === "Admission Manager") {
+              router.replace("/admission-manager/dashboard");
+              return;
+            } else if (role === "Telecaller") {
+              router.replace("/telecaller/dashboard");
+              return;
+            } else if (role === "Accountant") {
+              router.replace("/accountant/dashboard");
+              return;
+            }
+          }
+
+          const { data: studentDb } = await supabase
+            .from("students")
+            .select("name, email, avatar_url")
+            .eq("email", email)
+            .maybeSingle();
+
+          if (studentDb) {
+            setStudentInfo({
+              name: studentDb.name,
+              email: studentDb.email || email,
+              avatar: studentDb.avatar_url && !studentDb.avatar_url.startsWith("PWD:")
+                ? studentDb.avatar_url
+                : "https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=facearea&facepad=2&w=256&h=256&q=80"
+            });
+            setIsCheckingAuth(false);
             return;
           }
         }
+      } catch (e) {}
 
-        // Load student record from DB
-        const { data: studentDb } = await supabase
-          .from("students")
-          .select("name, email, avatar_url")
-          .eq("email", email)
-          .maybeSingle();
-
-        if (studentDb) {
-          setStudentInfo({
-            name: studentDb.name,
-            email: studentDb.email || email,
-            avatar: studentDb.avatar_url && !studentDb.avatar_url.startsWith("PWD:")
-              ? studentDb.avatar_url
-              : "https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=facearea&facepad=2&w=256&h=256&q=80"
-          });
-        }
-      }
+      // 3. No valid session found — redirect to login page
+      router.replace("/login");
     };
 
     verifyStudentAccess();
@@ -151,8 +164,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       localStorage.removeItem("crm_user");
       localStorage.removeItem("student_id");
       localStorage.removeItem("telecaller_session");
+      localStorage.removeItem("educrm_auth_user");
     }
-    router.push("/");
+    window.location.href = "/login";
   };
 
   const navigationGroups: SidebarGroup[] = [
@@ -209,6 +223,17 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     }
     return pathname.startsWith(href);
   };
+
+  if (isCheckingAuth) {
+    return (
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
+          <p className="text-xs font-bold text-slate-400">Verifying session...</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="h-screen bg-[#f8fafc] text-slate-800 flex font-sans overflow-hidden">
