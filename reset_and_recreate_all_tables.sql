@@ -358,6 +358,23 @@ CREATE TABLE public.study_materials (
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
+-- 18b. Student Documents Table
+CREATE TABLE public.student_documents (
+    id VARCHAR(100) PRIMARY KEY,
+    student_id VARCHAR(50) REFERENCES public.students(username) ON DELETE CASCADE,
+    name VARCHAR(255) NOT NULL,
+    subtext VARCHAR(255),
+    category VARCHAR(100),
+    file_type VARCHAR(20),
+    academic_year VARCHAR(50),
+    uploaded_by VARCHAR(100),
+    uploaded_role VARCHAR(50),
+    avatar_color VARCHAR(100),
+    size VARCHAR(50),
+    downloads_count INTEGER DEFAULT 0,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
 -- 19. Feedback Table
 CREATE TABLE public.feedback (
     id SERIAL PRIMARY KEY,

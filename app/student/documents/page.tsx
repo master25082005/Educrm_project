@@ -48,7 +48,58 @@ interface DocumentItem {
   uploadedTime: string;
   size: string;
   downloads: number;
+  fileDataUrl?: string;
 }
+
+const LOCAL_STORAGE_KEY = 'educrm_student_documents_v2';
+
+const DEFAULT_DOCUMENTS: DocumentItem[] = [
+  {
+    id: 'doc-seed-1',
+    name: 'Government ID & Identity Verification',
+    subtext: 'Personal ID Document',
+    category: 'Personal',
+    fileType: 'PDF',
+    academicYear: 'N/A',
+    uploadedBy: 'Ramesh Sharma',
+    uploadedRole: 'You',
+    avatarColor: 'bg-indigo-100 text-indigo-700',
+    uploadedOn: 'Aug 01, 2026',
+    uploadedTime: '10:30 AM',
+    size: '2.4 MB',
+    downloads: 3
+  },
+  {
+    id: 'doc-seed-2',
+    name: 'Class 10th & 12th Marksheets',
+    subtext: 'Academic Qualifications',
+    category: 'Academic',
+    fileType: 'PDF',
+    academicYear: '1st Year',
+    uploadedBy: 'System',
+    uploadedRole: 'System',
+    avatarColor: 'bg-emerald-100 text-emerald-700',
+    uploadedOn: 'Jul 25, 2026',
+    uploadedTime: '02:15 PM',
+    size: '3.8 MB',
+    downloads: 5
+  },
+  {
+    id: 'doc-seed-3',
+    name: 'Semester Enrolment Fee Receipt',
+    subtext: 'Financial Payment Voucher',
+    category: 'Financial',
+    fileType: 'PDF',
+    academicYear: 'N/A',
+    uploadedBy: 'Accounts Dept',
+    uploadedRole: 'Admin',
+    avatarColor: 'bg-amber-100 text-amber-700',
+    uploadedOn: 'Jul 20, 2026',
+    uploadedTime: '11:00 AM',
+    size: '1.1 MB',
+    downloads: 2
+  }
+];
 
 export default function DocumentsPage() {
   const [activeTab, setActiveTab] = useState<'All' | 'My' | 'Shared' | 'Recent' | 'Important'>('All');
@@ -58,6 +109,7 @@ export default function DocumentsPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [successToast, setSuccessToast] = useState<string | null>(null);
 
   // Upload modal states
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
@@ -69,19 +121,56 @@ export default function DocumentsPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
 
-  // Fetch documents from Supabase
-  const fetchDocuments = async () => {
+  const saveToLocalStorage = (docs: DocumentItem[]) => {
     try {
-      setLoading(true);
+      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(docs));
+    } catch (e) {
+      console.warn('LocalStorage save failed:', e);
+    }
+  };
+
+  const loadFromLocalStorage = (): DocumentItem[] => {
+    try {
+      const stored = localStorage.getItem(LOCAL_STORAGE_KEY);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed;
+        }
+      }
+    } catch (e) {
+      console.warn('LocalStorage load failed:', e);
+    }
+    return DEFAULT_DOCUMENTS;
+  };
+
+  const readFileAsDataUrl = (file: File): Promise<string> => {
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        resolve((reader.result as string) || '');
+      };
+      reader.onerror = () => {
+        resolve('');
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
+  // Fetch documents with LocalStorage persistence fallback
+  const fetchDocuments = async () => {
+    setLoading(true);
+    const localDocs = loadFromLocalStorage();
+    setDocuments(localDocs);
+
+    try {
       const { data, error } = await supabase
         .from('student_documents')
         .select('*')
         .or(`student_id.eq.${STUDENT_ID},student_id.is.null`)
         .order('created_at', { ascending: false });
 
-      if (error) {
-        console.warn('Error querying student_documents from Supabase:', error);
-      } else if (data) {
+      if (!error && data && data.length > 0) {
         const mapped: DocumentItem[] = data.map((item: any) => ({
           id: item.id || `doc-${Date.now()}-${Math.random()}`,
           name: item.name || item.title || 'Document File',
@@ -95,12 +184,21 @@ export default function DocumentsPage() {
           uploadedOn: item.created_at ? new Date(item.created_at).toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' }) : 'Today',
           uploadedTime: item.created_at ? new Date(item.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Just now',
           size: item.size || '1.5 MB',
-          downloads: Number(item.downloads_count) || 0
+          downloads: Number(item.downloads_count) || 0,
+          fileDataUrl: item.file_data_url
         }));
-        setDocuments(mapped);
+
+        // Merge Supabase items with LocalStorage items
+        const mergedMap = new Map<string, DocumentItem>();
+        localDocs.forEach(d => mergedMap.set(d.id, d));
+        mapped.forEach(d => mergedMap.set(d.id, d));
+        const mergedList = Array.from(mergedMap.values());
+
+        setDocuments(mergedList);
+        saveToLocalStorage(mergedList);
       }
     } catch (err) {
-      console.warn('Unexpected error fetching documents:', err);
+      console.warn('Supabase document query fallback used:', err);
     } finally {
       setLoading(false);
     }
@@ -109,16 +207,20 @@ export default function DocumentsPage() {
   useEffect(() => {
     fetchDocuments();
 
-    const channel = supabase
-      .channel('student-documents-realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'student_documents' }, () => {
-        fetchDocuments();
-      })
-      .subscribe();
+    try {
+      const channel = supabase
+        .channel('student-documents-realtime')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'student_documents' }, () => {
+          fetchDocuments();
+        })
+        .subscribe();
 
-    return () => {
-      supabase.removeChannel(channel);
-    };
+      return () => {
+        supabase.removeChannel(channel);
+      };
+    } catch (e) {
+      // Realtime subscription optional
+    }
   }, []);
 
   // Filter Logic
@@ -173,61 +275,72 @@ export default function DocumentsPage() {
     e.preventDefault();
     if (!uploadDocName.trim()) return;
 
-    let ext = 'PDF';
-    if (uploadFile) {
-      ext = uploadFile.name.split('.').pop()?.toUpperCase() || 'PDF';
-    }
-    if (!['PDF', 'JPG', 'XLSX', 'DOCX'].includes(ext)) {
-      ext = 'PDF';
-    }
-
     setIsSubmitting(true);
-    const fileSizeText = uploadFile ? `${(uploadFile.size / (1024 * 1024)).toFixed(1)} MB` : "1.2 MB";
 
-    const newDocRecord = {
-      student_id: STUDENT_ID,
+    let ext: DocumentItem['fileType'] = 'PDF';
+    let fileDataUrl = '';
+
+    if (uploadFile) {
+      const parsedExt = uploadFile.name.split('.').pop()?.toUpperCase() || 'PDF';
+      if (['PDF', 'JPG', 'JPEG', 'PNG', 'XLSX', 'DOCX'].includes(parsedExt)) {
+        if (parsedExt === 'JPEG' || parsedExt === 'PNG') ext = 'JPG';
+        else ext = parsedExt as DocumentItem['fileType'];
+      }
+      try {
+        fileDataUrl = await readFileAsDataUrl(uploadFile);
+      } catch (err) {
+        console.warn('File reading exception:', err);
+      }
+    }
+
+    const fileSizeText = uploadFile ? `${(uploadFile.size / (1024 * 1024)).toFixed(1)} MB` : "1.2 MB";
+    const docId = `doc-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    const now = new Date();
+
+    const newDocItem: DocumentItem = {
+      id: docId,
       name: uploadDocName.trim(),
-      subtext: `${uploadCategory} Document`,
+      subtext: uploadCategory + " Document",
       category: uploadCategory,
-      file_type: ext,
-      academic_year: uploadAcademicYear,
-      uploaded_by: "Student User",
-      uploaded_role: "You",
-      avatar_color: "bg-indigo-100 text-indigo-700",
+      fileType: ext,
+      academicYear: uploadAcademicYear,
+      uploadedBy: "Ramesh Sharma",
+      uploadedRole: "You",
+      avatarColor: "bg-indigo-100 text-indigo-700",
+      uploadedOn: now.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' }),
+      uploadedTime: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       size: fileSizeText,
-      downloads_count: 0
+      downloads: 0,
+      fileDataUrl: fileDataUrl
     };
 
+    // 1. Immediately update React state and LocalStorage for zero data loss
+    setDocuments(prev => {
+      const updated = [newDocItem, ...prev];
+      saveToLocalStorage(updated);
+      return updated;
+    });
+
+    // 2. Attempt background insert to Supabase if database table exists
     try {
-      const { data, error } = await supabase
-        .from('student_documents')
-        .insert([newDocRecord])
-        .select('*');
-
-      if (error) {
-        console.warn('Database insert error in student_documents, adding locally:', error);
-      }
-
-      // Add to state immediately
-      const newDocItem: DocumentItem = {
-        id: data && data[0] ? data[0].id : `doc-${Date.now()}`,
-        name: uploadDocName,
-        subtext: uploadCategory + " Document",
+      const newDocRecord = {
+        id: docId,
+        student_id: STUDENT_ID,
+        name: uploadDocName.trim(),
+        subtext: `${uploadCategory} Document`,
         category: uploadCategory,
-        fileType: ext as any,
-        academicYear: uploadAcademicYear,
-        uploadedBy: "Student User",
-        uploadedRole: "You",
-        avatarColor: "bg-indigo-100 text-indigo-700",
-        uploadedOn: new Date().toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' }),
-        uploadedTime: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        file_type: ext,
+        academic_year: uploadAcademicYear,
+        uploaded_by: "Ramesh Sharma",
+        uploaded_role: "You",
+        avatar_color: "bg-indigo-100 text-indigo-700",
         size: fileSizeText,
-        downloads: 0
+        downloads_count: 0
       };
 
-      setDocuments(prev => [newDocItem, ...prev]);
+      await supabase.from('student_documents').insert([newDocRecord]);
     } catch (err) {
-      console.warn('Unexpected upload error:', err);
+      console.warn('Database sync skipped, saved locally:', err);
     } finally {
       setIsSubmitting(false);
       setUploadDocName('');
@@ -235,6 +348,9 @@ export default function DocumentsPage() {
       setUploadAcademicYear('N/A');
       setUploadFile(null);
       setIsUploadModalOpen(false);
+
+      setSuccessToast(`Document "${newDocItem.name}" uploaded successfully!`);
+      setTimeout(() => setSuccessToast(null), 3500);
     }
   };
 
@@ -244,18 +360,40 @@ export default function DocumentsPage() {
       e.stopPropagation();
     }
 
+    setDocuments(prev => {
+      const updated = prev.filter(d => d.id !== id);
+      saveToLocalStorage(updated);
+      return updated;
+    });
+
     try {
       await supabase.from('student_documents').delete().eq('id', id);
     } catch (err) {
-      console.warn('Error deleting document:', err);
+      console.warn('Database delete skipped:', err);
     }
-    setDocuments(prev => prev.filter(d => d.id !== id));
   };
 
   const handleDownloadDocument = (docItem: DocumentItem, e?: React.MouseEvent) => {
     if (e) {
       e.preventDefault();
       e.stopPropagation();
+    }
+
+    setDocuments(prev => {
+      const updated = prev.map(d => d.id === docItem.id ? { ...d, downloads: d.downloads + 1 } : d);
+      saveToLocalStorage(updated);
+      return updated;
+    });
+
+    if (docItem.fileDataUrl) {
+      const link = document.createElement('a');
+      link.href = docItem.fileDataUrl;
+      const fileExt = docItem.fileType.toLowerCase();
+      link.download = `${docItem.name.replace(/\s+/g, '_')}.${fileExt}`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      return;
     }
 
     const pdf = new jsPDF();
@@ -380,11 +518,24 @@ export default function DocumentsPage() {
           <div>
             <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight leading-tight">Documents</h1>
             <p className="text-xs sm:text-sm text-slate-500 font-medium mt-0.5">
-              Store and manage all your important documents securely with Supabase persistence.
+              Store and manage all your important documents securely with persistence.
             </p>
           </div>
         </div>
       </div>
+
+      {/* Success Notification Toast */}
+      {successToast && (
+        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-between shadow-xs animate-in fade-in duration-200">
+          <div className="flex items-center gap-2">
+            <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+            <span>{successToast}</span>
+          </div>
+          <button onClick={() => setSuccessToast(null)} className="text-emerald-600 hover:text-emerald-900 font-bold ml-4">
+            ×
+          </button>
+        </div>
+      )}
 
       {/* Metric Cards Row */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 flex-shrink-0 mb-2">
