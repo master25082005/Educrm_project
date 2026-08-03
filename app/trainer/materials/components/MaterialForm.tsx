@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { 
   ArrowLeft, 
@@ -10,7 +10,6 @@ import {
   AlertCircle, 
   Save, 
   Link as LinkIcon,
-  BookOpen,
   Eye,
   Lock,
   Layers,
@@ -66,11 +65,23 @@ export default function MaterialForm({
   const [file, setFile] = useState<File | null>(null);
   const [existingFile, setExistingFile] = useState<ExistingFile | null>(initialValues?.existingFile ?? null);
   const [isExistingFileRemoved, setIsExistingFileRemoved] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
 
   // Submission processing states
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [validationErrors, setValidationErrors] = useState<Record<string, string>>({});
   const [generalError, setGeneralError] = useState<string | null>(null);
+
+  // Keyboard navigation: Go back on Escape keypress
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        router.back();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [router]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!e.target.files || e.target.files.length === 0) return;
@@ -122,9 +133,39 @@ export default function MaterialForm({
     setValidationErrors({});
     setGeneralError(null);
 
+    // Client-side fields checking
+    const errors: Record<string, string> = {};
+    if (!title || title.trim() === "") {
+      errors.title = "Title is required.";
+    }
+    if (!classId || classId.trim() === "") {
+      errors.classId = "Class selection is required.";
+    }
+    if (sourceType === "url") {
+      if (!externalUrl || externalUrl.trim() === "") {
+        errors.externalUrl = "External URL is required.";
+      } else {
+        try {
+          new URL(externalUrl);
+        } catch (e) {
+          errors.externalUrl = "Please provide a valid URL format.";
+        }
+      }
+    } else if (sourceType === "file") {
+      if (!file && !existingFile) {
+        errors.file = "Please upload a resource file.";
+      }
+    }
+
+    if (Object.keys(errors).length > 0) {
+      setValidationErrors(errors);
+      setIsSubmitting(false);
+      return;
+    }
+
     const formData = new FormData();
-    formData.append("title", title);
-    formData.append("description", description);
+    formData.append("title", title.trim());
+    formData.append("description", description.trim());
     formData.append("classId", classId);
     formData.append("materialType", materialType);
     formData.append("sourceType", sourceType);
@@ -136,7 +177,7 @@ export default function MaterialForm({
     }
 
     if (sourceType === "url") {
-      formData.append("externalUrl", externalUrl);
+      formData.append("externalUrl", externalUrl.trim());
     } else if (sourceType === "file") {
       if (file) {
         formData.append("file", file);
@@ -172,28 +213,27 @@ export default function MaterialForm({
     <div className="flex flex-col h-full w-full gap-6 text-[#1E293B] font-inter select-none">
       
       {/* Header Row */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-4">
-          <button 
-            type="button"
-            onClick={() => router.back()}
-            className="p-2 rounded-lg bg-white border border-[#e2e8f0] text-[#64748B] hover:text-[#1E1B4B] hover:bg-slate-50 transition-all duration-300 hover:border-[#5D2DF5] hover:shadow-md cursor-pointer"
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </button>
-          <div>
-            <div className="flex items-center gap-1.5 text-[8.5px] font-bold text-[#64748B] tracking-wider uppercase">
-              <span>Materials</span>
-              <span>&gt;</span>
-              <span className="text-[#07104d]">{mode === "create" ? "Create" : "Edit"}</span>
-            </div>
-            <h2 className="text-[17px] font-extrabold text-[#07104d] tracking-tight mt-0.5">{pageTitle}</h2>
+      <div className="flex items-center gap-4 flex-shrink-0">
+        <button 
+          type="button"
+          aria-label="Go back"
+          onClick={() => router.back()}
+          className="p-2 rounded-lg bg-white border border-[#E2E8F0] text-[#64748B] hover:text-[#1E1B4B] hover:bg-slate-55 transition-all duration-200 hover:border-[#613AF5]/40 hover:shadow-xs cursor-pointer flex items-center justify-center"
+        >
+          <ArrowLeft className="w-5 h-5 text-slate-700" />
+        </button>
+        <div>
+          <div className="flex items-center gap-1.5 text-[8.5px] font-black text-slate-400 tracking-wider uppercase">
+            <span>Materials</span>
+            <span>&gt;</span>
+            <span className="text-[#1E1B4B]">{mode === "create" ? "Create" : "Edit"}</span>
           </div>
+          <h2 className="text-[17px] font-extrabold text-[#1E1B4B] tracking-tight mt-0.5 leading-none">{pageTitle}</h2>
         </div>
       </div>
 
       {generalError && (
-        <div className="bg-rose-50 border border-rose-100 rounded-xl p-4 flex items-start gap-3 text-rose-700">
+        <div className="bg-rose-50 border border-rose-100 rounded-xl p-4 flex items-start gap-3 text-rose-700 flex-shrink-0">
           <AlertCircle className="w-5 h-5 flex-shrink-0 text-rose-500 mt-0.5" />
           <div className="text-[11.5px] font-bold">
             <span className="block font-black text-rose-900 mb-0.5">System Error</span>
@@ -203,29 +243,30 @@ export default function MaterialForm({
       )}
 
       {/* Main split form container */}
-      <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
+      <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch flex-grow min-h-0">
         
         {/* Left Column: Metadata Inputs */}
-        <div className="lg:col-span-2 space-y-5">
-          <div className="bg-white border border-slate-100 rounded-xl p-5 shadow-xs space-y-4">
+        <div className="lg:col-span-2 bg-white border border-[#E2E8F0] rounded-2xl p-5 shadow-xs flex flex-col justify-between hover:border-[#613AF5]/40 transition-all duration-300">
+          <div className="space-y-4.5">
             
             {/* Title field */}
             <div className="flex flex-col gap-1.5 text-left">
-              <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Title *</label>
+              <label htmlFor="material-title" className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Title *</label>
               <input
+                id="material-title"
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="E.g. Lecture 5: Advanced Database Normalization"
                 className={cn(
-                  "px-3.5 py-2 text-[12px] font-medium border rounded-lg bg-[#FAF9FF] outline-hidden focus:border-[#5D2DF5] focus:bg-white transition-all shadow-inner",
-                  validationErrors.title ? "border-rose-300 focus:border-rose-500" : "border-slate-200"
+                  "block w-full h-10 px-3 border rounded-xl text-[11px] font-semibold text-[#1E293B] bg-white placeholder:text-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] transition-all",
+                  validationErrors.title 
+                    ? "border-rose-300 focus:border-rose-500 focus:ring-rose-500/20" 
+                    : "border-[#E2E8F0]"
                 )}
-                required
               />
               {validationErrors.title && (
-                <span className="text-[10px] font-bold text-rose-500 mt-0.5 flex items-center gap-1">
-                  <AlertCircle className="w-3.5 h-3.5" />
+                <span className="text-[9.5px] font-bold text-rose-500 mt-1 block leading-none">
                   {validationErrors.title}
                 </span>
               )}
@@ -233,13 +274,14 @@ export default function MaterialForm({
 
             {/* Description field */}
             <div className="flex flex-col gap-1.5 text-left">
-              <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Description</label>
+              <label htmlFor="material-desc" className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">Description</label>
               <textarea
+                id="material-desc"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="Provide notes or instructions for students..."
                 rows={5}
-                className="px-3.5 py-2.5 text-[12px] font-medium border border-slate-200 rounded-lg bg-[#FAF9FF] outline-hidden focus:border-[#5D2DF5] focus:bg-white transition-all shadow-inner resize-none font-sans"
+                className="block w-full px-3 py-2 border border-[#E2E8F0] rounded-xl text-[11px] font-semibold text-[#1E293B] bg-white placeholder:text-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] transition leading-relaxed resize-none"
               />
             </div>
 
@@ -248,18 +290,20 @@ export default function MaterialForm({
               
               {/* Class Selection */}
               <div className="flex flex-col gap-1.5">
-                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1">
+                <label htmlFor="material-class" className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5 flex items-center gap-1">
                   <Layers className="w-3.5 h-3.5 text-indigo-500" />
                   Target Class *
                 </label>
                 <select
+                  id="material-class"
                   value={classId}
                   onChange={(e) => setClassId(e.target.value)}
                   className={cn(
-                    "px-3 py-2 text-[12px] font-bold border rounded-lg bg-[#FAF9FF] outline-hidden focus:border-[#5D2DF5] focus:bg-white transition-all cursor-pointer shadow-inner",
-                    validationErrors.classId ? "border-rose-300 focus:border-rose-500" : "border-slate-200"
+                    "block w-full h-10 px-3 border rounded-xl text-[11px] font-semibold text-[#1E293B] bg-white focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] cursor-pointer transition",
+                    validationErrors.classId 
+                      ? "border-rose-300 focus:border-rose-500 focus:ring-rose-500/20" 
+                      : "border-[#E2E8F0]"
                   )}
-                  required
                 >
                   <option value="">-- Choose Class --</option>
                   {classes.map((c) => (
@@ -269,8 +313,7 @@ export default function MaterialForm({
                   ))}
                 </select>
                 {validationErrors.classId && (
-                  <span className="text-[10px] font-bold text-rose-500 mt-0.5 flex items-center gap-1">
-                    <AlertCircle className="w-3.5 h-3.5" />
+                  <span className="text-[9.5px] font-bold text-rose-500 mt-1 block leading-none">
                     {validationErrors.classId}
                   </span>
                 )}
@@ -278,15 +321,15 @@ export default function MaterialForm({
 
               {/* Material Type Selection */}
               <div className="flex flex-col gap-1.5">
-                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1">
+                <label htmlFor="material-type" className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5 flex items-center gap-1">
                   <Settings className="w-3.5 h-3.5 text-purple-500" />
                   Category / Type *
                 </label>
                 <select
+                  id="material-type"
                   value={materialType}
                   onChange={(e) => setMaterialType(e.target.value)}
-                  className="px-3 py-2 text-[12px] font-bold border border-slate-200 rounded-lg bg-[#FAF9FF] outline-hidden focus:border-[#5D2DF5] focus:bg-white transition-all cursor-pointer shadow-inner"
-                  required
+                  className="block w-full h-10 px-3 border border-[#E2E8F0] rounded-xl text-[11px] font-semibold text-[#1E293B] bg-white focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] cursor-pointer transition"
                 >
                   <option value="document">Notes / Documents</option>
                   <option value="presentation">Presentation (Slides)</option>
@@ -302,23 +345,23 @@ export default function MaterialForm({
         </div>
 
         {/* Right Column: Attachment upload source + actions */}
-        <div className="space-y-5 flex flex-col justify-between">
-          <div className="bg-white border border-slate-100 rounded-xl p-5 shadow-xs flex-1 flex flex-col justify-between">
+        <div className="bg-white border border-[#E2E8F0] rounded-2xl p-5 shadow-xs flex flex-col justify-between hover:border-[#613AF5]/40 transition-all duration-300 h-full">
+          <div className="h-full flex flex-col justify-between">
             
-            <div className="space-y-4">
-              <h4 className="text-[13px] font-black text-[#07104d] uppercase tracking-wider mb-2 leading-none text-left">
+            <div className="space-y-4 flex-grow flex flex-col">
+              <h4 className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2 leading-none text-left">
                 Resource Source
               </h4>
 
               {/* Source tabs */}
-              <div className="flex border border-[#e2e8f0] rounded-xl overflow-hidden p-0.5 bg-slate-50/50">
+              <div className="flex border border-[#E2E8F0] rounded-xl overflow-hidden p-0.5 bg-slate-50/50">
                 <button
                   type="button"
                   onClick={() => setSourceType("file")}
                   className={cn(
                     "flex-1 py-1.5 text-[10.5px] font-bold rounded-lg transition-all cursor-pointer",
                     sourceType === "file" 
-                      ? "bg-white text-[#5D2DF5] shadow-xs" 
+                      ? "bg-white text-[#613AF5] shadow-xs" 
                       : "text-slate-500 hover:text-slate-800"
                   )}
                 >
@@ -330,7 +373,7 @@ export default function MaterialForm({
                   className={cn(
                     "flex-1 py-1.5 text-[10.5px] font-bold rounded-lg transition-all cursor-pointer",
                     sourceType === "url" 
-                      ? "bg-white text-[#5D2DF5] shadow-xs" 
+                      ? "bg-white text-[#613AF5] shadow-xs" 
                       : "text-slate-500 hover:text-slate-800"
                   )}
                 >
@@ -344,11 +387,11 @@ export default function MaterialForm({
                   
                   {/* Display existing file if any */}
                   {existingFile ? (
-                    <div className="flex items-center justify-between p-3 border border-slate-100 rounded-xl bg-[#FAF9FF] text-[11px] font-bold">
+                    <div className="flex items-center justify-between p-2.5 border border-[#E2E8F0] rounded-xl text-[10.5px] font-semibold bg-slate-50/40">
                       <div className="flex items-center gap-2 min-w-0">
                         <FileText className="w-5 h-5 text-indigo-500 flex-shrink-0" />
                         <div className="min-w-0 leading-tight text-left">
-                          <span className="text-[#1E1B4B] block truncate max-w-[150px]" title={existingFile.fileName}>
+                          <span className="text-[#1E293B] block truncate max-w-[150px] font-bold" title={existingFile.fileName}>
                             {existingFile.fileName}
                           </span>
                           <span className="text-slate-400 font-semibold text-[9.5px]">{existingFile.fileSizeStr}</span>
@@ -358,31 +401,53 @@ export default function MaterialForm({
                       <button
                         type="button"
                         onClick={removeExistingFile}
-                        className="p-1.5 rounded-lg border border-slate-150 text-slate-400 hover:text-rose-550 hover:bg-rose-50 transition-colors cursor-pointer"
+                        className="p-1 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-50 transition-colors cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   ) : !file ? (
-                    <label className={cn(
-                      "flex flex-col items-center justify-center border-2 border-dashed rounded-xl py-8 px-4 text-center cursor-pointer transition-all hover:bg-slate-50 bg-[#FAF9FF]/40",
-                      validationErrors.file ? "border-rose-300 bg-rose-50/20" : "border-slate-200 hover:border-[#5D2DF5]"
-                    )}>
-                      <Upload className="w-8 h-8 text-indigo-500 stroke-[1.5] mb-2" />
-                      <span className="text-[11.5px] font-extrabold text-slate-700">Choose File</span>
-                      <span className="text-[9px] font-semibold text-slate-400 mt-1 uppercase tracking-tight">PDF, ZIP, Slides, Worksheet (Max 10MB)</span>
+                    <div 
+                      className={cn(
+                        "relative border-2 border-dashed rounded-xl p-5 text-center transition-all bg-slate-50/20 group flex flex-col items-center justify-center min-h-[140px] select-none cursor-pointer",
+                        isDragging 
+                          ? "border-[#613AF5] bg-[#613AF5]/5 shadow-xs" 
+                          : validationErrors.file 
+                          ? "border-rose-300 bg-rose-50/10 hover:border-[#613AF5]" 
+                          : "border-slate-200 hover:border-[#613AF5]/60 hover:bg-[#FAF9FF]"
+                      )}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setIsDragging(true);
+                      }}
+                      onDragLeave={() => setIsDragging(false)}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        setIsDragging(false);
+                        if (!e.dataTransfer.files || e.dataTransfer.files.length === 0) return;
+                        setFile(e.dataTransfer.files[0]);
+                        setValidationErrors(prev => {
+                          const copy = { ...prev };
+                          delete copy.file;
+                          return copy;
+                        });
+                      }}
+                    >
+                      <Upload className="w-8 h-8 text-indigo-500 stroke-[1.5] mb-2 group-hover:text-[#613AF5]" />
+                      <span className="text-[11px] font-bold text-slate-600">Drag file or click to upload</span>
+                      <span className="text-[9px] font-semibold text-slate-400 mt-1 uppercase tracking-tight">PDF, ZIP, Slides, Video (Max 10MB)</span>
                       <input
                         type="file"
                         onChange={handleFileChange}
-                        className="hidden"
+                        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                       />
-                    </label>
+                    </div>
                   ) : (
-                    <div className="flex items-center justify-between p-3 border border-slate-100 rounded-xl bg-[#FAF9FF] text-[11px] font-bold">
+                    <div className="flex items-center justify-between p-2.5 border border-[#E2E8F0] rounded-xl text-[10.5px] font-semibold bg-slate-50/40">
                       <div className="flex items-center gap-2 min-w-0">
-                        <FileText className="w-5 h-5 text-[#5D2DF5] flex-shrink-0" />
+                        <FileText className="w-5 h-5 text-[#613AF5] flex-shrink-0" />
                         <div className="min-w-0 leading-tight text-left">
-                          <span className="text-[#1E1B4B] block truncate max-w-[150px]" title={file.name}>
+                          <span className="text-[#1E293B] block truncate max-w-[150px] font-bold" title={file.name}>
                             {file.name}
                           </span>
                           <span className="text-slate-400 font-semibold text-[9.5px]">{formatBytes(file.size)}</span>
@@ -392,39 +457,40 @@ export default function MaterialForm({
                       <button
                         type="button"
                         onClick={removeFile}
-                        className="p-1.5 rounded-lg border border-slate-150 text-slate-400 hover:text-rose-550 hover:bg-rose-50 transition-colors cursor-pointer"
+                        className="p-1 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-50 transition-colors cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   )}
                   {validationErrors.file && (
-                    <span className="text-[10.5px] font-bold text-rose-500 mt-0.5 flex items-center gap-1 justify-center">
-                      <AlertCircle className="w-3.5 h-3.5" />
+                    <span className="text-[9.5px] font-bold text-rose-500 mt-1.5 block leading-none text-center">
                       {validationErrors.file}
                     </span>
                   )}
                 </div>
               ) : (
                 <div className="flex flex-col gap-1.5 pt-2 text-left">
-                  <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1">
+                  <label htmlFor="material-url" className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5 flex items-center gap-1">
                     <LinkIcon className="w-3.5 h-3.5 text-amber-500" />
                     External Resource Link
                   </label>
                   <input
+                    id="material-url"
                     type="url"
                     value={externalUrl}
                     onChange={(e) => setExternalUrl(e.target.value)}
                     placeholder="https://example.com/slide-link"
                     className={cn(
-                      "px-3 py-2 text-[12px] font-medium border rounded-lg bg-[#FAF9FF] outline-hidden focus:border-[#5D2DF5] focus:bg-white transition-all shadow-inner",
-                      validationErrors.externalUrl ? "border-rose-300 focus:border-rose-500" : "border-slate-200"
+                      "block w-full h-10 px-3 border rounded-xl text-[11px] font-semibold text-[#1E293B] bg-white placeholder:text-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] transition-all",
+                      validationErrors.externalUrl 
+                        ? "border-rose-300 focus:border-rose-500 focus:ring-rose-500/20" 
+                        : "border-[#E2E8F0]"
                     )}
                     required={sourceType === "url"}
                   />
                   {validationErrors.externalUrl && (
-                    <span className="text-[10px] font-bold text-rose-500 mt-0.5 flex items-center gap-1">
-                      <AlertCircle className="w-3.5 h-3.5" />
+                    <span className="text-[9.5px] font-bold text-rose-500 mt-1.5 block leading-none">
                       {validationErrors.externalUrl}
                     </span>
                   )}
@@ -432,13 +498,13 @@ export default function MaterialForm({
               )}
 
               {/* Download permission */}
-              <div className="flex items-center justify-between p-3 border border-slate-100 rounded-xl bg-slate-50/20 text-left">
+              <div className="flex items-center justify-between p-2.5 border border-[#E2E8F0] rounded-xl bg-slate-50/20 text-left mt-4 select-none">
                 <div className="flex items-center gap-2">
                   <div className="w-8 h-8 rounded-lg bg-indigo-50 flex items-center justify-center text-indigo-500">
                     {isDownloadable ? <Eye className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
                   </div>
                   <div className="leading-tight">
-                    <span className="text-[#1E1B4B] text-[11px] font-bold block">Allow Download</span>
+                    <span className="text-[#1E293B] text-[11px] font-bold block">Allow Download</span>
                     <span className="text-slate-400 font-semibold text-[9px]">Students can download file</span>
                   </div>
                 </div>
@@ -446,25 +512,25 @@ export default function MaterialForm({
                   type="checkbox"
                   checked={isDownloadable}
                   onChange={(e) => setIsDownloadable(e.target.checked)}
-                  className="w-4 h-4 text-[#5D2DF5] focus:ring-[#5D2DF5] rounded-md border-slate-300 cursor-pointer"
+                  className="w-4 h-4 text-[#613AF5] focus:ring-[#613AF5] rounded-md border-slate-300 cursor-pointer"
                 />
               </div>
 
             </div>
 
             {/* Action Submit Buttons */}
-            <div className="mt-8 border-t border-slate-50 pt-4 flex gap-3">
+            <div className="mt-8 border-t border-slate-100 pt-4 flex gap-3 flex-shrink-0">
               <button
                 type="button"
                 onClick={() => router.back()}
-                className="flex-1 py-2 border border-slate-200 text-slate-700 rounded-lg text-[11px] font-bold hover:bg-slate-55 hover:text-slate-900 transition-all cursor-pointer text-center"
+                className="flex-1 h-10 border border-[#E2E8F0] text-slate-700 bg-white rounded-xl text-[11px] font-bold hover:bg-slate-50 transition cursor-pointer text-center flex items-center justify-center"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="flex-2 flex items-center justify-center gap-1.5 py-2 bg-[#5D2DF5] text-white rounded-lg text-[11px] font-bold hover:bg-[#4C24C9] transition-all disabled:opacity-50 shadow-md cursor-pointer text-center"
+                className="flex-2 h-10 flex items-center justify-center gap-1.5 bg-[#613AF5] text-white rounded-xl text-[11px] font-bold hover:bg-[#4f2de8] transition disabled:opacity-50 shadow-xs cursor-pointer text-center"
               >
                 <Save className="w-3.5 h-3.5" />
                 {isSubmitting ? "Saving..." : "Save Material"}

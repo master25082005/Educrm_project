@@ -12,7 +12,7 @@ interface OverviewCardsProps {
 
 export default function OverviewCards({ stats, onToast }: OverviewCardsProps) {
   return (
-    <div className="grid grid-cols-1 min-[400px]:grid-cols-2 lg:grid-cols-4 min-[1440px]:grid-cols-5 gap-5 mb-6">
+    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-6 mb-6 items-stretch w-full">
       <KpiCard
         title="Total Students"
         value={stats.totalStudents}
@@ -20,6 +20,7 @@ export default function OverviewCards({ stats, onToast }: OverviewCardsProps) {
         color="text-[#613AF5]"
         bgColor="bg-[#F5F2FF]"
         onClick={() => onToast("Viewing Total Students")}
+        className="h-full min-w-0 flex-1"
       />
       <KpiCard
         title="Active Students"
@@ -28,6 +29,7 @@ export default function OverviewCards({ stats, onToast }: OverviewCardsProps) {
         color="text-emerald-600"
         bgColor="bg-emerald-50"
         onClick={() => onToast("Viewing Active Students")}
+        className="h-full min-w-0 flex-1"
       />
       <KpiCard
         title="New This Month"
@@ -36,6 +38,7 @@ export default function OverviewCards({ stats, onToast }: OverviewCardsProps) {
         color="text-[#0284C7]"
         bgColor="bg-[#E0F2FE]"
         onClick={() => onToast("Viewing New Enrollments")}
+        className="h-full min-w-0 flex-1"
       />
       <KpiCard
         title="Total Enrolled"
@@ -44,6 +47,7 @@ export default function OverviewCards({ stats, onToast }: OverviewCardsProps) {
         color="text-[#F59E0B]"
         bgColor="bg-[#FFF4E5]"
         onClick={() => onToast("Viewing Total Enrolled")}
+        className="h-full min-w-0 flex-1"
       />
       <KpiCard
         title="Placed / Completed"
@@ -52,6 +56,7 @@ export default function OverviewCards({ stats, onToast }: OverviewCardsProps) {
         color="text-rose-600"
         bgColor="bg-rose-50"
         onClick={() => onToast("Viewing Placed / Completed")}
+        className="h-full min-w-0 flex-1"
       />
     </div>
   );

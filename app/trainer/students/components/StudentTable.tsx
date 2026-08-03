@@ -1,10 +1,11 @@
 "use client";
 
 import React from "react";
-import { Eye, Edit2, Trash2 } from "lucide-react";
+import { Eye, Edit2, Trash2, Plus } from "lucide-react";
 import DataTable from "@/components/ui/DataTable";
 import ActionMenu from "@/components/ui/ActionMenu";
 import Badge from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Student } from "../types";
 
 interface StudentTableProps {
@@ -15,6 +16,7 @@ interface StudentTableProps {
   onViewDetails: (student: Student) => void;
   onEdit: (student: Student) => void;
   onDelete: (student: Student) => void;
+  onAddClick?: () => void;
   isLoading?: boolean;
 }
 
@@ -26,6 +28,7 @@ export default function StudentTable({
   onViewDetails,
   onEdit,
   onDelete,
+  onAddClick,
   isLoading = false,
 }: StudentTableProps) {
   const allVisibleSelected =
@@ -37,8 +40,30 @@ export default function StudentTable({
       isLoading={isLoading}
       hasData={students.length > 0}
       emptyState={
-        <div className="text-center py-12 text-slate-400 font-bold text-[12px]">
-          No students found matching selected criteria.
+        <div className="flex flex-col items-center justify-center py-6 text-center w-full min-h-[360px] select-none bg-slate-50/20">
+          <div className="bg-white border border-[#E2E8F0] rounded-2xl p-8 max-w-[460px] w-full shadow-sm flex flex-col items-center justify-center animate-in fade-in duration-350">
+            <div className="w-16 h-16 rounded-full bg-[#F5F2FF] border border-[#613AF5]/15 flex items-center justify-center mb-5">
+              <span className="text-[32px] leading-none">👨‍🎓</span>
+            </div>
+            
+            <h3 className="text-[16px] font-black text-[#1E1B4B] mb-2 leading-none">
+              No Students Found
+            </h3>
+            
+            <p className="text-[11.5px] font-semibold text-[#64748B] leading-relaxed mb-6 max-w-[320px]">
+              There are currently no students in this institute.<br />
+              Click "Add Student" to create your first student.
+            </p>
+            
+            <Button
+              variant="primary"
+              onClick={onAddClick}
+              leftIcon={<Plus className="w-3.5 h-3.5" />}
+              className="shadow-sm hover:shadow-md transition-all duration-200 h-10 px-5 rounded-xl text-[11px] font-bold"
+            >
+              Add Student
+            </Button>
+          </div>
         </div>
       }
     >

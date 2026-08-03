@@ -64,7 +64,7 @@ export async function fetchDashboardPageData(userEmailOrId?: string): Promise<Da
     const activeBatchesCount = batches.filter((b: any) => !b.status || b.status.toLowerCase() === "active").length;
     const totalStudentsCount = students.length;
     const classesThisWeek = batches.length;
-    const assignmentsCount = assignments.length;
+    const classesCompleted = batches.filter((b: any) => b.status && b.status.toLowerCase() === "completed").length;
 
     let attendanceAvg = 0;
     if (attendanceRecords.length > 0) {
@@ -88,7 +88,7 @@ export async function fetchDashboardPageData(userEmailOrId?: string): Promise<Da
         activeBatches: activeBatchesCount,
         totalStudents: totalStudentsCount,
         classesThisWeek,
-        assignmentsCount,
+        classesCompleted,
         attendanceAvg
       },
       todaySchedule,
@@ -107,7 +107,7 @@ export async function fetchDashboardPageData(userEmailOrId?: string): Promise<Da
         activeBatches: 0,
         totalStudents: 0,
         classesThisWeek: 0,
-        assignmentsCount: 0,
+        classesCompleted: 0,
         attendanceAvg: 0
       },
       todaySchedule: [],

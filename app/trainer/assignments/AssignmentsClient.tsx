@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useTransition } from "react";
+import React, { useState, useEffect, useTransition, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import {
   FileText,
@@ -12,6 +12,7 @@ import {
   Calendar,
   Plus,
   Search,
+  Sparkles,
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { AssignmentItem, AssignmentKPIMetrics, DropdownFilters } from "./types";
@@ -24,7 +25,6 @@ import KpiCard from "@/components/ui/KpiCard";
 import ActionMenu from "@/components/ui/ActionMenu";
 import Badge from "@/components/ui/badge";
 import Pagination from "@/components/ui/Pagination";
-import EmptyState from "@/components/ui/EmptyState";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import TrainerPageLayout from "@/components/ui/TrainerPageLayout";
@@ -37,6 +37,26 @@ interface AssignmentsClientProps {
   initialTotalCount: number;
   filtersList: DropdownFilters;
 }
+
+const AssignmentSkeleton = () => (
+  <div className="bg-white border border-[#E2E8F0] rounded-2xl p-5 space-y-3.5 animate-pulse relative">
+    <div className="absolute left-0 top-0 bottom-0 w-1.5 rounded-l-2xl bg-slate-200" />
+    <div className="flex justify-between items-center">
+      <div className="flex items-center gap-3">
+        <div className="w-8 h-8 bg-slate-100 rounded-lg animate-pulse" />
+        <div className="h-4.5 bg-slate-100 rounded w-[180px] animate-pulse" />
+      </div>
+      <div className="h-5 bg-slate-100 rounded w-16 animate-pulse" />
+    </div>
+    <div className="h-3.5 bg-slate-100 rounded w-2/3 ml-11 animate-pulse" />
+    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 pt-2 ml-11">
+      <div className="h-3 bg-slate-100 rounded w-28 animate-pulse" />
+      <div className="h-3 bg-slate-100 rounded w-20 animate-pulse" />
+      <div className="h-3 bg-slate-100 rounded w-16 animate-pulse" />
+      <div className="h-3 bg-slate-100 rounded w-14 animate-pulse" />
+    </div>
+  </div>
+);
 
 export default function AssignmentsClient({
   initialRecords,
@@ -58,11 +78,17 @@ export default function AssignmentsClient({
   const [submissionStats, setSubmissionStats] = useState(initialSubmissionStats);
   const [totalCount, setTotalCount] = useState(initialTotalCount);
   const [isLoading, setIsLoading] = useState(false);
-  const [, startTransition] = useTransition();
+  const [isPending, startTransition] = useTransition();
 
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string } | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(null), 4000);
+  }, []);
 
   const handleConfirmDelete = async () => {
     if (!deleteTarget || isDeleting) return;
@@ -78,6 +104,8 @@ export default function AssignmentsClient({
           ...prev,
           total: Math.max(0, prev.total - 1),
         }));
+        showToast("Assignment deleted successfully!");
+        router.refresh();
       } else {
         setDeleteError(res.message || "Failed to delete assignment.");
       }
@@ -91,19 +119,24 @@ export default function AssignmentsClient({
   useEffect(() => {
     setIsLoading(true);
     startTransition(async () => {
-      const result = await getTrainerAssignments({
-        page: currentPage,
-        pageSize,
-        searchQuery,
-        statusFilter: activeTab,
-        classFilter: filterClass,
-        batchFilter: filterBatch,
-      });
-      setRecords(result.records);
-      setStats(result.stats);
-      setSubmissionStats(result.submissionStats);
-      setTotalCount(result.totalCount);
-      setIsLoading(false);
+      try {
+        const result = await getTrainerAssignments({
+          page: currentPage,
+          pageSize,
+          searchQuery,
+          statusFilter: activeTab,
+          classFilter: filterClass,
+          batchFilter: filterBatch,
+        });
+        setRecords(result.records);
+        setStats(result.stats);
+        setSubmissionStats(result.submissionStats);
+        setTotalCount(result.totalCount);
+      } catch (err) {
+        console.error("Failed to fetch trainer assignments:", err);
+      } finally {
+        setIsLoading(false);
+      }
     });
   }, [activeTab, searchQuery, filterClass, filterBatch, currentPage, pageSize]);
 
@@ -122,12 +155,16 @@ export default function AssignmentsClient({
     }
   };
 
-  const getKPITrend = (rateVal: number) => {
-    return {
-      value: `${rateVal}% Rate`,
-      isPositive: rateVal >= 75,
-    };
+  const counts: Record<string, number> = {
+    "All Assignments": stats.total || 0,
+    "Active": stats.active || 0,
+    "Upcoming": stats.upcoming || 0,
+    "Submitted": stats.submitted || 0,
+    "Graded": stats.graded || 0,
+    "Overdue": stats.overdue || 0,
   };
+
+  const showSkeleton = isLoading || isPending;
 
   return (
     <TrainerPageLayout scrollable={false}>
@@ -140,6 +177,7 @@ export default function AssignmentsClient({
             variant="primary"
             onClick={() => router.push("/trainer/assignments/create")}
             leftIcon={<Plus className="w-3.5 h-3.5" />}
+            className="shadow-sm hover:shadow-md transition-all duration-200"
           >
             New Assignment
           </Button>
@@ -164,7 +202,7 @@ export default function AssignmentsClient({
         />
         <KpiCard
           title="Submission Rate"
-          value={`${submissionStats.submissionRate}%`}
+          value={`${submissionStats.submissionRate || 0}%`}
           icon={CheckSquare}
           color="text-[#F59E0B]"
           bgColor="bg-[#FFF4E5]"
@@ -179,33 +217,33 @@ export default function AssignmentsClient({
       </div>
 
       {/* Main Roster Grid Container */}
-      <div className="flex-1 min-h-0 flex flex-col bg-white border border-[#e2e8f0] rounded-2xl shadow-sm overflow-hidden transition-all duration-300 hover:border-[#613AF5] hover:shadow-md">
+      <div className="flex-1 min-h-0 flex flex-col bg-white border border-[#E2E8F0] rounded-2xl shadow-sm overflow-hidden transition-all duration-300 hover:border-[#613AF5]/40 hover:shadow-md">
         {/* Toolbar controls */}
-        <div className="flex-shrink-0 flex flex-col lg:flex-row lg:items-center justify-between p-4 gap-3 bg-white border-b border-[#e2e8f0]">
-          <div className="flex flex-wrap items-center gap-3 w-full">
-            {/* Search Input */}
-            <div className="relative w-full lg:w-64">
-              <Search className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none h-full text-slate-400 w-4" />
-              <input
-                type="text"
-                placeholder="Search assignments..."
-                value={searchQuery}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value);
-                  setCurrentPage(1);
-                }}
-                className="block w-full pl-9 pr-3 py-2 border border-[#e2e8f0] rounded-xl text-[11px] font-semibold placeholder:text-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] bg-white transition-all h-10"
-              />
-            </div>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 flex-shrink-0 p-4 border-b border-[#E2E8F0] bg-white">
+          <div className="relative w-full sm:max-w-xs select-none">
+            <input
+              type="text"
+              placeholder="Search assignments..."
+              aria-label="Search assignments"
+              className="w-full text-[11px] h-10 font-semibold border border-[#E2E8F0] rounded-xl pl-9 pr-3 py-2 placeholder:text-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] shadow-xs bg-white select-none transition"
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setCurrentPage(1);
+              }}
+            />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#94A3B8]" />
+          </div>
 
-            {/* Class Filter */}
+          <div className="flex flex-col sm:flex-row items-center gap-2.5 w-full sm:w-auto">
             <select
               value={filterClass}
+              aria-label="Filter by class"
               onChange={(e) => {
                 setFilterClass(e.target.value);
                 setCurrentPage(1);
               }}
-              className="px-3.5 py-2 border border-[#e2e8f0] rounded-xl text-[11px] font-extrabold text-[#1E1B4B] bg-white focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] cursor-pointer h-10 min-w-[130px]"
+              className="text-[11px] h-10 w-full sm:w-[150px] font-semibold border border-[#E2E8F0] rounded-xl px-3 bg-white text-[#1E293B] focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] shadow-xs cursor-pointer transition"
             >
               <option value="All Classes">All Classes</option>
               {filtersList.classes.map((c) => (
@@ -215,14 +253,14 @@ export default function AssignmentsClient({
               ))}
             </select>
 
-            {/* Batch Filter */}
             <select
               value={filterBatch}
+              aria-label="Filter by batch"
               onChange={(e) => {
                 setFilterBatch(e.target.value);
                 setCurrentPage(1);
               }}
-              className="px-3.5 py-2 border border-[#e2e8f0] rounded-xl text-[11px] font-extrabold text-[#1E1B4B] bg-white focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] cursor-pointer h-10 min-w-[130px]"
+              className="text-[11px] h-10 w-full sm:w-[150px] font-semibold border border-[#E2E8F0] rounded-xl px-3 bg-white text-[#1E293B] focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] shadow-xs cursor-pointer transition"
             >
               <option value="All Batches">All Batches</option>
               {filtersList.batches.map((b) => (
@@ -235,7 +273,7 @@ export default function AssignmentsClient({
         </div>
 
         {/* Tab Filters */}
-        <div className="flex-shrink-0 flex items-center gap-6 border-b border-[#e2e8f0] px-6 pt-2.5 bg-slate-50/10 overflow-x-auto whitespace-nowrap no-scrollbar">
+        <div className="flex-shrink-0 flex items-center gap-5 border-b border-[#E2E8F0] px-6 pt-2.5 bg-slate-50/10 overflow-x-auto whitespace-nowrap no-scrollbar">
           {STATUS_TABS.map((tab) => (
             <button
               key={tab}
@@ -244,26 +282,34 @@ export default function AssignmentsClient({
                 setCurrentPage(1);
               }}
               className={cn(
-                "text-[11px] font-extrabold pb-2.5 transition-colors border-b-[3px] relative cursor-pointer",
+                "text-[11px] font-extrabold pb-2.5 transition-colors border-b-[3px] relative cursor-pointer flex items-center gap-1.5",
                 activeTab === tab
                   ? "text-[#613AF5] border-[#613AF5]"
                   : "text-[#64748B] border-transparent hover:text-[#613AF5]"
               )}
             >
-              {tab}
+              <span>{tab}</span>
+              <span className={cn(
+                "px-1.5 py-0.5 rounded-full text-[9px] font-black leading-none transition-colors",
+                activeTab === tab 
+                  ? "bg-indigo-50 text-[#613AF5]" 
+                  : "bg-slate-100 text-slate-500 hover:text-[#613AF5]"
+              )}>
+                {counts[tab] ?? 0}
+              </span>
             </button>
           ))}
         </div>
 
         {/* Scrollable list container */}
-        <div className="flex-grow overflow-y-auto p-4 space-y-3 bg-[#FAFBFD] no-scrollbar relative min-h-[200px]">
-          {isLoading && (
-            <div className="absolute inset-0 bg-white/60 backdrop-blur-xs flex items-center justify-center z-40 transition-opacity duration-200">
-              <div className="w-7 h-7 border-3 border-[#613AF5]/20 border-t-[#613AF5] rounded-full animate-spin" />
+        <div className="flex-grow overflow-y-auto p-4 space-y-3 bg-[#FAFBFD] no-scrollbar relative min-h-[220px]">
+          {showSkeleton ? (
+            <div className="space-y-3">
+              {Array.from({ length: pageSize }).map((_, idx) => (
+                <AssignmentSkeleton key={idx} />
+              ))}
             </div>
-          )}
-
-          {records.length > 0 ? (
+          ) : records.length > 0 ? (
             records.map((asn) => {
               const actionItems = [
                 {
@@ -283,6 +329,7 @@ export default function AssignmentsClient({
                 <ListCard
                   key={asn.id}
                   onClick={() => router.push(`/trainer/assignments/${asn.id}`)}
+                  className="hover:border-[#613AF5]/60 hover:shadow-md hover:-translate-y-0.5 hover:bg-white p-5 bg-white border border-[#E2E8F0] transition-all duration-300"
                   icon={
                     <div className="w-8 h-8 rounded-lg bg-[#F5F2FF] flex items-center justify-center">
                       <FileText className="w-4 h-4 text-[#613AF5]" />
@@ -290,7 +337,7 @@ export default function AssignmentsClient({
                   }
                   title={
                     <h3 className="text-[13px] font-extrabold text-[#1E1B4B] tracking-tight truncate leading-tight flex items-center gap-1.5">
-                      <span>📄</span> {asn.title}
+                      {asn.title}
                     </h3>
                   }
                   leftBadge={
@@ -344,13 +391,25 @@ export default function AssignmentsClient({
               );
             })
           ) : (
-            <EmptyState
-              title="No Assignments Found"
-              description="There are no assignments matching the filters selected. Create one now."
-              icon={FileText}
-              actionLabel="New Assignment"
-              onActionClick={() => router.push("/trainer/assignments/create")}
-            />
+            <div className="flex flex-col items-center justify-center p-12 text-center bg-white border border-[#E2E8F0] rounded-2xl w-full h-[400px] shadow-sm select-none">
+              <div className="w-16 h-16 rounded-full bg-slate-50 border border-slate-100 flex items-center justify-center mb-6">
+                <FileText className="w-8 h-8 text-slate-400 stroke-[1.5]" />
+              </div>
+              <h3 className="text-[15px] font-extrabold text-[#1E1B4B] mb-1.5 leading-none">
+                No Assignments Found
+              </h3>
+              <p className="text-xs font-semibold text-slate-400 max-w-xs leading-relaxed mb-6">
+                There are no assignments matching the selected filters.
+              </p>
+              <Button
+                variant="primary"
+                onClick={() => router.push("/trainer/assignments/create")}
+                leftIcon={<Plus className="w-3.5 h-3.5" />}
+                className="shadow-sm hover:shadow-md transition-all duration-200"
+              >
+                New Assignment
+              </Button>
+            </div>
           )}
         </div>
 
@@ -376,6 +435,18 @@ export default function AssignmentsClient({
         variant="destructive"
         isLoading={isDeleting}
       />
+
+      {/* Toast Alert */}
+      {toastMessage && (
+        <div 
+          className="fixed bottom-6 right-6 z-50 flex items-center gap-2 px-4.5 py-3 bg-[#0F172A] text-white rounded-xl shadow-xl text-xs font-bold animate-in fade-in slide-in-from-bottom-5 duration-200"
+          role="status"
+          aria-live="polite"
+        >
+          <Sparkles className="w-4 h-4 text-indigo-400 animate-pulse" />
+          <span>{toastMessage}</span>
+        </div>
+      )}
     </TrainerPageLayout>
   );
 }

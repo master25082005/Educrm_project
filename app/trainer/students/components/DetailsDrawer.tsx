@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect } from "react";
 import { X, Phone, GraduationCap, Building2, Settings, Edit2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import SectionCard from "@/components/ui/SectionCard";
@@ -25,6 +25,17 @@ export default function DetailsDrawer({
   onClose,
   onEditClick,
 }: DetailsDrawerProps) {
+  // Keyboard accessibility: close drawer on Escape keypress
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
+
   if (!viewStudentData) return null;
 
   const InfoItem = ({ label, value }: { label: string; value: React.ReactNode }) => (

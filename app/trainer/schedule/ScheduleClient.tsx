@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import {
   Calendar,
   Clock,
@@ -12,7 +12,6 @@ import {
   Video,
   MapPin,
   X,
-  BookOpen,
   Eye,
 } from "lucide-react";
 import { SchedulePageData, ClassItem } from "./types";
@@ -23,7 +22,6 @@ import PageHeader from "@/components/ui/PageHeader";
 import KpiCard from "@/components/ui/KpiCard";
 import Card from "@/components/ui/card";
 import Badge from "@/components/ui/badge";
-import EmptyState from "@/components/ui/EmptyState";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils/cn";
 import TrainerPageLayout from "@/components/ui/TrainerPageLayout";
@@ -39,16 +37,11 @@ export default function ScheduleClient({ initialData }: ScheduleClientProps) {
   const { sidebarOpen } = useUIStore();
 
   const gridClass = sidebarOpen
-    ? "grid grid-cols-1 md:grid-cols-6 xl:grid-cols-5 gap-5 flex-shrink-0 mb-6"
-    : "grid grid-cols-1 md:grid-cols-6 lg:grid-cols-5 gap-5 flex-shrink-0 mb-6";
+    ? "grid grid-cols-1 min-[400px]:grid-cols-2 lg:grid-cols-4 min-[1440px]:grid-cols-5 gap-5 mb-6 flex-shrink-0"
+    : "grid grid-cols-1 min-[400px]:grid-cols-2 lg:grid-cols-4 min-[1440px]:grid-cols-5 gap-5 mb-6 flex-shrink-0";
 
-  const card123Class = sidebarOpen
-    ? "col-span-1 md:col-span-2 xl:col-span-1"
-    : "col-span-1 md:col-span-2 lg:col-span-1";
-
-  const card45Class = sidebarOpen
-    ? "col-span-1 md:col-span-3 xl:col-span-1"
-    : "col-span-1 md:col-span-3 lg:col-span-1";
+  const card123Class = "col-span-1";
+  const card45Class = "col-span-1";
 
   const [currentView, setCurrentView] = useState<"Month" | "Week" | "Day">("Month");
   const [currentDate, setCurrentDate] = useState(new Date());
@@ -64,6 +57,17 @@ export default function ScheduleClient({ initialData }: ScheduleClientProps) {
     const startIndex = (activePage - 1) * PAGE_SIZE;
     return classes.slice(startIndex, startIndex + PAGE_SIZE);
   }, [classes, activePage]);
+
+  // Keyboard accessibility: close modal on Escape keypress
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setViewingClass(null);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
 
   const getDaysInMonth = (year: number, month: number) => new Date(year, month + 1, 0).getDate();
   const getFirstDayOfMonth = (year: number, month: number) => new Date(year, month, 1).getDay();
@@ -89,30 +93,13 @@ export default function ScheduleClient({ initialData }: ScheduleClientProps) {
     return days;
   }, [year, month, daysInMonth, firstDay]);
 
-  // Matches live classes to dates
-  const getClassesForDay = (day: number, isCurrent: boolean) => {
-    if (!isCurrent) return null;
-    const dayClasses = classes.filter((c) => {
+  // Matches live classes to dates, returns all matching classes for the cell
+  const getClassesForDay = (day: number, isCurrent: boolean): ClassItem[] => {
+    if (!isCurrent) return [];
+    return classes.filter((c) => {
       const d = new Date(c.startsAt);
       return d.getDate() === day && d.getMonth() === month && d.getFullYear() === year;
     });
-
-    if (dayClasses.length === 0) return null;
-
-    let color = "#613AF5"; // Default primary purple
-    const hasLive = dayClasses.some((c) => c.status === "Live");
-    const allCompleted = dayClasses.every((c) => c.status === "Completed");
-    const allCancelled = dayClasses.every((c) => c.status === "Cancelled");
-
-    if (hasLive) color = "#10B981"; // Green
-    else if (allCompleted) color = "#10B981"; // Green
-    else if (allCancelled) color = "#F43F5E"; // Red
-
-    return {
-      count: dayClasses.length,
-      color,
-      items: dayClasses,
-    };
   };
 
   // Selected Day's Classes for Day view
@@ -163,6 +150,10 @@ export default function ScheduleClient({ initialData }: ScheduleClientProps) {
     setCurrentDate(newDate);
     setCurrentView("Day");
   };
+
+  // Pagination details
+  const startIdx = classes.length > 0 ? (activePage - 1) * PAGE_SIZE + 1 : 0;
+  const endIdx = Math.min(activePage * PAGE_SIZE, classes.length);
 
   return (
     <TrainerPageLayout scrollable={true} className="pb-8 pr-2">
@@ -246,7 +237,7 @@ export default function ScheduleClient({ initialData }: ScheduleClientProps) {
                         dayObj.date === today.getDate() &&
                         month === today.getMonth() &&
                         year === today.getFullYear();
-                      const cellClasses = getClassesForDay(dayObj.date, !!dayObj.isCurrent);
+                      const dayClasses = getClassesForDay(dayObj.date, !!dayObj.isCurrent);
                       const isBorderRight = (i + 1) % 7 !== 0;
 
                       return (
@@ -275,12 +266,27 @@ export default function ScheduleClient({ initialData }: ScheduleClientProps) {
                             </span>
                           )}
 
-                          {cellClasses && (
-                            <div className="mt-1 flex flex-wrap items-center justify-center gap-1 select-none w-full leading-none">
-                              <span className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ backgroundColor: cellClasses.color }}></span>
-                              <span className="text-[8.5px] font-bold leading-tight text-center truncate" style={{ color: cellClasses.color }}>
-                                {cellClasses.count} Class{cellClasses.count > 1 ? "es" : ""}
-                              </span>
+                          {dayClasses.length > 0 && (
+                            <div className="mt-1 flex items-center justify-center gap-1 select-none w-full leading-none flex-wrap max-w-full">
+                              {dayClasses.slice(0, 3).map((cls) => {
+                                let dotBg = "bg-[#613AF5]"; // Upcoming / Default
+                                if (cls.status === "Completed") dotBg = "bg-[#10B981]";
+                                else if (cls.status === "Cancelled") dotBg = "bg-[#F43F5E]";
+                                else if (cls.status === "Live") dotBg = "bg-[#10B981]";
+                                
+                                return (
+                                  <span 
+                                    key={cls.id} 
+                                    className={cn("w-1.5 h-1.5 rounded-full flex-shrink-0", dotBg)} 
+                                    title={`${cls.topic} (${cls.status})`}
+                                  />
+                                );
+                              })}
+                              {dayClasses.length > 3 && (
+                                <span className="text-[8px] font-black text-[#613AF5] leading-none">
+                                  +{dayClasses.length - 3}
+                                </span>
+                              )}
                             </div>
                           )}
                         </div>
@@ -311,7 +317,7 @@ export default function ScheduleClient({ initialData }: ScheduleClientProps) {
                         const cellDate = new Date(startOfWeek);
                         cellDate.setDate(startOfWeek.getDate() + index);
                         const isCurrentMonth = cellDate.getMonth() === month;
-                        const cellClasses = getClassesForDay(cellDate.getDate(), isCurrentMonth);
+                        const dayClasses = getClassesForDay(cellDate.getDate(), isCurrentMonth);
                         const today = new Date();
                         const isToday =
                           cellDate.getDate() === today.getDate() &&
@@ -339,9 +345,9 @@ export default function ScheduleClient({ initialData }: ScheduleClientProps) {
                               {cellDate.getDate()}
                             </span>
 
-                            {cellClasses && (
+                            {dayClasses.length > 0 && (
                               <div className="flex flex-col gap-1.5">
-                                {cellClasses.items.slice(0, 3).map((item) => (
+                                {dayClasses.slice(0, 3).map((item) => (
                                   <div key={item.id} className="bg-[#613AF5]/10 border border-[#613AF5]/20 p-2 rounded-xl truncate">
                                     <div className="text-[8.5px] font-extrabold text-[#613AF5]">
                                       {formatTimeRange(item.startsAt, item.endsAt).split(" – ")[0]}
@@ -349,6 +355,11 @@ export default function ScheduleClient({ initialData }: ScheduleClientProps) {
                                     <div className="text-[10px] font-extrabold text-[#1E1B4B] truncate">{item.topic}</div>
                                   </div>
                                 ))}
+                                {dayClasses.length > 3 && (
+                                  <div className="text-[8.5px] text-center text-[#613AF5] font-black leading-none">
+                                    +{dayClasses.length - 3} more
+                                  </div>
+                                )}
                               </div>
                             )}
                           </div>
@@ -436,14 +447,15 @@ export default function ScheduleClient({ initialData }: ScheduleClientProps) {
         {/* Right Sidebar */}
         <div className="w-full lg:w-[250px] xl:w-[280px] flex-shrink-0 flex flex-col gap-5">
           {/* Today's Classes */}
-          <Card className="p-4 flex flex-col h-[240px] lg:flex-1 lg:min-h-0">
+          <Card className="p-4 flex flex-col h-[240px] lg:flex-1 lg:min-h-0 text-left">
             <h3 className="text-[13px] font-black text-[#1E1B4B] uppercase tracking-wider mb-4 border-b border-[#e2e8f0] pb-2 flex-shrink-0">
               Today's Classes
             </h3>
-            <div className="flex-1 min-h-0 max-h-[175px] overflow-y-auto pr-1 space-y-3 [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-slate-200 hover:[&::-webkit-scrollbar-thumb]:bg-[#613AF5]/40 [&::-webkit-scrollbar-thumb]:rounded-full">
+            <div className="flex-grow overflow-y-auto pr-1 space-y-3 relative [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-slate-200 hover:[&::-webkit-scrollbar-thumb]:bg-[#613AF5]/40 [&::-webkit-scrollbar-thumb]:rounded-full">
               {todayClasses.length === 0 ? (
-                <div className="h-full flex items-center justify-center text-center text-slate-400 text-[10.5px] font-semibold py-4">
-                  No classes today.
+                <div className="absolute inset-0 flex flex-col items-center justify-center text-center text-slate-400 font-semibold p-4">
+                  <Calendar className="w-8 h-8 text-slate-350 stroke-[1.5] mb-2" />
+                  <span className="text-[10.5px] block">No classes today.</span>
                 </div>
               ) : (
                 todayClasses.map((item) => (
@@ -475,14 +487,15 @@ export default function ScheduleClient({ initialData }: ScheduleClientProps) {
           </Card>
 
           {/* Upcoming Classes */}
-          <Card className="p-4 flex flex-col h-[240px] lg:flex-1 lg:min-h-0">
+          <Card className="p-4 flex flex-col h-[240px] lg:flex-1 lg:min-h-0 text-left">
             <h3 className="text-[13px] font-black text-[#1E1B4B] uppercase tracking-wider mb-4 border-b border-[#e2e8f0] pb-2 flex-shrink-0">
               Upcoming Classes
             </h3>
-            <div className="flex-1 min-h-0 max-h-[175px] overflow-y-auto pr-1 space-y-3 [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-slate-200 hover:[&::-webkit-scrollbar-thumb]:bg-[#613AF5]/40 [&::-webkit-scrollbar-thumb]:rounded-full">
+            <div className="flex-grow overflow-y-auto pr-1 space-y-3 relative [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-slate-200 hover:[&::-webkit-scrollbar-thumb]:bg-[#613AF5]/40 [&::-webkit-scrollbar-thumb]:rounded-full">
               {upcomingClasses.length === 0 ? (
-                <div className="h-full flex items-center justify-center text-center text-slate-400 text-[10.5px] font-semibold py-4">
-                  No upcoming classes.
+                <div className="absolute inset-0 flex flex-col items-center justify-center text-center text-slate-400 font-semibold p-4">
+                  <Calendar className="w-8 h-8 text-slate-350 stroke-[1.5] mb-2" />
+                  <span className="text-[10.5px] block">No upcoming classes.</span>
                 </div>
               ) : (
                 upcomingClasses.map((item) => (
@@ -515,8 +528,8 @@ export default function ScheduleClient({ initialData }: ScheduleClientProps) {
       </div>
 
       {/* Scheduled Classes */}
-      <div className="mt-5 flex flex-col bg-white border border-[#e2e8f0] rounded-2xl shadow-sm overflow-hidden transition-all duration-300 hover:border-[#613AF5] hover:shadow-md w-full select-none">
-        <div className="p-4 border-b border-[#e2e8f0] flex items-center justify-between flex-shrink-0 bg-white">
+      <div className="mt-5 flex flex-col bg-white border border-[#E2E8F0] rounded-2xl shadow-sm overflow-hidden transition-all duration-300 hover:border-[#613AF5]/40 hover:shadow-md w-full select-none">
+        <div className="p-4 border-b border-[#E2E8F0] flex items-center justify-between flex-shrink-0 bg-white">
           <h3 className="text-[13px] font-black text-[#1E1B4B] uppercase tracking-wider">Scheduled Classes</h3>
         </div>
 
@@ -529,6 +542,7 @@ export default function ScheduleClient({ initialData }: ScheduleClientProps) {
                     <ListCard
                       key={cls.id}
                       onClick={() => setViewingClass(cls)}
+                      className="hover:border-[#613AF5]/60 hover:shadow-md hover:-translate-y-0.5 hover:bg-white p-5 bg-white border border-[#E2E8F0] transition-all duration-300"
                       icon={
                         <div className="w-8 h-8 rounded-lg bg-[#F5F2FF] flex items-center justify-center">
                           <Calendar className="w-4 h-4 text-[#613AF5]" />
@@ -596,44 +610,48 @@ export default function ScheduleClient({ initialData }: ScheduleClientProps) {
                   );
                 })
               ) : (
-                <EmptyState
-                  title="No Scheduled Classes"
-                  description="There are no classes scheduled for the selected filters."
-                  icon={Calendar}
-                />
+                <div className="flex flex-col items-center justify-center p-12 text-center bg-white border border-[#E2E8F0] rounded-2xl w-full h-[300px] shadow-sm select-none">
+                  <div className="w-16 h-16 rounded-full bg-slate-50 border border-slate-100 flex items-center justify-center mb-6">
+                    <Calendar className="w-8 h-8 text-slate-400 stroke-[1.5]" />
+                  </div>
+                  <h3 className="text-[15px] font-extrabold text-[#1E1B4B] mb-1.5 leading-none">
+                    No Scheduled Classes
+                  </h3>
+                  <p className="text-xs font-semibold text-slate-400 max-w-xs leading-relaxed mb-6">
+                    There are no classes scheduled for the selected filters.
+                  </p>
+                </div>
               )}
             </div>
           </div>
         </div>
 
         {/* Pagination Panel */}
-        {totalPages > 1 && (
-          <div className="flex items-center justify-between px-6 py-4 border-t border-[#e2e8f0] bg-white flex-shrink-0">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setCurrentPage((p) => Math.max(p - 1, 1))}
-              disabled={activePage === 1}
-              className="text-[11px] font-extrabold text-[#64748B] hover:text-[#1E1B4B]"
-            >
-              &lt; Previous
-            </Button>
+        <div className="flex items-center justify-between px-6 py-4 border-t border-[#E2E8F0] bg-white flex-shrink-0">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setCurrentPage((p) => Math.max(p - 1, 1))}
+            disabled={activePage === 1 || classes.length === 0}
+            className="text-[11px] h-8 px-3 rounded-lg font-bold text-slate-700 bg-white border border-[#E2E8F0] hover:bg-slate-50 transition cursor-pointer"
+          >
+            &lt; Previous
+          </Button>
 
-            <span className="text-[11.5px] font-extrabold text-[#64748B]">
-              Page {activePage} of {totalPages}
-            </span>
+          <span className="text-[11.5px] font-extrabold text-[#64748B]">
+            {classes.length === 0 ? "Showing 0 to 0 of 0 records" : `Showing ${startIdx} to ${endIdx} of ${classes.length} records`}
+          </span>
 
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setCurrentPage((p) => Math.min(p + 1, totalPages))}
-              disabled={activePage === totalPages}
-              className="text-[11px] font-extrabold text-[#64748B] hover:text-[#1E1B4B]"
-            >
-              Next &gt;
-            </Button>
-          </div>
-        )}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setCurrentPage((p) => Math.min(p + 1, totalPages))}
+            disabled={activePage === totalPages || totalPages === 0}
+            className="text-[11px] h-8 px-3 rounded-lg font-bold text-slate-700 bg-white border border-[#E2E8F0] hover:bg-slate-50 transition cursor-pointer"
+          >
+            Next &gt;
+          </Button>
+        </div>
       </div>
 
       {/* Viewing Details Modal */}

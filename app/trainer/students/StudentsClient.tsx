@@ -590,7 +590,7 @@ export default function StudentsPage({
       <OverviewCards stats={stats} onToast={showToast} />
 
       {/* Search & Filter Toolbar */}
-      <div className="px-4 sm:px-6 mb-6">
+      <div className="mb-6">
         <Toolbar
           searchTerm={searchTerm}
           onSearchChange={setSearchTerm}
@@ -615,7 +615,7 @@ export default function StudentsPage({
       </div>
 
       {/* Students Data Table & Pagination Section */}
-      <div className="px-4 sm:px-6 flex flex-col flex-grow">
+      <div className="flex flex-col flex-grow w-full">
         <StudentTable
           students={paginatedStudents}
           selectedStudentIds={selectedStudentIds}
@@ -624,6 +624,11 @@ export default function StudentsPage({
           onViewDetails={handleViewDetails}
           onEdit={setEditStudentData}
           onDelete={(student) => setDeleteStudentData({ id: student.id, name: student.name })}
+          onAddClick={() => {
+            setIsAddStudentModalOpen(true);
+            setValidationErrors({});
+            setSubmitError(null);
+          }}
         />
 
         <Pagination

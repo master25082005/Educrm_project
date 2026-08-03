@@ -45,6 +45,7 @@ export interface FormFieldProps {
   error?: string;
   children: React.ReactNode;
   className?: string;
+  htmlFor?: string;
 }
 
 export function FormField({
@@ -53,10 +54,11 @@ export function FormField({
   error,
   children,
   className,
+  htmlFor,
 }: FormFieldProps) {
   return (
     <div className={cn("space-y-1.5 text-left w-full", className)}>
-      <label className="text-[11.5px] font-bold text-[#1E1B4B] flex items-center gap-0.5">
+      <label htmlFor={htmlFor} className="text-[11.5px] font-bold text-[#1E1B4B] flex items-center gap-0.5">
         {label}
         {required && <span className="text-rose-500 font-extrabold">*</span>}
       </label>

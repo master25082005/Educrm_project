@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef } from "react";
+import React, { useRef, useEffect, useMemo } from "react";
 import { X, Upload, Download, CheckCircle2, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -110,6 +110,7 @@ export default function StudentDialogs({
   courses,
   batches,
   validationErrors,
+  setValidationErrors,
   submitError,
   setSubmitError,
   isSubmitting,
@@ -186,6 +187,58 @@ export default function StudentDialogs({
 }: StudentDialogsProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Deduplicate courses by name, keeping the first occurrence
+  const uniqueCourses = useMemo(() => {
+    const seen = new Set<string>();
+    return courses.filter((course) => {
+      const lowerName = course.name.trim().toLowerCase();
+      if (seen.has(lowerName)) {
+        return false;
+      }
+      seen.add(lowerName);
+      return true;
+    });
+  }, [courses]);
+
+  // Keyboard listener: close active modals on Escape press
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (isAddStudentModalOpen) setIsAddStudentModalOpen(false);
+        if (editStudentData) setEditStudentData(null);
+        if (deleteStudentData) setDeleteStudentData(null);
+        if (isImportModalOpen) setIsImportModalOpen(false);
+        if (isExportModalOpen) setIsExportModalOpen(false);
+        if (isBulkConfirmOpen) setIsBulkConfirmOpen(false);
+        if (isBulkProgressModalOpen && bulkProgressText === "Completed") {
+          setIsBulkProgressModalOpen(false);
+          setBulkActionResult(null);
+          setBulkActionToRun(null);
+        }
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [
+    isAddStudentModalOpen,
+    editStudentData,
+    deleteStudentData,
+    isImportModalOpen,
+    isExportModalOpen,
+    isBulkConfirmOpen,
+    isBulkProgressModalOpen,
+    bulkProgressText,
+    setIsAddStudentModalOpen,
+    setEditStudentData,
+    setDeleteStudentData,
+    setIsImportModalOpen,
+    setIsExportModalOpen,
+    setIsBulkConfirmOpen,
+    setIsBulkProgressModalOpen,
+    setBulkActionResult,
+    setBulkActionToRun
+  ]);
+
   const availableBatches = batches.filter((b) => b.course_id === addCourseId);
 
   return (
@@ -214,9 +267,10 @@ export default function StudentDialogs({
                   </div>
                 )}
 
-                <FormSection title="General Information">
-                  <FormField label="Student Name" required error={validationErrors.name}>
+                <FormSection title="GENERAL INFORMATION">
+                  <FormField label="Student Name" required error={validationErrors.name} htmlFor="add-student-name">
                     <Input
+                      id="add-student-name"
                       type="text"
                       value={addName}
                       onChange={(e) => setAddName(e.target.value)}
@@ -226,8 +280,9 @@ export default function StudentDialogs({
                     />
                   </FormField>
 
-                  <FormField label="Email Address" required error={validationErrors.email}>
+                  <FormField label="Email Address" required error={validationErrors.email} htmlFor="add-student-email">
                     <Input
+                      id="add-student-email"
                       type="email"
                       value={addEmail}
                       onChange={(e) => setAddEmail(e.target.value)}
@@ -238,9 +293,10 @@ export default function StudentDialogs({
                   </FormField>
                 </FormSection>
 
-                <FormSection title="Academic Details">
-                  <FormField label="Roll Number" required error={validationErrors.rollNumber}>
+                <FormSection title="ACADEMIC DETAILS">
+                  <FormField label="Roll Number" required error={validationErrors.rollNumber} htmlFor="add-student-roll">
                     <Input
+                      id="add-student-roll"
                       type="text"
                       value={addRollNumber}
                       onChange={(e) => setAddRollNumber(e.target.value)}
@@ -250,8 +306,9 @@ export default function StudentDialogs({
                     />
                   </FormField>
 
-                  <FormField label="Admission Number" required error={validationErrors.admissionNumber}>
+                  <FormField label="Admission Number" required error={validationErrors.admissionNumber} htmlFor="add-student-adm">
                     <Input
+                      id="add-student-adm"
                       type="text"
                       value={addAdmissionNumber}
                       onChange={(e) => setAddAdmissionNumber(e.target.value)}
@@ -260,8 +317,9 @@ export default function StudentDialogs({
                     />
                   </FormField>
 
-                  <FormField label="Course" required error={validationErrors.courseId}>
+                  <FormField label="Course" required error={validationErrors.courseId} htmlFor="add-student-course">
                     <select
+                      id="add-student-course"
                       value={addCourseId}
                       onChange={(e) => {
                         setAddCourseId(e.target.value);
@@ -274,7 +332,7 @@ export default function StudentDialogs({
                       )}
                     >
                       <option value="">Select Course</option>
-                      {courses.map((c) => (
+                      {uniqueCourses.map((c) => (
                         <option key={c.id} value={c.id}>
                           {c.name}
                         </option>
@@ -282,8 +340,9 @@ export default function StudentDialogs({
                     </select>
                   </FormField>
 
-                  <FormField label="Batch" required error={validationErrors.batchId}>
+                  <FormField label="Batch" required error={validationErrors.batchId} htmlFor="add-student-batch">
                     <select
+                      id="add-student-batch"
                       value={addBatchId}
                       onChange={(e) => setAddBatchId(e.target.value)}
                       disabled={isSubmitting || !addCourseId}
@@ -304,9 +363,10 @@ export default function StudentDialogs({
                   </FormField>
                 </FormSection>
 
-                <FormSection title="Personal & Guardian Info">
-                  <FormField label="Phone Number" required error={validationErrors.phone}>
+                <FormSection title="PERSONAL & GUARDIAN INFO">
+                  <FormField label="Phone Number" required error={validationErrors.phone} htmlFor="add-student-phone">
                     <Input
+                      id="add-student-phone"
                       type="text"
                       value={addPhone}
                       onChange={(e) => setAddPhone(e.target.value)}
@@ -316,8 +376,9 @@ export default function StudentDialogs({
                     />
                   </FormField>
 
-                  <FormField label="Guardian Name">
+                  <FormField label="Guardian Name" htmlFor="add-student-guardian">
                     <Input
+                      id="add-student-guardian"
                       type="text"
                       value={addGuardianName}
                       onChange={(e) => setAddGuardianName(e.target.value)}
@@ -326,8 +387,9 @@ export default function StudentDialogs({
                     />
                   </FormField>
 
-                  <FormField label="Guardian Phone" error={validationErrors.guardianPhone}>
+                  <FormField label="Guardian Phone" error={validationErrors.guardianPhone} htmlFor="add-student-guardian-phone">
                     <Input
+                      id="add-student-guardian-phone"
                       type="text"
                       value={addGuardianPhone}
                       onChange={(e) => setAddGuardianPhone(e.target.value)}
@@ -337,8 +399,9 @@ export default function StudentDialogs({
                     />
                   </FormField>
 
-                  <FormField label="Gender" error={validationErrors.gender}>
+                  <FormField label="Gender" error={validationErrors.gender} htmlFor="add-student-gender">
                     <select
+                      id="add-student-gender"
                       value={addGender}
                       onChange={(e) => setAddGender(e.target.value)}
                       disabled={isSubmitting}
@@ -352,8 +415,9 @@ export default function StudentDialogs({
                     </select>
                   </FormField>
 
-                  <FormField label="Date of Birth" error={validationErrors.dateOfBirth}>
+                  <FormField label="Date of Birth" error={validationErrors.dateOfBirth} htmlFor="add-student-dob">
                     <Input
+                      id="add-student-dob"
                       type="date"
                       value={addDateOfBirth}
                       onChange={(e) => setAddDateOfBirth(e.target.value)}
@@ -362,8 +426,9 @@ export default function StudentDialogs({
                     />
                   </FormField>
 
-                  <FormField label="Admission Date" error={validationErrors.admissionDate}>
+                  <FormField label="Admission Date" error={validationErrors.admissionDate} htmlFor="add-student-admission-date">
                     <Input
+                      id="add-student-admission-date"
                       type="date"
                       value={addAdmissionDate}
                       onChange={(e) => setAddAdmissionDate(e.target.value)}
@@ -417,9 +482,10 @@ export default function StudentDialogs({
                   </div>
                 )}
 
-                <FormSection title="General Information">
-                  <FormField label="Student Name" required error={validationErrors.name}>
+                <FormSection title="GENERAL INFORMATION">
+                  <FormField label="Student Name" required error={validationErrors.name} htmlFor="edit-student-name">
                     <Input
+                      id="edit-student-name"
                       type="text"
                       value={editStudentData.name}
                       onChange={(e) => setEditStudentData({ ...editStudentData, name: e.target.value })}
@@ -428,8 +494,9 @@ export default function StudentDialogs({
                     />
                   </FormField>
 
-                  <FormField label="Email Address" required error={validationErrors.email}>
+                  <FormField label="Email Address" required error={validationErrors.email} htmlFor="edit-student-email">
                     <Input
+                      id="edit-student-email"
                       type="email"
                       value={editStudentData.email}
                       onChange={(e) => setEditStudentData({ ...editStudentData, email: e.target.value })}
@@ -439,9 +506,10 @@ export default function StudentDialogs({
                   </FormField>
                 </FormSection>
 
-                <FormSection title="Academic Details">
-                  <FormField label="Course" required error={validationErrors.courseId}>
+                <FormSection title="ACADEMIC DETAILS">
+                  <FormField label="Course" required error={validationErrors.courseId} htmlFor="edit-student-course">
                     <select
+                      id="edit-student-course"
                       value={editStudentData.courseId || ""}
                       onChange={(e) =>
                         setEditStudentData({
@@ -451,10 +519,10 @@ export default function StudentDialogs({
                         })
                       }
                       disabled={isSubmitting}
-                      className="w-full px-4 py-2.5 bg-white border border-[#e2e8f0] rounded-xl text-[12px] font-semibold text-[#1E1B4B] focus:outline-none"
+                      className="w-full px-4 py-2.5 bg-white border border-[#e2e8f0] rounded-xl text-[12px] font-semibold text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5]"
                     >
                       <option value="">Select Course</option>
-                      {courses.map((c) => (
+                      {uniqueCourses.map((c) => (
                         <option key={c.id} value={c.id}>
                           {c.name}
                         </option>
@@ -462,12 +530,13 @@ export default function StudentDialogs({
                     </select>
                   </FormField>
 
-                  <FormField label="Batch" required error={validationErrors.batchId}>
+                  <FormField label="Batch" required error={validationErrors.batchId} htmlFor="edit-student-batch">
                     <select
+                      id="edit-student-batch"
                       value={editStudentData.batchId || ""}
                       onChange={(e) => setEditStudentData({ ...editStudentData, batchId: e.target.value })}
                       disabled={isSubmitting || !editStudentData.courseId}
-                      className="w-full px-4 py-2.5 bg-white border border-[#e2e8f0] rounded-xl text-[12px] font-semibold text-[#1E1B4B] focus:outline-none"
+                      className="w-full px-4 py-2.5 bg-white border border-[#e2e8f0] rounded-xl text-[12px] font-semibold text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] disabled:opacity-60 disabled:cursor-not-allowed"
                     >
                       <option value="">
                         {editStudentData.courseId ? "Select Batch" : "Choose Course First"}
@@ -482,12 +551,13 @@ export default function StudentDialogs({
                     </select>
                   </FormField>
 
-                  <FormField label="Status">
+                  <FormField label="Status" htmlFor="edit-student-status">
                     <select
+                      id="edit-student-status"
                       value={editStudentData.status}
                       onChange={(e) => setEditStudentData({ ...editStudentData, status: e.target.value })}
                       disabled={isSubmitting}
-                      className="w-full px-4 py-2.5 bg-white border border-[#e2e8f0] rounded-xl text-[12px] font-semibold text-[#1E1B4B] focus:outline-none"
+                      className="w-full px-4 py-2.5 bg-white border border-[#e2e8f0] rounded-xl text-[12px] font-semibold text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5]"
                     >
                       <option value="Active">Active</option>
                       <option value="Inactive">Inactive</option>
@@ -496,9 +566,10 @@ export default function StudentDialogs({
                   </FormField>
                 </FormSection>
 
-                <FormSection title="Personal & Guardian Info">
-                  <FormField label="Phone Number" required error={validationErrors.phone}>
+                <FormSection title="PERSONAL & GUARDIAN INFO">
+                  <FormField label="Phone Number" required error={validationErrors.phone} htmlFor="edit-student-phone">
                     <Input
+                      id="edit-student-phone"
                       type="text"
                       value={editStudentData.phone}
                       onChange={(e) => setEditStudentData({ ...editStudentData, phone: e.target.value })}
@@ -507,8 +578,9 @@ export default function StudentDialogs({
                     />
                   </FormField>
 
-                  <FormField label="Guardian Name">
+                  <FormField label="Guardian Name" htmlFor="edit-student-guardian">
                     <Input
+                      id="edit-student-guardian"
                       type="text"
                       value={editStudentData.guardianName || ""}
                       onChange={(e) => setEditStudentData({ ...editStudentData, guardianName: e.target.value })}
@@ -516,8 +588,9 @@ export default function StudentDialogs({
                     />
                   </FormField>
 
-                  <FormField label="Guardian Phone" error={validationErrors.guardianPhone}>
+                  <FormField label="Guardian Phone" error={validationErrors.guardianPhone} htmlFor="edit-student-guardian-phone">
                     <Input
+                      id="edit-student-guardian-phone"
                       type="text"
                       value={editStudentData.guardianPhone || ""}
                       onChange={(e) => setEditStudentData({ ...editStudentData, guardianPhone: e.target.value })}
@@ -526,12 +599,13 @@ export default function StudentDialogs({
                     />
                   </FormField>
 
-                  <FormField label="Gender" error={validationErrors.gender}>
+                  <FormField label="Gender" error={validationErrors.gender} htmlFor="edit-student-gender">
                     <select
+                      id="edit-student-gender"
                       value={editStudentData.gender || ""}
                       onChange={(e) => setEditStudentData({ ...editStudentData, gender: e.target.value })}
                       disabled={isSubmitting}
-                      className="w-full px-4 py-2.5 bg-white border border-[#e2e8f0] rounded-xl text-[12px] font-semibold text-[#1E1B4B] focus:outline-none"
+                      className="w-full px-4 py-2.5 bg-white border border-[#e2e8f0] rounded-xl text-[12px] font-semibold text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5]"
                     >
                       <option value="">Select Gender</option>
                       <option value="male">Male</option>
@@ -541,8 +615,9 @@ export default function StudentDialogs({
                     </select>
                   </FormField>
 
-                  <FormField label="Date of Birth" error={validationErrors.dateOfBirth}>
+                  <FormField label="Date of Birth" error={validationErrors.dateOfBirth} htmlFor="edit-student-dob">
                     <Input
+                      id="edit-student-dob"
                       type="date"
                       value={editStudentData.dateOfBirth || ""}
                       onChange={(e) => setEditStudentData({ ...editStudentData, dateOfBirth: e.target.value })}
@@ -551,8 +626,9 @@ export default function StudentDialogs({
                     />
                   </FormField>
 
-                  <FormField label="Admission Date" error={validationErrors.admissionDate}>
+                  <FormField label="Admission Date" error={validationErrors.admissionDate} htmlFor="edit-student-admission-date">
                     <Input
+                      id="edit-student-admission-date"
                       type="date"
                       value={editStudentData.admissionDate || ""}
                       onChange={(e) => setEditStudentData({ ...editStudentData, admissionDate: e.target.value })}

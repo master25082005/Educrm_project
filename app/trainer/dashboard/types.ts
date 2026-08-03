@@ -2,7 +2,7 @@ export interface DashboardStats {
   activeBatches: number;
   totalStudents: number;
   classesThisWeek: number;
-  assignmentsCount: number;
+  classesCompleted: number;
   attendanceAvg: number;
 }
 

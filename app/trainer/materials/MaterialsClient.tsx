@@ -12,7 +12,6 @@ import { MaterialItem, ClassOption, TypeOption } from "./types";
 import PageHeader from "@/components/ui/PageHeader";
 import Badge from "@/components/ui/badge";
 import Pagination from "@/components/ui/Pagination";
-import EmptyState from "@/components/ui/EmptyState";
 import { Button } from "@/components/ui/button";
 import TrainerPageLayout from "@/components/ui/TrainerPageLayout";
 import ListCard from "@/components/ui/ListCard";
@@ -23,6 +22,26 @@ interface MaterialsClientProps {
   classes: ClassOption[];
   types: TypeOption[];
 }
+
+const MaterialSkeleton = () => (
+  <div className="bg-white border border-[#E2E8F0] rounded-2xl p-5 space-y-3.5 animate-pulse relative">
+    <div className="absolute left-0 top-0 bottom-0 w-1.5 rounded-l-2xl bg-slate-200" />
+    <div className="flex justify-between items-center">
+      <div className="flex items-center gap-3">
+        <div className="w-8 h-8 bg-slate-100 rounded-lg animate-pulse" />
+        <div className="h-4.5 bg-slate-100 rounded w-[200px] animate-pulse" />
+      </div>
+      <div className="h-5 bg-slate-100 rounded w-16 animate-pulse" />
+    </div>
+    <div className="h-3.5 bg-slate-100 rounded w-1/3 ml-11 animate-pulse" />
+    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 pt-2 ml-11">
+      <div className="h-3 bg-slate-100 rounded w-28 animate-pulse" />
+      <div className="h-3 bg-slate-100 rounded w-20 animate-pulse" />
+      <div className="h-3 bg-slate-100 rounded w-24 animate-pulse" />
+      <div className="h-3 bg-slate-100 rounded w-12 animate-pulse" />
+    </div>
+  </div>
+);
 
 export default function MaterialsClient({
   initialMaterials,
@@ -100,6 +119,8 @@ export default function MaterialsClient({
     }
   };
 
+  const showSkeleton = loading || isPending;
+
   return (
     <TrainerPageLayout scrollable={false}>
       {/* Page Header */}
@@ -111,6 +132,7 @@ export default function MaterialsClient({
             variant="primary"
             onClick={() => router.push("/trainer/materials/create")}
             leftIcon={<Plus className="w-3.5 h-3.5" />}
+            className="shadow-sm hover:shadow-md transition-all duration-200"
           >
             Upload Material
           </Button>
@@ -118,30 +140,30 @@ export default function MaterialsClient({
       />
 
       {/* Main Roster Grid */}
-      <div className="flex-1 min-h-0 flex flex-col bg-white border border-[#e2e8f0] rounded-2xl shadow-sm overflow-hidden transition-all duration-300 hover:border-[#613AF5] hover:shadow-md">
+      <div className="flex-1 min-h-0 flex flex-col bg-white border border-[#E2E8F0] rounded-2xl shadow-sm overflow-hidden transition-all duration-300 hover:border-[#613AF5]/40 hover:shadow-md">
         {/* Table Filters Toolbar */}
-        <div className="flex-shrink-0 flex flex-col lg:flex-row lg:items-center justify-between p-4 gap-3 bg-white border-b border-[#e2e8f0]">
-          <div className="flex flex-wrap items-center gap-3 w-full">
-            {/* Search Input */}
-            <div className="relative w-full lg:w-64">
-              <Search className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none h-full text-slate-400 w-4" />
-              <input
-                type="text"
-                placeholder="Search materials..."
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setPage(1);
-                }}
-                className="block w-full pl-9 pr-3 py-2 border border-[#e2e8f0] rounded-xl text-[11px] font-semibold placeholder:text-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] bg-white transition-all h-10"
-              />
-            </div>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 flex-shrink-0 p-4 border-b border-[#E2E8F0] bg-white">
+          <div className="relative w-full sm:max-w-xs select-none">
+            <input
+              type="text"
+              placeholder="Search materials..."
+              aria-label="Search materials"
+              className="w-full text-[11px] h-10 font-semibold border border-[#E2E8F0] rounded-xl pl-9 pr-3 py-2 placeholder:text-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] shadow-xs bg-white select-none transition"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+            />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#94A3B8]" />
+          </div>
 
-            {/* Target Class Selection Filter */}
+          <div className="flex flex-col sm:flex-row items-center gap-2.5 w-full sm:w-auto">
             <select
               value={classId}
+              aria-label="Filter by class"
               onChange={(e) => handleClassChange(e.target.value)}
-              className="px-3.5 py-2 border border-[#e2e8f0] rounded-xl text-[11px] font-extrabold text-[#1E1B4B] bg-white focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] cursor-pointer h-10 min-w-[130px]"
+              className="text-[11px] h-10 w-full sm:w-[150px] font-semibold border border-[#E2E8F0] rounded-xl px-3 bg-white text-[#1E293B] focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] shadow-xs cursor-pointer transition"
             >
               <option value="">All Classes</option>
               {classes.map((c) => (
@@ -154,40 +176,39 @@ export default function MaterialsClient({
         </div>
 
         {/* Type Category selection tabs */}
-        <div className="px-6 border-b border-[#e2e8f0] overflow-x-auto no-scrollbar bg-slate-50/10 flex-shrink-0">
-          <div className="flex items-center gap-6 flex-nowrap w-max">
-            {types.map((type) => (
-              <button
-                key={type.value}
-                onClick={() => handleFilterChange(type.value)}
-                className={cn(
-                  "py-3.5 text-[11px] font-extrabold relative transition-colors cursor-pointer border-b-[3px] border-transparent",
-                  typeFilter === type.value
-                    ? "text-[#613AF5] border-[#613AF5]"
-                    : "text-[#64748B] hover:text-[#1E1B4B]"
-                )}
-              >
-                {type.label}
-              </button>
-            ))}
-          </div>
+        <div className="flex-shrink-0 flex items-center gap-6 border-b border-[#E2E8F0] px-6 pt-2.5 bg-slate-50/10 overflow-x-auto whitespace-nowrap no-scrollbar">
+          {types.map((type) => (
+            <button
+              key={type.value}
+              onClick={() => handleFilterChange(type.value)}
+              className={cn(
+                "text-[11px] font-extrabold pb-2.5 transition-colors border-b-[3px] relative cursor-pointer",
+                typeFilter === type.value
+                  ? "text-[#613AF5] border-[#613AF5]"
+                  : "text-[#64748B] border-transparent hover:text-[#613AF5]"
+              )}
+            >
+              {type.label}
+            </button>
+          ))}
         </div>
 
         {/* Scrollable list container */}
-        <div className="flex-grow overflow-y-auto p-4 space-y-3 bg-[#FAFBFD] no-scrollbar relative min-h-[200px]">
-          {(loading || isPending) && (
-            <div className="absolute inset-0 bg-white/60 backdrop-blur-xs flex items-center justify-center z-40 transition-opacity duration-200">
-              <div className="w-7 h-7 border-3 border-[#613AF5]/20 border-t-[#613AF5] rounded-full animate-spin" />
+        <div className="flex-grow overflow-y-auto p-4 space-y-3 bg-[#FAFBFD] no-scrollbar relative min-h-[220px]">
+          {showSkeleton ? (
+            <div className="space-y-3">
+              {Array.from({ length: limit }).map((_, idx) => (
+                <MaterialSkeleton key={idx} />
+              ))}
             </div>
-          )}
-
-          {materials.length > 0 ? (
+          ) : materials.length > 0 ? (
             materials.map((material) => {
               const Icon = getMaterialIcon(material.type);
               return (
                 <ListCard
                   key={material.id}
                   onClick={() => router.push(`/trainer/materials/${material.id}`)}
+                  className="hover:border-[#613AF5]/60 hover:shadow-md hover:-translate-y-0.5 hover:bg-white p-5 bg-white border border-[#E2E8F0] transition-all duration-300"
                   icon={
                     <div className={cn("w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0", material.bgColor)}>
                       <Icon className={cn("w-4 h-4", material.iconColor)} />
@@ -243,11 +264,25 @@ export default function MaterialsClient({
               );
             })
           ) : (
-            <EmptyState
-              title="No Materials Found"
-              description="No curriculum materials match your filter requirements."
-              icon={Inbox}
-            />
+            <div className="flex flex-col items-center justify-center p-12 text-center bg-white border border-[#E2E8F0] rounded-2xl w-full h-[400px] shadow-sm select-none">
+              <div className="w-16 h-16 rounded-full bg-slate-50 border border-slate-100 flex items-center justify-center mb-6">
+                <Inbox className="w-8 h-8 text-slate-400 stroke-[1.5]" />
+              </div>
+              <h3 className="text-[15px] font-extrabold text-[#1E1B4B] mb-1.5 leading-none">
+                No Materials Found
+              </h3>
+              <p className="text-xs font-semibold text-slate-400 max-w-xs leading-relaxed mb-6">
+                No curriculum materials match your current filters.
+              </p>
+              <Button
+                variant="primary"
+                onClick={() => router.push("/trainer/materials/create")}
+                leftIcon={<Plus className="w-3.5 h-3.5" />}
+                className="shadow-sm hover:shadow-md transition-all duration-200"
+              >
+                Upload Material
+              </Button>
+            </div>
           )}
         </div>
 
