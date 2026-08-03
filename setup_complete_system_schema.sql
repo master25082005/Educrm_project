@@ -1,57 +1,22 @@
 -- =========================================================================
 -- EduCRM Complete System Schema Setup & Seed Data Script
--- Run this in your Supabase SQL Editor to initialize all 49 tables,
--- self-referential user hierarchy foreign keys, constraints, and indexes.
+-- Platform: PostgreSQL / Supabase
+-- Total Tables: 49
 -- =========================================================================
 
--- Drop existing tables to ensure a clean setup (with CASCADE)
-DROP TABLE IF EXISTS public.system_logs CASCADE;
-DROP TABLE IF EXISTS public.saved_reports CASCADE;
-DROP TABLE IF EXISTS public.transactions CASCADE;
-DROP TABLE IF EXISTS public.subscriptions CASCADE;
-DROP TABLE IF EXISTS public.user_presence CASCADE;
-DROP TABLE IF EXISTS public.typing_status CASCADE;
-DROP TABLE IF EXISTS public.message_status CASCADE;
-DROP TABLE IF EXISTS public.messages CASCADE;
-DROP TABLE IF EXISTS public.conversation_members CASCADE;
-DROP TABLE IF EXISTS public.conversations CASCADE;
-DROP TABLE IF EXISTS public.whatsapp_chats CASCADE;
-DROP TABLE IF EXISTS public.chats CASCADE;
-DROP TABLE IF EXISTS public.journal_entries CASCADE;
-DROP TABLE IF EXISTS public.refunds CASCADE;
-DROP TABLE IF EXISTS public.adjustments CASCADE;
-DROP TABLE IF EXISTS public.cash_transactions CASCADE;
-DROP TABLE IF EXISTS public.expenses CASCADE;
-DROP TABLE IF EXISTS public.fee_collections CASCADE;
-DROP TABLE IF EXISTS public.fee_invoices CASCADE;
-DROP TABLE IF EXISTS public.invoices CASCADE;
-DROP TABLE IF EXISTS public.bank_accounts CASCADE;
-DROP TABLE IF EXISTS public.support_tickets CASCADE;
-DROP TABLE IF EXISTS public.feedback CASCADE;
-DROP TABLE IF EXISTS public.study_materials CASCADE;
-DROP TABLE IF EXISTS public.placements CASCADE;
-DROP TABLE IF EXISTS public.certificates CASCADE;
-DROP TABLE IF EXISTS public.attendance_records CASCADE;
-DROP TABLE IF EXISTS public.assignments CASCADE;
-DROP TABLE IF EXISTS public.enrolled_courses CASCADE;
-DROP TABLE IF EXISTS public.batches CASCADE;
-DROP TABLE IF EXISTS public.students CASCADE;
-DROP TABLE IF EXISTS public.script_templates CASCADE;
-DROP TABLE IF EXISTS public.enquiries CASCADE;
-DROP TABLE IF EXISTS public.calls CASCADE;
-DROP TABLE IF EXISTS public.follow_ups CASCADE;
-DROP TABLE IF EXISTS public.leads CASCADE;
-DROP TABLE IF EXISTS public.telecallers CASCADE;
-DROP TABLE IF EXISTS public.counsellors CASCADE;
-DROP TABLE IF EXISTS public.role_permissions CASCADE;
-DROP TABLE IF EXISTS public.users CASCADE;
-DROP TABLE IF EXISTS public.institutes CASCADE;
-DROP TABLE IF EXISTS public.staff CASCADE;
-DROP TABLE IF EXISTS public.admissions CASCADE;
-DROP TABLE IF EXISTS public.internships CASCADE;
-DROP TABLE IF EXISTS public.activities CASCADE;
-DROP TABLE IF EXISTS public.tasks CASCADE;
-DROP TABLE IF EXISTS public.admission_settings CASCADE;
+-- Clean schema reset (if needed)
+DROP SCHEMA IF EXISTS public CASCADE;
+CREATE SCHEMA public;
+
+GRANT ALL ON SCHEMA public TO postgres;
+GRANT ALL ON SCHEMA public TO anon;
+GRANT ALL ON SCHEMA public TO authenticated;
+GRANT ALL ON SCHEMA public TO service_role;
+
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO postgres;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO authenticated;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO service_role;
 
 -- =========================================================================
 -- SECTION 1: CORE TENANTS & BASE CONSTRUCTIONS
@@ -71,7 +36,7 @@ CREATE TABLE public.institutes (
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- 2. Users Table (Core Auth Synced Accounts with Hierarchical Self-References)
+-- 2. Users Table (Core Auth Accounts with Hierarchical Self-References)
 CREATE TABLE public.users (
     id VARCHAR(50) PRIMARY KEY, -- Syncs with Supabase auth.users.id
     name VARCHAR(100) NOT NULL,
@@ -125,7 +90,7 @@ CREATE TABLE public.role_permissions (
 -- SECTION 2: ADMISSIONS & PROSPECT MARKETING
 -- =========================================================================
 
--- 4. Counsellors Table (Metric Tracking)
+-- 4. Counsellors Table
 CREATE TABLE public.counsellors (
     id SERIAL PRIMARY KEY,
     name VARCHAR(100) NOT NULL,
@@ -257,11 +222,11 @@ CREATE TABLE public.script_templates (
 -- SECTION 3: ACADEMICS & STUDENT REGISTRATION
 -- =========================================================================
 
--- 11. Students Table (Enrolled/Confirmed)
+-- 11. Students Table (Enrolled / Confirmed)
 CREATE TABLE public.students (
     id SERIAL PRIMARY KEY,
     name VARCHAR(100) NOT NULL,
-    username VARCHAR(50) NOT NULL UNIQUE, -- E.g. ENR-2025-0842
+    username VARCHAR(50) NOT NULL UNIQUE, -- e.g. ENR-2025-0842
     course VARCHAR(100),
     batch VARCHAR(50),
     status VARCHAR(20) DEFAULT 'Active' CHECK (status IN ('Active', 'Inactive', 'Suspended')),
@@ -444,7 +409,7 @@ CREATE TABLE public.bank_accounts (
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- 22. Invoices Table (Internal / Accountant Side)
+-- 22. Invoices Table (Internal / Accountant View)
 CREATE TABLE public.invoices (
     id VARCHAR(100) PRIMARY KEY,
     name VARCHAR(255) NOT NULL,
@@ -460,7 +425,7 @@ CREATE TABLE public.invoices (
     CONSTRAINT chk_paid_limit CHECK (paid <= amount)
 );
 
--- 23. Fee Invoices Table (External / Student Side)
+-- 23. Fee Invoices Table (External / Student View)
 CREATE TABLE public.fee_invoices (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     student_id VARCHAR(50) REFERENCES public.students(username) ON DELETE CASCADE,
@@ -638,7 +603,7 @@ CREATE TABLE public.user_presence (
     last_seen TIMESTAMPTZ DEFAULT NOW()
 );
 
--- 36. Chats Table (Internal Old System Chats)
+-- 36. Chats Table (Internal System Chat Log)
 CREATE TABLE public.chats (
     id VARCHAR(100) PRIMARY KEY,
     name VARCHAR(100) NOT NULL,
@@ -653,7 +618,7 @@ CREATE TABLE public.chats (
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- 37. WhatsApp Chats Table (Mock Channel)
+-- 37. WhatsApp Chats Table (Mock External Integration)
 CREATE TABLE public.whatsapp_chats (
     id SERIAL PRIMARY KEY,
     name VARCHAR(100),
@@ -719,7 +684,7 @@ CREATE TABLE public.saved_reports (
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- 41. System Logs Table (Platform-Wide Audit Trial)
+-- 41. System Logs Table (Platform Audit Trail)
 CREATE TABLE public.system_logs (
     id SERIAL PRIMARY KEY,
     timestamp TIMESTAMPTZ DEFAULT NOW(),
@@ -752,8 +717,8 @@ CREATE TABLE public.admission_settings (
     cold_lead_threshold INTEGER DEFAULT 0,
     enable_email_notifications BOOLEAN DEFAULT TRUE,
     enable_whatsapp_notifications BOOLEAN DEFAULT TRUE,
-    courses TEXT DEFAULT '[]', -- JSON String fallback
-    batches TEXT DEFAULT '[]', -- JSON String fallback
+    courses TEXT DEFAULT '[]',
+    batches TEXT DEFAULT '[]',
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
@@ -856,117 +821,7 @@ CREATE TABLE public.email_campaigns (
 );
 
 -- =========================================================================
--- SECTION 8: SEED INITIAL MOCK DATA
--- =========================================================================
-
--- Seed Institutes
-INSERT INTO public.institutes (id, name, code, contact_person, plan_name, email, phone, status, address)
-VALUES 
-(1, 'Excel Computer Institute', 'INST-1001', 'Rahul Verma', 'Enterprise', 'info@excel.edu.in', '+91 9988776655', 'Active', 'Connaught Place, New Delhi'),
-(2, 'Future Tech Academy', 'INST-1002', 'Amit Kumar', 'Standard', 'contact@futuretech.edu', '+91 8877665544', 'Active', 'Sector 62, Noida')
-ON CONFLICT (id) DO NOTHING;
-
--- Seed Users (Hierarchical Chain)
--- 1. Super Admin
-INSERT INTO public.users (id, name, email, phone, role, department, status, campus, created_by_id, reporting_to_id)
-VALUES ('USR-SUPER-ADMIN-01', 'System Administrator', 'admin@educrm.ai', '+91 9999911111', 'Super Admin', 'Management', 'Active', 'Main Campus', NULL, NULL)
-ON CONFLICT (id) DO NOTHING;
-
--- 2. Institute Owner (Created by Super Admin)
-INSERT INTO public.users (id, name, email, phone, role, department, status, campus, created_by_id, reporting_to_id)
-VALUES ('USR-OWNER-01', 'Vikram Aditya', 'vikram.owner@excel.edu.in', '+91 9999922222', 'Institute Owner', 'Management', 'Active', 'Main Campus', 'USR-SUPER-ADMIN-01', 'USR-SUPER-ADMIN-01')
-ON CONFLICT (id) DO NOTHING;
-
--- 3. Institute Admin (Created by Institute Owner)
-INSERT INTO public.users (id, name, email, phone, role, department, status, campus, created_by_id, reporting_to_id)
-VALUES ('USR-ADMIN-01', 'Rohan Mehra', 'rohan.admin@excel.edu.in', '+91 9999933333', 'Institute Admin', 'Administration', 'Active', 'Main Campus', 'USR-OWNER-01', 'USR-OWNER-01')
-ON CONFLICT (id) DO NOTHING;
-
--- 4. Branch Manager (Created by Institute Admin)
-INSERT INTO public.users (id, name, email, phone, role, department, status, campus, created_by_id, reporting_to_id)
-VALUES ('USR-BM-01', 'Siddharth Sen', 'siddharth.bm@excel.edu.in', '+91 9999944444', 'Branch Manager', 'Management', 'Active', 'Main Campus', 'USR-ADMIN-01', 'USR-ADMIN-01')
-ON CONFLICT (id) DO NOTHING;
-
--- 5. Accountant (Created by Institute Admin)
-INSERT INTO public.users (id, name, email, phone, role, department, status, campus, created_by_id, reporting_to_id)
-VALUES ('USR-ACCT-01', 'Amit Kumar', 'amit.kumar@educrm.ai', '+91 9888855555', 'Accountant', 'Finance', 'Active', 'Main Campus', 'USR-ADMIN-01', 'USR-BM-01')
-ON CONFLICT (id) DO NOTHING;
-
--- 6. Admission Manager (Created by Branch Manager)
-INSERT INTO public.users (id, name, email, phone, role, department, status, campus, created_by_id, reporting_to_id)
-VALUES ('USR-AM-01', 'Rahul Verma', 'rahul.verma@educrm.ai', '+91 9888877777', 'Admission Manager', 'Management', 'Active', 'Main Campus', 'USR-BM-01', 'USR-BM-01')
-ON CONFLICT (id) DO NOTHING;
-
--- 7. Trainer (Created by Branch Manager)
-INSERT INTO public.users (id, name, email, phone, role, department, status, campus, created_by_id, reporting_to_id)
-VALUES ('USR-TR-01', 'Donia Patel', 'donia.patel@educrm.ai', '+91 9888844444', 'Trainer', 'Academics', 'Active', 'City Campus', 'USR-BM-01', 'USR-BM-01')
-ON CONFLICT (id) DO NOTHING;
-
--- 8. Telecaller (Created by Admission Manager)
-INSERT INTO public.users (id, name, email, phone, role, department, status, campus, created_by_id, reporting_to_id)
-VALUES ('USR-TC-01', 'Ramesh Kumar', 'ramesh.kumar@educrm.ai', '+91 9000011111', 'Telecaller', 'Admissions', 'Active', 'Main Campus', 'USR-AM-01', 'USR-AM-01')
-ON CONFLICT (id) DO NOTHING;
-
--- Seed Counsellors
-INSERT INTO public.counsellors (name, leads, enquiries, applications, admissions, rate) VALUES
-('Neha Sharma', 350, 42, 28, 12, '3.43%'),
-('Amit Kumar', 280, 35, 21, 9, '3.21%'),
-('Donia Patel', 410, 48, 32, 15, '3.66%')
-ON CONFLICT DO NOTHING;
-
--- Seed Leads
-INSERT INTO public.leads (id, name, email, phone, course, source, status, counsellor) VALUES
-(1, 'Lokesh S', 'sureshlokesh384@gmail.com', '9176134092', 'B.Tech (CSE)', 'Website', 'New Leads', 'Neha Sharma'),
-(2, 'Rohit Kumar', 'rohit.kumar@gmail.com', '+91 9999988888', 'Full Stack Development', 'Website', 'Interested', 'Neha Sharma'),
-(3, 'Priya Mehta', 'priya.mehta@yahoo.com', '+91 9999977777', 'Digital Marketing', 'Counsellor', 'Contacted', 'Amit Kumar')
-ON CONFLICT (id) DO NOTHING;
-
--- Seed Students
-INSERT INTO public.students (id, name, username, course, batch, status, phone, fees_progress, admission_date, email) VALUES
-(1, 'Karan Patel', 'ENR-2025-0842', 'Data Science', 'Weekend Batch A', 'Active', '+91 9123456780', 'Fully Paid', '2025-05-20', 'karan.patel@gmail.com'),
-(2, 'Rahul Das', 'ENR-2025-0843', 'Full Stack Development', 'Weekday Morning', 'Active', '+91 9123456781', 'Partial Payment', '2025-05-22', 'rahul.das@gmail.com')
-ON CONFLICT (id) DO NOTHING;
-
--- Student User Accounts (Created by Admission Manager)
-INSERT INTO public.users (id, name, email, phone, role, department, status, campus, created_by_id, reporting_to_id)
-VALUES 
-('USR-STUDENT-01', 'Karan Patel', 'karan.patel@gmail.com', '+91 9123456780', 'Student', 'Academics', 'Active', 'Main Campus', 'USR-AM-01', 'USR-TR-01'),
-('USR-STUDENT-02', 'Rahul Das', 'rahul.das@gmail.com', '+91 9123456781', 'Student', 'Academics', 'Active', 'Main Campus', 'USR-AM-01', 'USR-TR-01')
-ON CONFLICT (id) DO NOTHING;
-
--- Seed Batches
-INSERT INTO public.batches (id, title, code, status, schedule_days, schedule_time, duration, date_range, instructor_name, theme) VALUES
-('BCH-DS-2025A', 'Weekend Batch A - Data Science', 'DS-2025A', 'Active', 'Sat, Sun', '10:00 AM - 01:00 PM', '6 Months', '2025-05-20 - 2025-11-20', 'Donia Patel', 'indigo'),
-('BCH-FSD-2025B', 'Weekday Morning - Java FSD', 'FSD-2025B', 'Active', 'Mon-Fri', '09:00 AM - 12:00 PM', '6 Months', '2025-05-22 - 2025-11-22', 'Ritu Phogat', 'blue')
-ON CONFLICT (id) DO NOTHING;
-
--- Seed Enrolled Courses
-INSERT INTO public.enrolled_courses (student_id, course_id, batch_id, progress_percent, modules_completed, total_modules) VALUES
-('ENR-2025-0842', 'DS-01', 'BCH-DS-2025A', 45, 4, 9),
-('ENR-2025-0843', 'FSD-01', 'BCH-FSD-2025B', 12, 1, 8)
-ON CONFLICT DO NOTHING;
-
--- Seed Fee Invoices
-INSERT INTO public.fee_invoices (student_id, invoice_number, date, description, batch, due_date, amount, paid, balance, status) VALUES
-('ENR-2025-0842', 'INV-2025-0842-1', 'May 20, 2025', 'Tuition Fees - First Installment', 'Weekend Batch A', 'June 20, 2025', 3500, 3500, 0, 'Paid'),
-('ENR-2025-0843', 'INV-2025-0843-1', 'May 22, 2025', 'Tuition Fees - Course Enrolment', 'Weekday Morning', 'June 22, 2025', 2500, 1200, 1300, 'Due Soon')
-ON CONFLICT DO NOTHING;
-
--- Seed Assignments
-INSERT INTO public.assignments (student_id, title, description, status, due_date, due_time, score, max_score, theme, type, course, batch) VALUES
-('ENR-2025-0842', 'Intro to NumPy Arrays', 'Complete the array operations and submission notebook.', 'Submitted', 'July 30, 2026', '11:59 PM', '-', '100', 'indigo', 'Practical', 'Data Science', 'Weekend Batch A'),
-('ENR-2025-0842', 'Linear Regression Models', 'Build a regression model on housing dataset.', 'Pending', 'August 15, 2026', '11:59 PM', '-', '100', 'indigo', 'Project', 'Data Science', 'Weekend Batch A'),
-('ENR-2025-0843', 'Java OOP Inheritance', 'Define base class Vehicles and sub classes.', 'Graded', 'June 10, 2026', '11:59 PM', '92', '100', 'blue', 'Theory', 'Full Stack Development', 'Weekday Morning')
-ON CONFLICT DO NOTHING;
-
--- Seed Support Tickets
-INSERT INTO public.support_tickets (student_id, ticket_number, subject, description, category, priority, status) VALUES
-('ENR-2025-0842', '#TKT-824', 'Unable to access study material downloads', 'Getting a permission error when trying to fetch PDFs.', 'Technical', 'High', 'Open'),
-('ENR-2025-0843', '#TKT-912', 'Request for batch timing transfer', 'Requesting shift from weekday morning to weekend batch.', 'Administrative', 'Medium', 'In Progress')
-ON CONFLICT DO NOTHING;
-
--- =========================================================================
--- SECTION 9: DATABASE INDEXES & OPTIMIZATIONS
+-- SECTION 8: OPTIMIZATION INDEXES
 -- =========================================================================
 
 CREATE INDEX IF NOT EXISTS idx_users_email ON public.users(email);
