@@ -1,16 +1,8 @@
-import './globals.css';
-import React from 'react';
-import DashboardLayout from './dashboard-layout';
+"use client";
 
-export const metadata = {
-  title: 'EduCRM AI - Student Portal',
-  description: 'Smart Education CRM Student Portal',
-};
+import React from "react";
+import RoleLayout from "@/components/layout/RoleLayout";
 
-export default function RootLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
-  return <DashboardLayout>{children}</DashboardLayout>;
+export default function Layout({ children }: { children: React.ReactNode }) {
+  return <RoleLayout>{children}</RoleLayout>;
 }

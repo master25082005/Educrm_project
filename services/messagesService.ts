@@ -48,6 +48,7 @@ const DEFAULT_SEED_CONVERSATIONS: Conversation[] = [
       sender_id: "usr-admin-1",
       message: "Welcome to EduCRM portal! Feel free to ask if you have any questions regarding your courses.",
       message_type: "text",
+      deleted: false,
       created_at: new Date(Date.now() - 3600000 * 2).toISOString()
     },
     unread_count: 1
@@ -72,6 +73,7 @@ const DEFAULT_SEED_CONVERSATIONS: Conversation[] = [
       sender_id: "usr-trn-1",
       message: "Please submit your Module 3 Full Stack assignment before Friday 5:00 PM.",
       message_type: "text",
+      deleted: false,
       created_at: new Date(Date.now() - 86400000).toISOString()
     },
     unread_count: 0
@@ -86,6 +88,7 @@ const DEFAULT_SEED_MESSAGES: Record<string, Message[]> = {
       sender_id: "usr-admin-1",
       message: "Welcome to EduCRM portal! Feel free to ask if you have any questions regarding your courses.",
       message_type: "text",
+      deleted: false,
       created_at: new Date(Date.now() - 3600000 * 2).toISOString(),
       status: "seen"
     }
@@ -97,6 +100,7 @@ const DEFAULT_SEED_MESSAGES: Record<string, Message[]> = {
       sender_id: "usr-trn-1",
       message: "Please submit your Module 3 Full Stack assignment before Friday 5:00 PM.",
       message_type: "text",
+      deleted: false,
       created_at: new Date(Date.now() - 86400000).toISOString(),
       status: "seen"
     }
@@ -437,6 +441,7 @@ export async function createConversation(
       sender_id: cId,
       message: "Conversation started.",
       message_type: "text",
+      deleted: false,
       created_at: nowStr
     },
     unread_count: 0
@@ -649,10 +654,12 @@ export async function sendMessage(
   const cId = String(currentUserId).trim();
   if (!cId || !conversationId) return null;
 
-  const msgType = attachmentUrl
+  const msgType: "text" | "image" | "pdf" | "document" = attachmentUrl
     ? attachmentUrl.match(/\.(jpg|jpeg|png|gif|webp)$/i)
       ? "image"
-      : "file"
+      : attachmentUrl.match(/\.pdf$/i)
+      ? "pdf"
+      : "document"
     : "text";
 
   const nowStr = new Date().toISOString();
@@ -664,7 +671,7 @@ export async function sendMessage(
     sender_id: cId,
     message: messageText || (attachmentUrl ? "Attachment" : ""),
     message_type: msgType,
-    attachment_url: attachmentUrl || null,
+    attachment_url: attachmentUrl || undefined,
     deleted: false,
     created_at: nowStr,
     status: "sent"

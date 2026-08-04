@@ -57,10 +57,17 @@ export default function AccountantDashboardPage() {
 
   const fetchData = async () => {
     try {
-      const { data: invoices } = await supabase.from("invoices").select("*");
-      const { data: expenses } = await supabase.from("expenses").select("*");
-      const { data: bankAccounts } = await supabase.from("bank_accounts").select("*");
-      const { data: feeCollections } = await supabase.from("fee_collections").select("*");
+      const [
+        { data: invoices },
+        { data: expenses },
+        { data: bankAccounts },
+        { data: feeCollections }
+      ] = await Promise.all([
+        supabase.from("invoices").select("*"),
+        supabase.from("expenses").select("*"),
+        supabase.from("bank_accounts").select("*"),
+        supabase.from("fee_collections").select("*")
+      ]);
 
       const invList = invoices || [];
       const expList = expenses || [];

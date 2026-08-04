@@ -347,11 +347,32 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
   // Fetch initial data and setup realtime subscriptions
   useEffect(() => {
     const fetchInitialData = async () => {
-      // 1. Leads
-      const { data: leadsData } = await supabase
-        .from("leads")
-        .select("*")
-        .order("created_at", { ascending: false });
+      const [
+        { data: leadsData },
+        { data: counsellorsData },
+        { data: activitiesData },
+        { data: tasksData },
+        { data: chatsData },
+        { data: permissionsData },
+        { data: settingsData },
+        { data: enquiriesData },
+        { data: studentsData },
+        { data: telecallersData },
+        { data: usersData }
+      ] = await Promise.all([
+        supabase.from("leads").select("*").order("created_at", { ascending: false }),
+        supabase.from("counsellors").select("*").order("created_at", { ascending: true }),
+        supabase.from("activities").select("*").order("created_at", { ascending: false }),
+        supabase.from("tasks").select("*").order("created_at", { ascending: false }),
+        supabase.from("whatsapp_chats").select("*").order("created_at", { ascending: true }),
+        supabase.from("role_permissions").select("*").order("created_at", { ascending: true }),
+        supabase.from("admission_settings").select("*").eq("id", 1).maybeSingle(),
+        supabase.from("enquiries").select("*").order("created_at", { ascending: false }),
+        supabase.from("students").select("*").order("created_at", { ascending: false }),
+        supabase.from("telecallers").select("*").order("created_at", { ascending: false }),
+        supabase.from("users").select("*").order("created_at", { ascending: false })
+      ]);
+
       if (leadsData) {
         setLeads(leadsData.map((l: any) => ({
           id: l.id,
@@ -365,20 +386,10 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
         })));
       }
 
-      // 2. Counsellors
-      const { data: counsellorsData } = await supabase
-        .from("counsellors")
-        .select("*")
-        .order("created_at", { ascending: true });
       if (counsellorsData) {
         setCounsellors(counsellorsData);
       }
 
-      // 3. Activities
-      const { data: activitiesData } = await supabase
-        .from("activities")
-        .select("*")
-        .order("created_at", { ascending: false });
       if (activitiesData) {
         setActivities(activitiesData.map((a: any) => ({
           id: a.id,
@@ -388,11 +399,6 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
         })));
       }
 
-      // 4. Tasks
-      const { data: tasksData } = await supabase
-        .from("tasks")
-        .select("*")
-        .order("created_at", { ascending: false });
       if (tasksData) {
         setTasks(tasksData.map((t: any) => ({
           id: t.id,
@@ -404,11 +410,6 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
         })));
       }
 
-      // 5. WhatsApp Chats
-      const { data: chatsData } = await supabase
-        .from("whatsapp_chats")
-        .select("*")
-        .order("created_at", { ascending: true });
       if (chatsData && chatsData.length > 0) {
         setWhatsappChats(chatsData.map((c: any) => ({
           id: c.id,
@@ -424,21 +425,10 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
         setActiveChatId(chatsData[0].id);
       }
 
-      // 6. Role Permissions
-      const { data: permissionsData } = await supabase
-        .from("role_permissions")
-        .select("*")
-        .order("created_at", { ascending: true });
       if (permissionsData && permissionsData.length > 0) {
         setRolePermissions(permissionsData);
       }
 
-      // 7. Admission Settings
-      const { data: settingsData } = await supabase
-        .from("admission_settings")
-        .select("*")
-        .eq("id", 1)
-        .maybeSingle();
       if (settingsData) {
         let parsedCourses = [] as any[];
         if (settingsData.courses) {
@@ -517,38 +507,18 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
         });
       }
 
-      // 8. Enquiries
-      const { data: enquiriesData } = await supabase
-        .from("enquiries")
-        .select("*")
-        .order("created_at", { ascending: false });
       if (enquiriesData) {
         setEnquiriesState(enquiriesData);
       }
 
-      // 9. Students
-      const { data: studentsData } = await supabase
-        .from("students")
-        .select("*")
-        .order("created_at", { ascending: false });
       if (studentsData) {
         setStudentsState(studentsData);
       }
 
-      // 10. Telecallers
-      const { data: telecallersData } = await supabase
-        .from("telecallers")
-        .select("*")
-        .order("created_at", { ascending: false });
       if (telecallersData) {
         setTelecallersState(telecallersData);
       }
 
-      // 11. Users
-      const { data: usersData } = await supabase
-        .from("users")
-        .select("*")
-        .order("created_at", { ascending: false });
       if (usersData) {
         setUsersState(usersData);
       }

@@ -81,8 +81,21 @@ export default function DashboardPage() {
 
   const fetchDashboardData = async () => {
     try {
-      // Fetch Leads
-      const { data: leadsData } = await supabase.from("leads").select("*").order("created_at", { ascending: false });
+      // Parallel Data Fetching
+      const [
+        { data: leadsData },
+        { count: admissionsCount },
+        { count: studentsCount },
+        { data: feeData },
+        { data: telecallersData }
+      ] = await Promise.all([
+        supabase.from("leads").select("*").order("created_at", { ascending: false }),
+        supabase.from("admissions").select("*", { count: "exact", head: true }),
+        supabase.from("students").select("*", { count: "exact", head: true }),
+        supabase.from("fee_collections").select("*"),
+        supabase.from("telecallers").select("*")
+      ]);
+
       if (leadsData) {
         const formattedLeads: Lead[] = leadsData.map((item: any) => ({
           id: item.id || item.lead_id || String(Math.random()),
@@ -113,14 +126,7 @@ export default function DashboardPage() {
         setSourceSlices(slices);
       }
 
-      // Fetch Admissions Count
-      const { count: admissionsCount } = await supabase.from("admissions").select("*", { count: "exact", head: true });
-      
-      // Fetch Students Count
-      const { count: studentsCount } = await supabase.from("students").select("*", { count: "exact", head: true });
-
-      // Fetch Fee Collection
-      const { data: feeData } = await supabase.from("fee_collections").select("*");
+      // Process Fee Collection
       let collected = 0;
       let pending = 0;
       let overdue = 0;
@@ -132,8 +138,7 @@ export default function DashboardPage() {
         });
       }
 
-      // Fetch Telecallers
-      const { data: telecallersData } = await supabase.from("telecallers").select("*");
+      // Process Telecallers
       if (telecallersData) {
         setTelecallers(telecallersData.map((t: any) => ({
           name: t.name || t.full_name,

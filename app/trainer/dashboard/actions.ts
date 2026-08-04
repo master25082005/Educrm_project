@@ -24,7 +24,12 @@ export async function fetchDashboardPageData(userEmailOrId?: string): Promise<Da
     const supabase = await createSupabaseServerClient();
 
     // 1. Get authenticated user or session
-    const { data: { user: authUser } } = await supabase.auth.getUser();
+    let authUser = null;
+    try {
+      const { data } = await supabase.auth.getUser();
+      authUser = data?.user || null;
+    } catch (e) {}
+
     const activeIdentifier = userEmailOrId || authUser?.email || authUser?.id || "";
 
     // 2. Fetch trainer details from DB if available

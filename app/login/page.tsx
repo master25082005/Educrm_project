@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { supabase } from "@/lib/supabaseClient";
 import {
   Lock,
@@ -413,7 +414,7 @@ export default function LoginPage() {
             </form>
 
             {/* Fast Demo Login Button */}
-            <div className="mt-5 pt-4 border-t border-slate-800/80 text-center">
+            <div className="mt-5 pt-4 border-t border-slate-800/80 space-y-2 text-center">
               <button
                 type="button"
                 onClick={() => performLogin(activeRole, activeRole.email)}
@@ -422,6 +423,13 @@ export default function LoginPage() {
                 <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
                 <span>1-Click Demo Sign In ({activeRole.label})</span>
               </button>
+
+              <p className="text-xs text-slate-400 font-medium pt-1">
+                Don't have an account?{" "}
+                <Link href="/signup" className="text-indigo-400 font-bold hover:underline">
+                  Sign up here
+                </Link>
+              </p>
             </div>
           </div>
         </div>

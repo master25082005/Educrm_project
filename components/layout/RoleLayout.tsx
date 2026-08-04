@@ -4,8 +4,10 @@ import React, { useState, useRef, useEffect } from "react";
 import * as Icons from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { useUIStore } from "@/store/uiStore";
+import { useAuthStore } from "@/store/authStore";
 import { ROLES } from "@/config/roles";
 import { cn } from "@/lib/utils/cn";
+import { supabase } from "@/lib/supabase";
 import Sidebar from "@/components/layout/Sidebar";
 
 const roleTitles: { [key: string]: string } = {
@@ -69,9 +71,15 @@ function buildGrid(year: number, month: number): (number | null)[] {
 export default function RoleLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const setUser = useAuthStore((state) => state.setUser);
   const { sidebarOpen, toggleSidebar } = useUIStore();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [isAuthVerified, setIsAuthVerified] = useState(false);
+  const [isAuthVerified, setIsAuthVerified] = useState(() => {
+    if (typeof window !== "undefined") {
+      return !!(localStorage.getItem("crm_user") || localStorage.getItem("telecaller_session"));
+    }
+    return true;
+  });
 
   // Authentication protection check
   useEffect(() => {
@@ -96,19 +104,24 @@ export default function RoleLayout({ children }: { children: React.ReactNode }) 
   const [dispMonth, setDispMonth] = useState(4); // May
   const [dispYear, setDispYear] = useState(2025);
 
+  const [showUserDropdown, setShowUserDropdown] = useState(false);
+  const userDropdownRef = useRef<HTMLDivElement>(null);
   const dateDropdownRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    function clickOutside(e: MouseEvent) {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (userDropdownRef.current && !userDropdownRef.current.contains(e.target as Node)) {
+        setShowUserDropdown(false);
+      }
       if (dateDropdownRef.current && !dateDropdownRef.current.contains(e.target as Node)) {
         setShowDateDropdown(false);
       }
-    }
-    if (showDateDropdown) {
-      document.addEventListener("mousedown", clickOutside);
-    }
-    return () => document.removeEventListener("mousedown", clickOutside);
-  }, [showDateDropdown]);
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+    };
+  }, []);
 
   // Lock body scrolling when mobile sidebar is open
   useEffect(() => {
@@ -122,7 +135,7 @@ export default function RoleLayout({ children }: { children: React.ReactNode }) 
     };
   }, [mobileMenuOpen]);
 
-  // Clean up mobile menu state and body lock on resize to desktop
+  // Clean up mobile menu state on resize to desktop
   useEffect(() => {
     const handleResize = () => {
       if (window.innerWidth >= 1024) {
@@ -132,6 +145,22 @@ export default function RoleLayout({ children }: { children: React.ReactNode }) 
     window.addEventListener("resize", handleResize);
     return () => window.removeEventListener("resize", handleResize);
   }, []);
+
+  const handleLogout = async () => {
+    if (typeof window !== "undefined") {
+      localStorage.removeItem("crm_user");
+      localStorage.removeItem("telecaller_session");
+      localStorage.removeItem("student_id");
+      localStorage.removeItem("educrm_auth_user");
+      document.cookie = "is_logged_in=; path=/; expires=Thu, 01 Jan 1970 00:00:00 UTC;";
+      document.cookie = "role=; path=/; expires=Thu, 01 Jan 1970 00:00:00 UTC;";
+    }
+    setUser(null);
+    try {
+      await supabase.auth.signOut();
+    } catch (e) {}
+    window.location.href = "/login";
+  };
 
   // Format helper for display range
   const formatDateRangeLabel = () => {
@@ -201,11 +230,12 @@ export default function RoleLayout({ children }: { children: React.ReactNode }) 
   // Get current role details dynamically
   const rolesList = Object.values(ROLES) as string[];
   const matchedRole = rolesList.find((role) => pathname.startsWith(`/${role.replace(/_/g, "-")}`));
-  const currentRole = matchedRole || ROLES.ACCOUNTANT;
+  const currentRole = matchedRole || (pathname.startsWith("/student") ? ROLES.ACADEMY_STUDENT : ROLES.ACCOUNTANT);
 
   const dashboardTitle = roleTitles[currentRole] || "Dashboard";
   const userDetails = roleUsernames[currentRole] || { name: "User", shortName: "User", label: "Dashboard", initials: "US", overviewText: "portal" };
   const avatarUrl = roleAvatars[currentRole] || "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150";
+
   if (!isAuthVerified) {
     return (
       <div className="min-h-screen bg-slate-950 flex items-center justify-center">
@@ -227,19 +257,17 @@ export default function RoleLayout({ children }: { children: React.ReactNode }) 
         <Sidebar />
       </aside>
 
-      {/* Mobile Sidebar Overlay — light dim, no blur, behind sidebar */}
-      <div
-        className={cn(
-          "lg:hidden fixed inset-0 z-40 bg-black/30 transition-opacity duration-300 ease-in-out",
-          mobileMenuOpen ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"
-        )}
-        onClick={() => setMobileMenuOpen(false)}
-        aria-hidden="true"
-      />
+      {/* Mobile Sidebar Overlay */}
+      {mobileMenuOpen && (
+        <div 
+          className="lg:hidden fixed inset-0 z-30 bg-indigo-950/60 backdrop-blur-sm transition-opacity duration-300"
+          onClick={() => setMobileMenuOpen(false)}
+        />
+      )}
 
-      {/* Mobile Sidebar — above overlay, slides in from left */}
+      {/* Mobile Sidebar */}
       <aside className={cn(
-        "lg:hidden fixed inset-y-0 left-0 z-[50] w-[260px] sm:w-[280px] transform transition-transform duration-300 ease-in-out",
+        "lg:hidden fixed inset-y-0 left-0 z-40 w-64 transform transition-transform duration-300 ease-in-out",
         mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
       )}>
         <Sidebar onLinkClick={() => setMobileMenuOpen(false)} />
@@ -251,7 +279,7 @@ export default function RoleLayout({ children }: { children: React.ReactNode }) 
         sidebarOpen ? "lg:pl-64" : "lg:pl-0"
       )}>
         {/* Topbar */}
-        <header className="sticky top-0 z-10 flex items-center justify-between h-[60px] px-6 bg-white border-b border-slate-150/70 shadow-sm/5">
+        <header className="sticky top-0 z-20 flex items-center justify-between h-[60px] px-6 bg-white border-b border-slate-150/70 shadow-sm/5">
           {/* Left section: Hamburger & Breadcrumbs */}
           <div className="flex items-center gap-[16px]">
             <button
@@ -277,7 +305,7 @@ export default function RoleLayout({ children }: { children: React.ReactNode }) 
           {/* Right section: Filters, Notification, Profile */}
           <div className="flex items-center gap-[16px]">
             {/* Company/Institute Label */}
-            <div className="relative hidden md:block flex-shrink-0">
+            <div className="relative hidden xl:block flex-shrink-0">
               <button
                 className="flex items-center gap-2 px-3 py-1.5 text-[10px] font-bold text-[#1e1b4b] bg-white border border-slate-200/90 rounded-lg whitespace-nowrap min-w-[210px] justify-between cursor-default"
               >
@@ -387,8 +415,12 @@ export default function RoleLayout({ children }: { children: React.ReactNode }) 
             <span className="w-px h-5 bg-slate-150 mx-0.5 hidden sm:block flex-shrink-0" />
 
             {/* User Profile Card */}
-            <div className="flex items-center gap-1.5 pl-1.5 flex-shrink-0">
-              <div className="relative group cursor-pointer flex items-center gap-2">
+            <div className="flex items-center gap-1.5 pl-1.5 flex-shrink-0 relative" ref={userDropdownRef}>
+              <button
+                type="button"
+                onClick={() => setShowUserDropdown((prev) => !prev)}
+                className="flex items-center gap-2 focus:outline-none cursor-pointer rounded-xl p-1 hover:bg-slate-100/80 transition-colors"
+              >
                 <div className="w-8 h-8 rounded-full overflow-hidden border border-slate-200 flex-shrink-0 flex items-center justify-center bg-slate-50">
                   <img
                     src={avatarUrl}
@@ -400,8 +432,28 @@ export default function RoleLayout({ children }: { children: React.ReactNode }) 
                   <span className="text-[11px] font-bold text-[#1e1b4b] leading-tight">{userDetails.name}</span>
                   <span className="text-[9px] text-slate-400 font-semibold mt-0.5">{userDetails.label}</span>
                 </div>
-                <Icons.ChevronDown className="w-3 h-3 text-[#1e1b4b] hidden xl:block flex-shrink-0" />
-              </div>
+                <Icons.ChevronDown className={cn("w-3 h-3 text-[#1e1b4b] hidden xl:block flex-shrink-0 transition-transform duration-200", showUserDropdown && "rotate-180")} />
+              </button>
+
+              {/* Dropdown Menu on Click */}
+              {showUserDropdown && (
+                <div className="absolute right-0 top-full mt-2 w-44 bg-white border border-slate-200 rounded-xl shadow-xl py-1.5 z-50 animate-in fade-in slide-in-from-top-2 duration-150">
+                  <div className="px-3.5 py-2 border-b border-slate-100">
+                    <p className="text-xs font-bold text-[#1e1b4b] leading-tight">{userDetails.name}</p>
+                    <p className="text-[10px] text-slate-400 font-medium mt-0.5">{userDetails.label}</p>
+                  </div>
+                  <button
+                    onClick={() => {
+                      setShowUserDropdown(false);
+                      handleLogout();
+                    }}
+                    className="w-full text-left px-3.5 py-2.5 text-xs text-rose-600 hover:bg-rose-50 font-bold flex items-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <Icons.LogOut className="w-4 h-4 text-rose-500" />
+                    Logout
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </header>

@@ -53,58 +53,62 @@ export default function Dashboard() {
   }, []);
 
   useEffect(() => {
+    let isMounted = true;
+
     const fetchAll = async () => {
       setLoading(true);
       try {
-        // Enrolled courses with batch info
-        const { data: enrolled } = await supabase
-          .from('enrolled_courses')
-          .select('*, batch:batches(*)')
-          .eq('student_id', STUDENT_ID);
-        setEnrolledCourses(enrolled || []);
+        const [
+          enrolledRes,
+          assignmentsRes,
+          feesRes,
+          paymentsRes,
+          annosRes,
+          attendanceRes
+        ] = await Promise.all([
+          supabase
+            .from('enrolled_courses')
+            .select('*, batch:batches(*)')
+            .eq('student_id', STUDENT_ID),
+          supabase
+            .from('assignments')
+            .select('*')
+            .eq('student_id', STUDENT_ID)
+            .eq('status', 'Pending'),
+          supabase
+            .from('fee_invoices')
+            .select('*')
+            .eq('student_id', STUDENT_ID)
+            .in('status', ['Due Soon', 'Overdue']),
+          supabase
+            .from('fee_invoices')
+            .select('*')
+            .eq('student_id', STUDENT_ID)
+            .eq('status', 'Paid')
+            .order('created_at', { ascending: false })
+            .limit(3),
+          supabase
+            .from('announcements')
+            .select('*')
+            .order('created_at', { ascending: false })
+            .limit(3),
+          supabase
+            .from('attendance_records')
+            .select('status')
+            .eq('student_id', STUDENT_ID)
+        ]);
 
-        // Pending assignments
-        const { data: assignments } = await supabase
-          .from('assignments')
-          .select('*')
-          .eq('student_id', STUDENT_ID)
-          .eq('status', 'Pending');
-        setPendingAssignments(assignments || []);
+        if (!isMounted) return;
 
-        // Due fees
-        const { data: fees } = await supabase
-          .from('fee_invoices')
-          .select('*')
-          .eq('student_id', STUDENT_ID)
-          .in('status', ['Due Soon', 'Overdue']);
-        setDueFee(fees || []);
+        setEnrolledCourses(enrolledRes.data || []);
+        setPendingAssignments(assignmentsRes.data || []);
+        setDueFee(feesRes.data || []);
+        setRecentPayments(paymentsRes.data || []);
+        setAnnouncements(annosRes.data || []);
 
-        // Recent paid invoices
-        const { data: payments } = await supabase
-          .from('fee_invoices')
-          .select('*')
-          .eq('student_id', STUDENT_ID)
-          .eq('status', 'Paid')
-          .order('created_at', { ascending: false })
-          .limit(3);
-        setRecentPayments(payments || []);
-
-        // Latest announcements
-        const { data: annos } = await supabase
-          .from('announcements')
-          .select('*')
-          .order('created_at', { ascending: false })
-          .limit(3);
-        setAnnouncements(annos || []);
-
-        // Attendance percentage
-        const { data: attendance } = await supabase
-          .from('attendance_records')
-          .select('status')
-          .eq('student_id', STUDENT_ID);
-        if (attendance && attendance.length > 0) {
-          const present = attendance.filter((r: any) => r.status === 'Present').length;
-          setAttendancePercent(Math.round((present / attendance.length) * 100));
+        if (attendanceRes.data && attendanceRes.data.length > 0) {
+          const present = attendanceRes.data.filter((r: any) => r.status === 'Present').length;
+          setAttendancePercent(Math.round((present / attendanceRes.data.length) * 100));
         } else {
           setAttendancePercent(null);
         }
@@ -112,7 +116,7 @@ export default function Dashboard() {
       } catch (err) {
         console.error('Dashboard fetch error:', err);
       } finally {
-        setLoading(false);
+        if (isMounted) setLoading(false);
       }
     };
 
@@ -128,7 +132,10 @@ export default function Dashboard() {
       })
       .subscribe();
 
-    return () => { supabase.removeChannel(channel); };
+    return () => {
+      isMounted = false;
+      supabase.removeChannel(channel);
+    };
   }, []);
 
   const totalFeesDue = dueFee.reduce((sum, inv) => sum + Number(inv.balance), 0);

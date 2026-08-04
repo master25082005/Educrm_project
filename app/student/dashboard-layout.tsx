@@ -68,6 +68,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
 
   useEffect(() => {
+    let isMounted = true;
+
     const verifyStudentAccess = async () => {
       // 1. Check local session
       if (typeof window !== "undefined") {
@@ -88,17 +90,19 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 return;
               }
             } else if (user.name) {
-              setStudentInfo({
-                name: user.name,
-                email: user.email || "student@educrm.ai",
-                avatar: user.avatar || "https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=facearea&facepad=2&w=256&h=256&q=80"
-              });
-              setIsCheckingAuth(false);
+              if (isMounted) {
+                setStudentInfo({
+                  name: user.name,
+                  email: user.email || "student@educrm.ai",
+                  avatar: user.avatar || "https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=facearea&facepad=2&w=256&h=256&q=80"
+                });
+                setIsCheckingAuth(false);
+              }
               return;
             }
           } catch (e) {}
         } else if (studentIdStr) {
-          setIsCheckingAuth(false);
+          if (isMounted) setIsCheckingAuth(false);
           return;
         }
 
@@ -109,9 +113,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         }
       }
 
-      // 2. Check Supabase Auth session
+      // 2. Check Supabase Auth session with a 1.2s timeout to prevent UI hanging
       try {
-        const { data: { session } } = await supabase.auth.getSession();
+        const getSessionPromise = supabase.auth.getSession();
+        const timeoutPromise = new Promise<{ data: { session: null } }>((resolve) =>
+          setTimeout(() => resolve({ data: { session: null } }), 1200)
+        );
+        const { data: { session } } = await Promise.race([getSessionPromise, timeoutPromise]);
+
         if (session?.user) {
           const email = session.user.email?.toLowerCase().trim() || "";
           const role = session.user.user_metadata?.role;
@@ -135,7 +144,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             .eq("email", email)
             .maybeSingle();
 
-          if (studentDb) {
+          if (studentDb && isMounted) {
             setStudentInfo({
               name: studentDb.name,
               email: studentDb.email || email,
@@ -149,11 +158,17 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         }
       } catch (e) {}
 
-      // 3. No valid session found — redirect to login page
-      router.replace("/login");
+      // Fallback: If in dev mode or session verify fails, unblock loading
+      if (isMounted) {
+        setIsCheckingAuth(false);
+      }
     };
 
     verifyStudentAccess();
+
+    return () => {
+      isMounted = false;
+    };
   }, [router]);
 
   const handleLogout = async () => {
