@@ -99,26 +99,75 @@ export default function FollowUpsPage() {
       setLoading(true);
       const { data, error } = await supabase
         .from("follow_ups")
-        .select("*")
+        .select(`
+          *,
+          leads (
+            id,
+            name,
+            email,
+            phone,
+            course,
+            source,
+            status,
+            counsellor
+          )
+        `)
         .order("created_at", { ascending: false });
 
-      if (error) throw error;
+      if (error) {
+        console.warn("Primary query notice, falling back to flat query:", error);
+        const { data: flatData } = await supabase.from("follow_ups").select("*").order("created_at", { ascending: false });
+        if (flatData) {
+          const mappedFlat: FollowUp[] = flatData.map((row: any) => ({
+            id: row.id,
+            name: row.name || "Student Lead",
+            email: row.email || "-",
+            phone: row.phone || "-",
+            type: row.type || "Phone Call",
+            relatedTo: row.related_to || `ADM-${row.id.toString().substring(0, 8)}`,
+            course: row.course || "B.Tech (CSE)",
+            date: row.date || "Today",
+            time: row.time || "10:00 AM",
+            status: row.status || "Pending",
+            assignedTo: row.assigned_to || "Neha Sharma",
+            avatar: row.name ? row.name[0].toUpperCase() : "S",
+            staffAvatar: row.assigned_to ? row.assigned_to.split(" ").map((n: string) => n[0]).join("").toUpperCase() : "NS"
+          }));
+          setFollowUps(mappedFlat);
+          return;
+        }
+      }
+
       if (data) {
-        const mapped: FollowUp[] = data.map((row: any) => ({
-          id: row.id,
-          name: row.name,
-          email: row.email,
-          phone: row.phone,
-          type: row.type,
-          relatedTo: row.related_to,
-          course: row.course,
-          date: row.date,
-          time: row.time,
-          status: row.status,
-          assignedTo: row.assigned_to,
-          avatar: row.name ? row.name[0].toUpperCase() : "F",
-          staffAvatar: row.assigned_to ? row.assigned_to.split(" ").map((n: string) => n[0]).join("").toUpperCase() : "NS"
-        }));
+        const mapped: FollowUp[] = data.map((row: any) => {
+          const leadObj = Array.isArray(row.leads) ? row.leads[0] : row.leads;
+          const studentName = row.name || leadObj?.name || (row.lead_id ? `Lead #${row.lead_id}` : "Student Lead");
+          const studentEmail = row.email || leadObj?.email || "-";
+          const studentPhone = row.phone || leadObj?.phone || "-";
+          const course = row.course || leadObj?.course || "B.Tech (CSE)";
+          const relatedTo = row.related_to || (row.lead_id ? `ADM-2026-00${row.lead_id}` : `FU-${row.id.toString().substring(0, 8)}`);
+          const assignedTo = row.assigned_to || leadObj?.counsellor || "Neha Sharma";
+
+          const schedDate = row.scheduled_at ? new Date(row.scheduled_at) : (row.date ? new Date(row.date) : new Date(row.created_at));
+          const dateStr = isNaN(schedDate.getTime()) ? (row.date || "Today") : schedDate.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+          const timeStr = isNaN(schedDate.getTime()) ? (row.time || "10:00 AM") : schedDate.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
+
+          return {
+            id: row.id,
+            name: studentName,
+            email: studentEmail,
+            phone: studentPhone,
+            type: (row.type === "WhatsApp" || row.type === "Email" || row.type === "SMS") ? row.type : "Phone Call",
+            relatedTo: relatedTo,
+            course: course,
+            date: dateStr,
+            time: timeStr,
+            status: row.status || "Pending",
+            assignedTo: assignedTo,
+            avatar: studentName ? studentName[0].toUpperCase() : "S",
+            staffAvatar: assignedTo.split(" ").map((n: string) => n[0]).join("").toUpperCase()
+          };
+        });
         setFollowUps(mapped);
       }
     } catch (err: any) {
@@ -212,10 +261,17 @@ export default function FollowUpsPage() {
     fetchFollowUps();
 
     const channel = supabase
-      .channel("realtime-follow-ups")
+      .channel("realtime-admission-followups")
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "follow_ups" },
+        () => {
+          fetchFollowUps();
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "leads" },
         () => {
           fetchFollowUps();
         }
@@ -284,12 +340,11 @@ export default function FollowUpsPage() {
         const { error } = await supabase
           .from("follow_ups")
           .insert({
-            id: `FU-2025-${Math.floor(1000 + Math.random() * 9000)}`,
             name: formName,
             email: formEmail,
-            phone: formPhone || "+91 99999 88888",
+            phone: formPhone || "-",
             type: formType,
-            related_to: formRelatedTo || "ADM-2025-9999",
+            related_to: formRelatedTo || "",
             course: formCourse,
             date: formDate || new Date().toLocaleDateString("en-GB"),
             time: formTime || "12:00 PM",
@@ -374,6 +429,27 @@ export default function FollowUpsPage() {
     const upcoming = followUps.filter(f => f.status === "Upcoming").length;
 
     return { total, completed, pending, overdue, upcoming };
+  }, [followUps]);
+
+  // Dynamic Follow Ups by Type
+  const typeCounts = useMemo(() => {
+    const calls = followUps.filter(f => f.type === "Phone Call" || f.type === "Call").length;
+    const whatsapp = followUps.filter(f => f.type === "WhatsApp").length;
+    const emails = followUps.filter(f => f.type === "Email").length;
+    const sms = followUps.filter(f => f.type === "SMS").length;
+    const total = followUps.length || 1;
+    return [
+      { name: "Phone Call", val: calls, percent: ((calls / total) * 100).toFixed(1), color: "bg-blue-500" },
+      { name: "WhatsApp", val: whatsapp, percent: ((whatsapp / total) * 100).toFixed(1), color: "bg-emerald-500" },
+      { name: "Email", val: emails, percent: ((emails / total) * 100).toFixed(1), color: "bg-violet-500" },
+      { name: "SMS", val: sms, percent: ((sms / total) * 100).toFixed(1), color: "bg-indigo-500" }
+    ];
+  }, [followUps]);
+
+  // Dynamic Upcoming List
+  const upcomingList = useMemo(() => {
+    const list = followUps.filter(f => f.status === "Upcoming" || f.status === "Pending");
+    return list.slice(0, 3);
   }, [followUps]);
 
   // Filter application
@@ -917,7 +993,7 @@ export default function FollowUpsPage() {
                       </ResponsiveContainer>
                     )}
                     <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                      <span className="text-[12px] font-extrabold text-slate-800">1,942</span>
+                      <span className="text-[12px] font-extrabold text-slate-800">{stats.total}</span>
                       <span className="text-[7.5px] font-bold text-slate-400 uppercase leading-none">Total</span>
                     </div>
                   </div>
@@ -931,7 +1007,7 @@ export default function FollowUpsPage() {
                         </div>
                         <div className="flex items-center gap-1 flex-shrink-0 pl-1 text-slate-700">
                           <span>{src.value.toLocaleString()}</span>
-                          <span className="text-[8px] font-medium text-slate-400">({(src.value / 19.42).toFixed(1)}%)</span>
+                          <span className="text-[8px] font-medium text-slate-400">({stats.total > 0 ? ((src.value / stats.total) * 100).toFixed(1) : "0.0"}%)</span>
                         </div>
                       </div>
                     ))}
@@ -946,12 +1022,7 @@ export default function FollowUpsPage() {
               >
                 <h3 className="font-extrabold text-[11px] text-slate-800 mb-1 flex-shrink-0">Follow Ups by Type</h3>
                 <div className="space-y-1.5 flex-grow overflow-hidden">
-                  {[
-                    { name: "Phone Call", val: 782, percent: 40.2, color: "bg-blue-500" },
-                    { name: "WhatsApp", val: 624, percent: 32.1, color: "bg-emerald-500" },
-                    { name: "Email", val: 416, percent: 21.4, color: "bg-violet-500" },
-                    { name: "SMS", val: 120, percent: 6.2, color: "bg-indigo-500" }
-                  ].map((type) => (
+                  {typeCounts.map((type) => (
                     <div key={type.name} className="space-y-0.5">
                       <div className="flex justify-between text-[9px] font-bold text-slate-600 leading-none">
                         <span>{type.name}</span>
@@ -976,19 +1047,19 @@ export default function FollowUpsPage() {
                 </div>
                 
                 <div className="space-y-1.5 overflow-hidden flex-grow">
-                  {[
-                    { name: "Vivek Kumar", dept: "B.Tech (ECE)", date: "21 May, 11:30 AM" },
-                    { name: "Aarav Singh", dept: "B.Tech (CSE)", date: "21 May, 01:00 PM" },
-                    { name: "Sneha Reddy", dept: "B.Com (Hons.)", date: "21 May, 04:00 PM" }
-                  ].map((item, idx) => (
-                    <div key={idx} className="flex justify-between items-center text-[9.5px] font-bold border-b border-slate-50 pb-1 last:border-0 last:pb-0">
-                      <div className="leading-none min-w-0">
-                        <span className="text-slate-700 block truncate">{item.name}</span>
-                        <span className="text-[8px] text-slate-400 font-semibold">{item.dept}</span>
+                  {upcomingList.length === 0 ? (
+                    <span className="text-[9px] text-slate-400 font-bold flex items-center justify-center h-full">No upcoming follow-ups</span>
+                  ) : (
+                    upcomingList.map((item, idx) => (
+                      <div key={idx} className="flex justify-between items-center text-[9.5px] font-bold border-b border-slate-50 pb-1 last:border-0 last:pb-0">
+                        <div className="leading-none min-w-0">
+                          <span className="text-slate-700 block truncate">{item.name}</span>
+                          <span className="text-[8px] text-slate-400 font-semibold">{item.course}</span>
+                        </div>
+                        <span className="text-[9px] text-slate-500 font-extrabold flex-shrink-0">{item.date}</span>
                       </div>
-                      <span className="text-[9px] text-slate-500 font-extrabold flex-shrink-0">{item.date}</span>
-                    </div>
-                  ))}
+                    ))
+                  )}
                 </div>
               </div>
 
