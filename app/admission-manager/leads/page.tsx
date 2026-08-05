@@ -217,13 +217,19 @@ export default function LeadsPage() {
   }, []);
 
   const handleImportLeads = async (data: any[]) => {
+    const sanitizeLeadStatus = (st?: string) => {
+      if (!st || st === "New" || st === "New Leads") return "New Leads";
+      if (st === "In Progress") return "Follow up";
+      return st;
+    };
+
     const leadsToInsert = data.map((item) => ({
       name: item.name,
       email: item.email || `${item.name.toLowerCase().replace(/\s+/g, ".")}@gmail.com`,
       phone: item.phone,
       course: item.course || "B.Tech (CSE)",
       source: item.source || "Website",
-      status: item.status || "New",
+      status: sanitizeLeadStatus(item.status),
       counsellor: item.assigned || "Neha Sharma",
       last_contact: "Just now"
     }));
@@ -286,7 +292,7 @@ export default function LeadsPage() {
   const [newLeadPhone, setNewLeadPhone] = useState("");
   const [newLeadCourse, setNewLeadCourse] = useState("B.Tech (CSE)");
   const [newLeadSource, setNewLeadSource] = useState("Website");
-  const [newLeadStatus, setNewLeadStatus] = useState("New");
+  const [newLeadStatus, setNewLeadStatus] = useState("New Leads");
   const [newLeadAssigned, setNewLeadAssigned] = useState("Neha Sharma");
 
   // Redesigned Add Lead Field States
@@ -480,7 +486,7 @@ const handleSaveEditLead = async (e: React.FormEvent) => {
         phone: `${newLeadPhonePrefix} ${newLeadPhone}`,
         course: newLeadCourse,
         source: newLeadSource,
-        status: newLeadStatus,
+        status: newLeadStatus === "New" || newLeadStatus === "New Leads" || !newLeadStatus ? "New Leads" : newLeadStatus === "In Progress" ? "Follow up" : newLeadStatus,
         counsellor: newLeadAssigned,
         dob: newLeadDob,
         gender: newLeadGender,
@@ -524,7 +530,7 @@ const handleSaveEditLead = async (e: React.FormEvent) => {
     setNewLeadCourse("B.Tech (CSE)");
     setNewLeadBatch("");
     setNewLeadSource("Website");
-    setNewLeadStatus("New");
+    setNewLeadStatus("New Leads");
     setNewLeadScore("");
     setNewLeadAssigned("Neha Sharma");
     setNewLeadHearAboutUs("");
@@ -889,9 +895,9 @@ const handleSaveEditLead = async (e: React.FormEvent) => {
                           className="w-full bg-slate-50/50 border border-slate-200/80 rounded-lg px-2 py-1.5 text-slate-655 font-bold focus:outline-none focus:border-blue-500 cursor-pointer"
                           required
                         >
-                          <option value="New">New</option>
+                          <option value="New Leads">New Leads</option>
                           <option value="Contacted">Contacted</option>
-                          <option value="In Progress">In Progress</option>
+                          <option value="Follow up">Follow up / In Progress</option>
                           <option value="Converted">Converted</option>
                         </select>
                       </div>
@@ -1925,9 +1931,9 @@ const handleSaveEditLead = async (e: React.FormEvent) => {
                     onChange={(e) => setEditLeadStatus(e.target.value)}
                     className="w-full border border-slate-200 px-2 py-1.5 rounded-lg text-[11.5px] font-semibold text-slate-800 focus:outline-none bg-white cursor-pointer"
                   >
-                    <option value="New">New</option>
+                    <option value="New Leads">New Leads</option>
                     <option value="Contacted">Contacted</option>
-                    <option value="In Progress">In Progress</option>
+                    <option value="Follow up">Follow up / In Progress</option>
                     <option value="Converted">Converted</option>
                   </select>
                 </div>

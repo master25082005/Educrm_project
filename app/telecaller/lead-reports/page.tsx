@@ -226,19 +226,19 @@ export default function LeadReportsPage() {
       {/* KPI Cards Grid */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 shrink-0">
         {[
-          { title: "Total Leads", val: stats.totalLeads.toString(), color: "text-[#4F46E5] bg-indigo-50", icon: Users, hoverBorder: "hover:border-[#4F46E5]" },
-          { title: "Active Funnel", val: stats.activeFunnel.toString(), color: "text-sky-600 bg-sky-50", icon: TrendingUp, hoverBorder: "hover:border-sky-500" },
-          { title: "Converted Rate", val: stats.conversionRate, color: "text-emerald-600 bg-emerald-50", icon: CheckCircle, hoverBorder: "hover:border-emerald-500" },
-          { title: "Lost / Dropped", val: stats.lostLeads.toString(), color: "text-rose-600 bg-rose-50", icon: XCircle, hoverBorder: "hover:border-rose-500" },
+          { title: "Total Leads", val: stats.totalLeads.toString(), color: "text-indigo-600 bg-indigo-50", icon: Users, hoverBorder: "hover:border-indigo-500 hover:bg-indigo-50/40 hover:shadow-indigo-500/10 hover:shadow-lg" },
+          { title: "Active Funnel", val: stats.activeFunnel.toString(), color: "text-sky-600 bg-sky-50", icon: TrendingUp, hoverBorder: "hover:border-sky-500 hover:bg-sky-50/40 hover:shadow-sky-500/10 hover:shadow-lg" },
+          { title: "Converted Rate", val: stats.conversionRate, color: "text-emerald-600 bg-emerald-50", icon: CheckCircle, hoverBorder: "hover:border-emerald-500 hover:bg-emerald-50/40 hover:shadow-emerald-500/10 hover:shadow-lg" },
+          { title: "Lost / Dropped", val: stats.lostLeads.toString(), color: "text-rose-600 bg-rose-50", icon: XCircle, hoverBorder: "hover:border-rose-500 hover:bg-rose-50/40 hover:shadow-rose-500/10 hover:shadow-lg" },
         ].map((kpi, idx) => (
           <div
             key={idx}
             className={cn(
-              "bg-white border border-slate-150 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5 flex items-center gap-2.5 sm:gap-3 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 cursor-pointer",
+              "bg-white border border-slate-200/80 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5 flex items-center gap-2.5 sm:gap-3 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 cursor-pointer group",
               kpi.hoverBorder
             )}
           >
-            <div className={cn("p-2 rounded-xl flex items-center justify-center shrink-0", kpi.color)}>
+            <div className={cn("p-2 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-110", kpi.color)}>
               <kpi.icon className="w-5 h-5" />
             </div>
             <div>
@@ -258,7 +258,7 @@ export default function LeadReportsPage() {
           <div className="w-full">
             
             {/* Leads Trend */}
-            <div className="bg-white border border-slate-150 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5">
+            <div className="bg-white border border-slate-200/80 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5">
               <span className="text-[12px] font-bold text-slate-900 block mb-3">Leads Registration Trend</span>
               <div className="h-32 flex items-end justify-between gap-3 px-1">
                 {registrationTrend.map((bar, idx) => {
@@ -279,7 +279,7 @@ export default function LeadReportsPage() {
           </div>
 
           {/* Table */}
-          <div className="bg-white border border-slate-150 rounded-xl sm:rounded-2xl shadow-sm/5 overflow-hidden">
+          <div className="bg-white border border-slate-200/80 rounded-xl sm:rounded-2xl shadow-sm/5 overflow-hidden">
             <div className="p-4 border-b border-slate-100">
               <span className="text-[12px] font-bold text-slate-900">Course Performance Summary</span>
             </div>
@@ -325,7 +325,7 @@ export default function LeadReportsPage() {
         {/* Right Column: Funnel, Insights, Actions */}
         <div className="lg:col-span-3 space-y-4 sm:space-y-6">
           {/* Funnel chart */}
-          <div className="bg-white border border-slate-150 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5">
+          <div className="bg-white border border-slate-200/80 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5">
             <span className="text-[12px] font-bold text-slate-900 block mb-3">Lead Conversion Funnel</span>
             <div className="space-y-2.5 text-[10px] font-bold text-slate-500">
               {[
@@ -348,7 +348,7 @@ export default function LeadReportsPage() {
           </div>
 
           {/* AI Insights */}
-          <div className="bg-white border border-slate-150 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5 text-left">
+          <div className="bg-white border border-slate-200/80 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5 text-left">
             <span className="text-[12px] font-bold text-slate-900 block mb-3">Lead Insights</span>
             <div className="space-y-3">
               {[

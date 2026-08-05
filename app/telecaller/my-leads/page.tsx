@@ -206,19 +206,19 @@ export default function MyLeadsPage() {
       {/* KPI Cards Row */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 shrink-0">
         {[
-          { title: "Total Leads", val: totalLeadsCount, color: "text-[#4F46E5] bg-indigo-50", icon: Users, hoverBorder: "hover:border-[#4F46E5]" },
-          { title: "Interested leads", val: interestedLeadsCount, color: "text-emerald-600 bg-emerald-50", icon: ThumbsUp, hoverBorder: "hover:border-emerald-500" },
-          { title: "Not interested", val: notInterestedLeadsCount, color: "text-rose-650 bg-rose-50", icon: XCircle, hoverBorder: "hover:border-rose-500" },
-          { title: "Follow up", val: followUpLeadsCount, color: "text-amber-600 bg-amber-50", icon: Clock, hoverBorder: "hover:border-amber-500" },
+          { title: "Total Leads", val: totalLeadsCount, color: "text-indigo-600 bg-indigo-50", icon: Users, hoverBorder: "hover:border-indigo-500 hover:bg-indigo-50/40 hover:shadow-indigo-500/10 hover:shadow-lg" },
+          { title: "Interested leads", val: interestedLeadsCount, color: "text-emerald-600 bg-emerald-50", icon: ThumbsUp, hoverBorder: "hover:border-emerald-500 hover:bg-emerald-50/40 hover:shadow-emerald-500/10 hover:shadow-lg" },
+          { title: "Not interested", val: notInterestedLeadsCount, color: "text-rose-600 bg-rose-50", icon: XCircle, hoverBorder: "hover:border-rose-500 hover:bg-rose-50/40 hover:shadow-rose-500/10 hover:shadow-lg" },
+          { title: "Follow up", val: followUpLeadsCount, color: "text-amber-600 bg-amber-50", icon: Clock, hoverBorder: "hover:border-amber-500 hover:bg-amber-50/40 hover:shadow-amber-500/10 hover:shadow-lg" },
         ].map((kpi, idx) => (
           <div
             key={idx}
             className={cn(
-              "bg-white border border-slate-150 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5 flex items-center gap-2.5 sm:gap-3 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 cursor-pointer",
+              "bg-white border border-slate-200/80 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5 flex items-center gap-2.5 sm:gap-3 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 cursor-pointer group",
               kpi.hoverBorder
             )}
           >
-            <div className={cn("p-2 rounded-xl flex items-center justify-center shrink-0", kpi.color)}>
+            <div className={cn("p-2 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-110", kpi.color)}>
               <kpi.icon className="w-5 h-5" />
             </div>
             <div>
@@ -233,7 +233,7 @@ export default function MyLeadsPage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 flex-1 min-h-0">
         {/* Table Card */}
         <div className="lg:col-span-12 flex flex-col min-h-0">
-          <div className="bg-white border border-slate-150 rounded-xl sm:rounded-2xl shadow-sm/5 overflow-hidden flex flex-col h-full">
+          <div className="bg-white border border-slate-200/80 rounded-xl sm:rounded-2xl shadow-sm/5 overflow-hidden flex flex-col h-full">
             
             {/* Search Bar Row (Before Tab) */}
             <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-white flex-shrink-0">

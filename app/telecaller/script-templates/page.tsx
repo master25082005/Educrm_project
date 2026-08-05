@@ -222,19 +222,19 @@ export default function ScriptsPage() {
       {/* KPI Cards Row */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 shrink-0">
         {[
-          { title: "Total Templates", val: totalTemplatesCount.toString(), color: "text-[#4F46E5] bg-indigo-50", hoverBorder: "hover:border-[#4F46E5]" },
-          { title: "Active Scripts", val: activeScriptsCount.toString(), color: "text-emerald-600 bg-emerald-50", hoverBorder: "hover:border-emerald-500" },
-          { title: "Total Usage", val: formatUsage(totalUsageSum), color: "text-amber-600 bg-amber-50", hoverBorder: "hover:border-amber-500" },
-          { title: "Average Score", val: "92%", color: "text-sky-655 bg-sky-50", hoverBorder: "hover:border-sky-500" },
+          { title: "Total Templates", val: totalTemplatesCount.toString(), color: "text-indigo-600 bg-indigo-50", hoverBorder: "hover:border-indigo-500 hover:bg-indigo-50/40 hover:shadow-indigo-500/10 hover:shadow-lg" },
+          { title: "Active Scripts", val: activeScriptsCount.toString(), color: "text-emerald-600 bg-emerald-50", hoverBorder: "hover:border-emerald-500 hover:bg-emerald-50/40 hover:shadow-emerald-500/10 hover:shadow-lg" },
+          { title: "Total Usage", val: formatUsage(totalUsageSum), color: "text-amber-600 bg-amber-50", hoverBorder: "hover:border-amber-500 hover:bg-amber-50/40 hover:shadow-amber-500/10 hover:shadow-lg" },
+          { title: "Average Score", val: "92%", color: "text-sky-600 bg-sky-50", hoverBorder: "hover:border-sky-500 hover:bg-sky-50/40 hover:shadow-sky-500/10 hover:shadow-lg" },
         ].map((kpi, idx) => (
           <div
             key={idx}
             className={cn(
-              "bg-white border border-slate-150 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5 flex items-center gap-2.5 sm:gap-3 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 cursor-pointer",
+              "bg-white border border-slate-200/80 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5 flex items-center gap-2.5 sm:gap-3 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 cursor-pointer group",
               kpi.hoverBorder
             )}
           >
-            <div className={cn("p-2 rounded-xl flex items-center justify-center shrink-0", kpi.color)}>
+            <div className={cn("p-2 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-110", kpi.color)}>
               <FileText className="w-5 h-5" />
             </div>
             <div>
@@ -246,7 +246,7 @@ export default function ScriptsPage() {
       </div>
 
       {/* Search and Tab Filter Section */}
-      <div className="p-4 bg-white border border-slate-150 rounded-xl sm:rounded-2xl shadow-sm/5 flex items-center justify-between gap-4 flex-wrap">
+      <div className="p-4 bg-white border border-slate-200/80 rounded-xl sm:rounded-2xl shadow-sm/5 flex items-center justify-between gap-4 flex-wrap">
         <div className="relative w-full max-w-xs">
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
           <input

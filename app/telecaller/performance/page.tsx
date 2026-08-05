@@ -118,13 +118,13 @@ export default function PerformancePage() {
       {/* KPI stats Grid */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 shrink-0">
         {[
-          { title: "Connected Rate", val: "72%", color: "text-[#4F46E5] bg-indigo-50" },
-          { title: "Avg Conversion", val: "13.3%", color: "text-emerald-600 bg-emerald-50" },
-          { title: "Avg Call Duration", val: "2m 14s", color: "text-amber-600 bg-amber-50" },
-          { title: "Active Telecallers", val: "3", color: "text-sky-655 bg-sky-50" },
+          { title: "Connected Rate", val: "72%", color: "text-indigo-600 bg-indigo-50", hoverBorder: "hover:border-indigo-500 hover:bg-indigo-50/40 hover:shadow-indigo-500/10 hover:shadow-lg" },
+          { title: "Avg Conversion", val: "13.3%", color: "text-emerald-600 bg-emerald-50", hoverBorder: "hover:border-emerald-500 hover:bg-emerald-50/40 hover:shadow-emerald-500/10 hover:shadow-lg" },
+          { title: "Avg Call Duration", val: "2m 14s", color: "text-amber-600 bg-amber-50", hoverBorder: "hover:border-amber-500 hover:bg-amber-50/40 hover:shadow-amber-500/10 hover:shadow-lg" },
+          { title: "Active Telecallers", val: "3", color: "text-sky-600 bg-sky-50", hoverBorder: "hover:border-sky-500 hover:bg-sky-50/40 hover:shadow-sky-500/10 hover:shadow-lg" },
         ].map((kpi, idx) => (
-          <div key={idx} className="bg-white border border-slate-150 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5 flex items-center gap-2.5 sm:gap-3">
-            <div className={cn("p-2 rounded-xl flex items-center justify-center shrink-0", kpi.color)}>
+          <div key={idx} className={cn("bg-white border border-slate-200/80 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5 flex items-center gap-2.5 sm:gap-3 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 cursor-pointer group", kpi.hoverBorder)}>
+            <div className={cn("p-2 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-110", kpi.color)}>
               <TrendingUp className="w-5 h-5" />
             </div>
             <div>
@@ -144,7 +144,7 @@ export default function PerformancePage() {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6">
 
             {/* Performance Trend */}
-            <div className="bg-white border border-slate-150 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5">
+            <div className="bg-white border border-slate-200/80 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5">
               <span className="text-[12px] font-bold text-slate-900 block mb-3">Call Activity Progress</span>
               <div className="h-32 flex items-end justify-between gap-3 px-1">
                 {[

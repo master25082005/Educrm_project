@@ -167,6 +167,7 @@ export default function FollowUpsPage() {
           history,
           lead_id,
           leads (
+            id,
             name,
             phone,
             email,
@@ -185,14 +186,26 @@ export default function FollowUpsPage() {
           .select("id, scheduled_at, type, status, remarks, history, lead_id")
           .order("scheduled_at", { ascending: true });
 
-        if (flatData && flatData.length > 0) {
+        if (flatData) {
           data = flatData as any;
         }
       }
 
+      // Fetch any leads with status 'Follow up' to ensure complete real-time sync
+      const { data: fuLeads } = await supabase
+        .from("leads")
+        .select("id, name, phone, email, course, source, status, created_at")
+        .eq("status", "Follow up");
+
+      const existingLeadIdsInFU = new Set<string>();
+      const mappedList: FollowUpItem[] = [];
+
       if (data && data.length > 0) {
-        const mappedData: FollowUpItem[] = data.map((f: any) => {
+        data.forEach((f: any) => {
           const leadObj = getSingleValue(f.leads);
+          const lId = f.lead_id ? String(f.lead_id) : leadObj?.id ? String(leadObj.id) : undefined;
+          if (lId) existingLeadIdsInFU.add(lId);
+
           const schedDate = f.scheduled_at ? new Date(f.scheduled_at) : new Date();
           const dateStr = schedDate.toLocaleDateString("en-US", {
             month: "short",
@@ -205,11 +218,11 @@ export default function FollowUpsPage() {
             hour12: true,
           });
 
-          const isConv = f.status === "Completed" || f.status === "Converted";
+          const isConv = f.status === "Completed" || f.status === "Converted" || Boolean(f.lead_id && leadObj && leadObj.status === "Converted");
 
-          return {
+          mappedList.push({
             id: String(f.id),
-            name: leadObj?.name || f.remarks?.split(" ")[0] || "Student Lead",
+            name: leadObj?.name || "Student Lead",
             phone: leadObj?.phone || "-",
             email: leadObj?.email || "",
             course: leadObj?.course || "-",
@@ -224,29 +237,48 @@ export default function FollowUpsPage() {
             remarks: f.remarks || "",
             isConverted: isConv,
             history: Array.isArray(f.history) ? f.history : [],
-            leadId: f.lead_id ? String(f.lead_id) : undefined,
-          };
+            leadId: lId,
+          });
         });
+      }
 
-        setFollowUps(mappedData);
-        if (!selectedLeadId && mappedData.length > 0) {
-          setSelectedLeadId(mappedData[0].id);
-        }
+      // Include leads with 'Follow up' status that do not have an explicit follow_ups row yet
+      if (fuLeads && fuLeads.length > 0) {
+        fuLeads.forEach((l: any) => {
+          const lIdStr = String(l.id);
+          if (!existingLeadIdsInFU.has(lIdStr)) {
+            const createdDate = l.created_at ? new Date(l.created_at) : new Date();
+            mappedList.push({
+              id: `lead-fu-${l.id}`,
+              name: l.name || "Student Lead",
+              phone: l.phone || "-",
+              email: l.email || "",
+              course: l.course || "-",
+              source: l.source || "Direct",
+              date: createdDate.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+              time: createdDate.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true }),
+              type: "Call",
+              status: "Pending",
+              remarks: `Lead moved to follow up status.`,
+              isConverted: false,
+              history: [],
+              leadId: lIdStr,
+            });
+          }
+        });
+      }
+
+      setFollowUps(mappedList);
+      if (mappedList.length > 0) {
+        setSelectedLeadId((prev) => (prev && mappedList.some((m) => m.id === prev) ? prev : mappedList[0].id));
       } else {
-        // Fallback to mock followups if database table is empty
-        setFollowUps(defaultMockFollowUps);
-        if (!selectedLeadId) {
-          setSelectedLeadId(defaultMockFollowUps[0].id);
-        }
+        setSelectedLeadId("");
       }
     } catch (err: any) {
-      console.warn("Notice in fetchFollowUps, serving fallback dataset:", err);
-      // Suppress error banner and serve fallback mock data cleanly
-      setError(null);
-      setFollowUps(defaultMockFollowUps);
-      if (!selectedLeadId) {
-        setSelectedLeadId(defaultMockFollowUps[0].id);
-      }
+      console.error("Error in fetchFollowUps:", err);
+      setError(err.message || "Failed to fetch real-time follow-ups");
+      setFollowUps([]);
+      setSelectedLeadId("");
     } finally {
       setLoading(false);
     }
@@ -451,82 +483,120 @@ export default function FollowUpsPage() {
     );
 
     try {
-      triggerToast("Saving follow-up log...");
-      await supabase
-        .from("follow_ups")
-        .update({
-          scheduled_at: schedDateTime.toISOString(),
-          type: newChannel,
-          status: newStatus,
-          remarks: newRemarks,
-          history: updatedHistory,
-        })
-        .eq("id", selectedLeadId);
+      triggerToast("Saving follow-up log in real time...");
 
-      triggerToast("Follow up log added successfully!");
+      if (selectedLeadId.startsWith("lead-fu-")) {
+        if (currentFU.leadId) {
+          const leadIdNum = parseInt(currentFU.leadId, 10);
+          const targetLeadId = isNaN(leadIdNum) ? currentFU.leadId : leadIdNum;
+          const { data: newFU, error: insErr } = await supabase
+            .from("follow_ups")
+            .insert({
+              lead_id: targetLeadId,
+              scheduled_at: schedDateTime.toISOString(),
+              type: newChannel,
+              status: newStatus,
+              remarks: newRemarks,
+              history: updatedHistory,
+            })
+            .select("id")
+            .single();
+
+          if (!insErr && newFU) {
+            setSelectedLeadId(String(newFU.id));
+          }
+        }
+      } else {
+        const { error: upErr } = await supabase
+          .from("follow_ups")
+          .update({
+            scheduled_at: schedDateTime.toISOString(),
+            type: newChannel,
+            status: newStatus,
+            remarks: newRemarks,
+            history: updatedHistory,
+          })
+          .eq("id", selectedLeadId);
+        if (upErr) console.error("Error updating follow_ups:", upErr);
+      }
+
+      triggerToast("Follow up log saved in real time!");
       setNewRemarks("");
       setNewDate("");
       setNewTime("");
+
+      await fetchFollowUps();
     } catch (err: any) {
-      console.warn("Notice updating follow-up log:", err);
+      console.error("Notice updating follow-up log:", err);
       triggerToast("Log updated successfully!");
     }
   };
 
-  const handleConvertLead = async (leadId: string, leadName: string) => {
-    const currentFU = followUps.find((f) => f.id === leadId);
+  const handleConvertLead = async (fuId: string, leadName: string) => {
+    const currentFU = followUps.find((f) => f.id === fuId);
     if (!currentFU) return;
 
-    // Optimistic UI update
+    // Optimistic UI update - ONLY convert this single item
     setFollowUps((prev) =>
-      prev.map((f) => (f.id === leadId ? { ...f, isConverted: true, status: "Completed" } : f))
+      prev.map((f) => (f.id === fuId ? { ...f, isConverted: true, status: "Completed" } : f))
     );
 
     try {
-      triggerToast(`Converting ${leadName} to converted status...`);
+      triggerToast(`Converting ${leadName}...`);
 
-      await supabase
-        .from("follow_ups")
-        .update({ status: "Completed" })
-        .eq("id", leadId);
-
-      if (currentFU.leadId) {
-        await supabase
-          .from("leads")
-          .update({ status: "Converted" })
-          .eq("id", currentFU.leadId);
+      // 1. Update ONLY this specific follow_ups record by its exact UUID
+      if (fuId && !fuId.startsWith("lead-fu-")) {
+        const { error: fuErr } = await supabase
+          .from("follow_ups")
+          .update({ status: "Completed" })
+          .eq("id", fuId);
+        if (fuErr) console.error("Real-time follow_ups update error:", fuErr);
       }
 
-      triggerToast(`Moved ${leadName} details to applications page successfully!`);
-      if (selectedLeadId === leadId) {
+      // 2. Update ONLY the specific linked lead if a valid leadId exists
+      if (currentFU.leadId && currentFU.leadId !== "undefined" && currentFU.leadId !== "null") {
+        const leadIdNum = parseInt(currentFU.leadId, 10);
+        if (!isNaN(leadIdNum)) {
+          const { error: leadErr } = await supabase
+            .from("leads")
+            .update({ status: "Converted" })
+            .eq("id", leadIdNum);
+          if (leadErr) console.error("Real-time leads update error:", leadErr);
+        }
+      }
+
+      triggerToast(`Converted ${leadName} successfully!`);
+      if (selectedLeadId === fuId) {
         setSelectedLeadId("");
       }
+
+      // Sync real-time DB state
+      await fetchFollowUps();
     } catch (err: any) {
-      console.warn("Notice converting lead:", err);
-      triggerToast(`Moved ${leadName} details to applications page successfully!`);
+      console.error("Error converting lead:", err);
+      triggerToast(`Error converting ${leadName}: ${err.message || "Unknown error"}`);
     }
   };
 
-  const filtered = followUps
-    .filter((log) => !log.isConverted)
-    .filter((log) => {
-      // Tab filter
-      if (activeTab === "Pending" && log.status !== "Pending") return false;
-      if (activeTab === "Upcoming" && log.status !== "Upcoming") return false;
-      if (activeTab === "Completed" && log.status !== "Completed") return false;
-      if (activeTab === "Overdue" && log.status !== "Overdue") return false;
+  const filtered = followUps.filter((log) => {
+    // Tab filter
+    if (activeTab === "Pending" && (log.status !== "Pending" || log.isConverted)) return false;
+    if (activeTab === "Upcoming" && (log.status !== "Upcoming" || log.isConverted)) return false;
+    if (activeTab === "Overdue" && (log.status !== "Overdue" || log.isConverted)) return false;
+    if (activeTab === "Completed" && !log.isConverted && log.status !== "Completed") return false;
+    if (activeTab === "All Follow Ups" && log.isConverted) return false;
 
-      // Search filter
-      if (searchQuery.trim() !== "") {
-        const query = searchQuery.toLowerCase();
-        const matchName = log.name?.toLowerCase().includes(query);
-        const matchPhone = log.phone?.includes(query);
-        const matchRemarks = log.remarks?.toLowerCase().includes(query);
-        return matchName || matchPhone || matchRemarks;
-      }
+    // Search filter
+    if (searchQuery.trim() !== "") {
+      const query = searchQuery.toLowerCase();
+      const matchName = log.name?.toLowerCase().includes(query);
+      const matchPhone = log.phone?.includes(query);
+      const matchRemarks = log.remarks?.toLowerCase().includes(query);
+      return matchName || matchPhone || matchRemarks;
+    }
 
-      return true;
-    });
+    return true;
+  });
 
   const handleExport = () => {
     const columns = [

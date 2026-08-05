@@ -261,12 +261,12 @@ export default function ReportsPage() {
       {/* KPI Widgets Row */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 shrink-0">
         {[
-          { title: "Total Reports", val: String(reports.length), color: "text-[#4F46E5] bg-indigo-50" },
-          { title: "Completed", val: String(reports.filter(r => r.status === "Completed").length), color: "text-emerald-600 bg-emerald-50" },
-          { title: "Scheduled", val: String(reports.filter(r => r.status === "Scheduled").length), color: "text-amber-600 bg-amber-50" },
+          { title: "Total Reports", val: String(reports.length), color: "text-indigo-600 bg-indigo-50", hoverBorder: "hover:border-indigo-500 hover:bg-indigo-50/40 hover:shadow-indigo-500/10 hover:shadow-lg" },
+          { title: "Completed", val: String(reports.filter(r => r.status === "Completed").length), color: "text-emerald-600 bg-emerald-50", hoverBorder: "hover:border-emerald-500 hover:bg-emerald-50/40 hover:shadow-emerald-500/10 hover:shadow-lg" },
+          { title: "Scheduled", val: String(reports.filter(r => r.status === "Scheduled").length), color: "text-amber-600 bg-amber-50", hoverBorder: "hover:border-amber-500 hover:bg-amber-50/40 hover:shadow-amber-500/10 hover:shadow-lg" },
         ].map((kpi, idx) => (
-          <div key={idx} className="bg-white border border-slate-150 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5 flex items-center gap-2.5 sm:gap-3">
-            <div className={cn("p-2 rounded-xl flex items-center justify-center shrink-0", kpi.color)}>
+          <div key={idx} className={cn("bg-white border border-slate-200/80 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5 flex items-center gap-2.5 sm:gap-3 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 cursor-pointer group", kpi.hoverBorder)}>
+            <div className={cn("p-2 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-110", kpi.color)}>
               <FileBarChart2 className="w-5 h-5" />
             </div>
             <div>
@@ -280,7 +280,7 @@ export default function ReportsPage() {
       {/* Outer Wrapper */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 flex-1">
         {/* Left Column: Table & Filters */}
-        <div className="lg:col-span-9 bg-white border border-slate-150 rounded-xl sm:rounded-2xl shadow-sm/5 flex flex-col flex-1 overflow-hidden">
+        <div className="lg:col-span-9 bg-white border border-slate-200/80 rounded-xl sm:rounded-2xl shadow-sm/5 flex flex-col flex-1 overflow-hidden">
           {/* Tabs Selector */}
           <div className="flex border-b border-slate-100 px-4 shrink-0 overflow-x-auto whitespace-nowrap scrollbar-none">
             {["All Reports", "Calls", "Leads & Enquiries", "Performance", "Students", "Others"].map((tab) => (
@@ -374,7 +374,7 @@ export default function ReportsPage() {
         {/* Right Column: Sidebar Analytics */}
         <div className="lg:col-span-3 flex flex-col gap-4 sm:gap-6">
           {/* Quick Analytics Summary */}
-          <div className="bg-white border border-slate-150 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5 text-left">
+          <div className="bg-white border border-slate-200/80 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5 text-left">
             <span className="text-[12px] font-bold text-slate-900 block mb-3">Analytics Summary</span>
             <div className="space-y-3">
               {[
@@ -397,7 +397,7 @@ export default function ReportsPage() {
           </div>
 
           {/* Quick actions panel */}
-          <div className="bg-white border border-slate-150 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5 text-left">
+          <div className="bg-white border border-slate-200/80 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5 text-left">
             <span className="text-[12px] font-bold text-slate-900 block mb-3">Templates Quick Links</span>
             <div className="space-y-2 text-[11px] font-bold">
               {[
@@ -426,7 +426,7 @@ export default function ReportsPage() {
       {/* Create Report Modal */}
       {showCreateModal && (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center z-50">
-          <div className="bg-white rounded-3xl p-6 border border-slate-150 shadow-2xl w-full max-w-[400px] text-left space-y-4">
+          <div className="bg-white rounded-3xl p-6 border border-slate-200 shadow-2xl w-full max-w-[400px] text-left space-y-4">
             <div>
               <h3 className="text-sm font-black text-slate-900">Generate New Report</h3>
               <p className="text-[10px] text-slate-400 mt-0.5">Select configuration to build your custom report.</p>

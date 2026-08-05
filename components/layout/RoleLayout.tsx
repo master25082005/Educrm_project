@@ -279,7 +279,7 @@ export default function RoleLayout({ children }: { children: React.ReactNode }) 
         sidebarOpen ? "lg:pl-64" : "lg:pl-0"
       )}>
         {/* Topbar */}
-        <header className="sticky top-0 z-20 flex items-center justify-between h-[60px] px-6 bg-white border-b border-slate-150/70 shadow-sm/5">
+        <header className="sticky top-0 z-20 flex items-center justify-between h-[60px] px-6 bg-white border-b border-slate-200/70 shadow-sm/5">
           {/* Left section: Hamburger & Breadcrumbs */}
           <div className="flex items-center gap-[16px]">
             <button
@@ -412,7 +412,7 @@ export default function RoleLayout({ children }: { children: React.ReactNode }) 
             </button>
 
             {/* Divider */}
-            <span className="w-px h-5 bg-slate-150 mx-0.5 hidden sm:block flex-shrink-0" />
+            <span className="w-px h-5 bg-slate-200 mx-0.5 hidden sm:block flex-shrink-0" />
 
             {/* User Profile Card */}
             <div className="flex items-center gap-1.5 pl-1.5 flex-shrink-0 relative" ref={userDropdownRef}>

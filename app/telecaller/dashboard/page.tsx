@@ -383,12 +383,12 @@ export default function Dashboard() {
 
   const kpiData = useMemo(
     () => [
-      { id: "calls", title: "Total Calls", value: stats.totalCalls, color: "text-[#4F46E5] bg-indigo-50", icon: LuPhone, href: "/telecaller/call-queue", hoverBorder: "hover:border-[#4F46E5]" },
-      { id: "answered", title: "Connected Calls", value: stats.connectedCalls, color: "text-sky-655 bg-sky-50", icon: LuPhoneCall, href: "/telecaller/call-history", hoverBorder: "hover:border-sky-500" },
-      { id: "leads", title: "New Leads", value: stats.newLeads, color: "text-amber-600 bg-amber-50", icon: LuTarget, href: "/telecaller/my-leads", hoverBorder: "hover:border-amber-500" },
-      { id: "followups", title: "Follow Ups", value: stats.followUps, color: "text-rose-600 bg-rose-50", icon: LuClock, href: "/telecaller/follow-ups", hoverBorder: "hover:border-rose-500" },
-      { id: "converted", title: "Conversions", value: stats.conversions, color: "text-emerald-600 bg-emerald-50", icon: LuRefreshCw, href: "/telecaller/lead-reports", hoverBorder: "hover:border-emerald-500" },
-      { id: "rate", title: "Conversion Rate", value: `${stats.conversionRate}%`, color: "text-[#4F46E5] bg-indigo-50", icon: LuTrendingUp, href: "/telecaller/lead-reports", hoverBorder: "hover:border-[#4F46E5]" },
+      { id: "calls", title: "Total Calls", value: stats.totalCalls, color: "text-[#4F46E5] bg-indigo-50", icon: LuPhone, href: "/telecaller/call-queue", hoverBorder: "hover:border-[#4F46E5] hover:bg-indigo-50/40 hover:shadow-indigo-500/10 hover:shadow-lg" },
+      { id: "answered", title: "Connected Calls", value: stats.connectedCalls, color: "text-sky-600 bg-sky-50", icon: LuPhoneCall, href: "/telecaller/call-history", hoverBorder: "hover:border-sky-500 hover:bg-sky-50/40 hover:shadow-sky-500/10 hover:shadow-lg" },
+      { id: "leads", title: "New Leads", value: stats.newLeads, color: "text-amber-600 bg-amber-50", icon: LuTarget, href: "/telecaller/my-leads", hoverBorder: "hover:border-amber-500 hover:bg-amber-50/40 hover:shadow-amber-500/10 hover:shadow-lg" },
+      { id: "followups", title: "Follow Ups", value: stats.followUps, color: "text-rose-600 bg-rose-50", icon: LuClock, href: "/telecaller/follow-ups", hoverBorder: "hover:border-rose-500 hover:bg-rose-50/40 hover:shadow-rose-500/10 hover:shadow-lg" },
+      { id: "converted", title: "Conversions", value: stats.conversions, color: "text-emerald-600 bg-emerald-50", icon: LuRefreshCw, href: "/telecaller/lead-reports", hoverBorder: "hover:border-emerald-500 hover:bg-emerald-50/40 hover:shadow-emerald-500/10 hover:shadow-lg" },
+      { id: "rate", title: "Conversion Rate", value: `${stats.conversionRate}%`, color: "text-[#4F46E5] bg-indigo-50", icon: LuTrendingUp, href: "/telecaller/lead-reports", hoverBorder: "hover:border-[#4F46E5] hover:bg-indigo-50/40 hover:shadow-indigo-500/10 hover:shadow-lg" },
     ],
     [stats]
   );
@@ -456,11 +456,11 @@ export default function Dashboard() {
             key={kpi.id}
             onClick={() => router.push(kpi.href)}
             className={cn(
-              "bg-white border border-slate-150 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5 flex items-center gap-2.5 sm:gap-3 text-left cursor-pointer hover:shadow-md transition-all duration-200 select-none",
+              "bg-white border border-slate-200/80 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5 flex items-center gap-2.5 sm:gap-3 text-left cursor-pointer hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 select-none group",
               kpi.hoverBorder
             )}
           >
-            <div className={cn("p-2 rounded-xl flex items-center justify-center shrink-0", kpi.color)}>
+            <div className={cn("p-2 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-110", kpi.color)}>
               <kpi.icon size={18} />
             </div>
             <div>
@@ -479,7 +479,7 @@ export default function Dashboard() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
             
             {/* Call Activity Chart */}
-            <div className="bg-white border border-slate-150 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5">
+            <div className="bg-white border border-slate-200/80 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5">
               <span className="text-[12px] font-bold text-slate-900 block mb-3">Call Activity (Weekly)</span>
               <div className="h-32 flex items-end justify-between gap-3 px-1">
                 {weeklyActivity.map((bar, idx) => {
@@ -499,7 +499,7 @@ export default function Dashboard() {
             </div>
 
             {/* Lead Status Summary */}
-            <div className="bg-white border border-slate-150 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5">
+            <div className="bg-white border border-slate-200/80 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5">
               <span className="text-[12px] font-bold text-slate-900 block mb-3">Lead Conversion Funnel</span>
               <div className="space-y-3">
                 {funnelData.map((item, idx) => (
@@ -519,7 +519,7 @@ export default function Dashboard() {
           </div>
 
           {/* Call Queue list */}
-          <div className="bg-white border border-slate-150 rounded-xl sm:rounded-2xl shadow-sm/5 overflow-hidden">
+          <div className="bg-white border border-slate-200/80 rounded-xl sm:rounded-2xl shadow-sm/5 overflow-hidden">
             <div className="p-4 border-b border-slate-100 flex items-center justify-between">
               <span className="text-[12px] font-bold text-slate-900">Today's Call Queue</span>
               <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-indigo-50 text-[#4F46E5]">
@@ -580,7 +580,7 @@ export default function Dashboard() {
         {/* Right sidebar area (xl:col-span-4) */}
         <div className="xl:col-span-4 space-y-4 sm:space-y-6">
           {/* Call Outcome Breakdown */}
-          <div className="bg-white border border-slate-150 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5">
+          <div className="bg-white border border-slate-200/80 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5">
             <span className="text-[12px] font-bold text-slate-900 block mb-3">Call Outcomes</span>
             <div className="relative flex items-center justify-center h-28 my-1">
               <svg viewBox="0 0 100 100" className="w-24 h-24 transform -rotate-90">
@@ -654,7 +654,7 @@ export default function Dashboard() {
           </div>
 
           {/* Follow Ups schedule */}
-          <div className="bg-white border border-slate-150 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5 text-left">
+          <div className="bg-white border border-slate-200/80 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5 text-left">
             <div className="flex items-center justify-between mb-3">
               <span className="text-[12px] font-bold text-slate-900">Upcoming Follow Ups</span>
               <button

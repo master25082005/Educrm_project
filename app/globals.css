@@ -1,5 +1,17 @@
 @import "tailwindcss";
 
+@theme {
+  --color-slate-55: #f8fafc;
+  --color-slate-150: #e2e8f0;
+  --color-slate-350: #cbd5e1;
+  --color-slate-450: #94a3b8;
+  --color-slate-650: #475569;
+  --color-indigo-650: #4338ca;
+  --color-indigo-850: #1e1b4b;
+  --color-sky-655: #0284c7;
+  --color-rose-650: #e11d48;
+}
+
 @layer base {
   body {
     @apply text-slate-600 bg-slate-50 antialiased;

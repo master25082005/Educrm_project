@@ -44,7 +44,7 @@ export default function AddLeadPage() {
           email: formData.email || null,
           course: formData.course || "General",
           source: formData.source || "Website",
-          status: formData.status || "New",
+          status: formData.status === "New" || !formData.status ? "New Leads" : formData.status,
           assigned_to: formData.assignedTo || "Unassigned",
           next_followup: formData.nextFollowUp || null,
           notes: formData.notes || null
