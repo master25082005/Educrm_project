@@ -544,25 +544,36 @@ export default function FollowUpsPage() {
     try {
       triggerToast(`Converting ${leadName}...`);
 
-      // 1. Update ONLY this specific follow_ups record by its exact UUID
+      const rawLeadId = currentFU.leadId || (fuId.startsWith("lead-fu-") ? fuId.replace("lead-fu-", "") : null);
+      const leadIdNum = rawLeadId ? parseInt(rawLeadId, 10) : NaN;
+
+      // 1. Update existing follow_ups record OR insert new follow_ups record with status 'Completed'
       if (fuId && !fuId.startsWith("lead-fu-")) {
         const { error: fuErr } = await supabase
           .from("follow_ups")
           .update({ status: "Completed" })
           .eq("id", fuId);
         if (fuErr) console.error("Real-time follow_ups update error:", fuErr);
+      } else if (!isNaN(leadIdNum)) {
+        const { error: insErr } = await supabase
+          .from("follow_ups")
+          .insert({
+            lead_id: leadIdNum,
+            status: "Completed",
+            type: currentFU.type || "Call",
+            remarks: "Converted lead",
+            scheduled_at: new Date().toISOString(),
+          });
+        if (insErr) console.error("Real-time follow_ups insert error:", insErr);
       }
 
-      // 2. Update ONLY the specific linked lead if a valid leadId exists
-      if (currentFU.leadId && currentFU.leadId !== "undefined" && currentFU.leadId !== "null") {
-        const leadIdNum = parseInt(currentFU.leadId, 10);
-        if (!isNaN(leadIdNum)) {
-          const { error: leadErr } = await supabase
-            .from("leads")
-            .update({ status: "Converted" })
-            .eq("id", leadIdNum);
-          if (leadErr) console.error("Real-time leads update error:", leadErr);
-        }
+      // 2. Update linked lead status to 'Converted' in leads table
+      if (!isNaN(leadIdNum)) {
+        const { error: leadErr } = await supabase
+          .from("leads")
+          .update({ status: "Converted" })
+          .eq("id", leadIdNum);
+        if (leadErr) console.error("Real-time leads update error:", leadErr);
       }
 
       triggerToast(`Converted ${leadName} successfully!`);

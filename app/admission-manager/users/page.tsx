@@ -62,7 +62,7 @@ interface UserRecord {
 import { supabase } from "@/lib/supabaseClient";
 import { createClient } from "@supabase/supabase-js";
 
-export default function UsersPage() {
+function UsersContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const pathname = usePathname();
@@ -1714,5 +1714,13 @@ export default function UsersPage() {
       />
 
     </div>
+  );
+}
+
+export default function UsersPage() {
+  return (
+    <React.Suspense fallback={<div className="p-6 text-slate-500 font-bold text-xs">Loading Users...</div>}>
+      <UsersContent />
+    </React.Suspense>
   );
 }

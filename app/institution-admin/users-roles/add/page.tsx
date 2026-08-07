@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Save, Building2, Calculator, ShieldCheck, UserCheck } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 
-export default function AddUserPage() {
+function AddUserContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const presetRole = searchParams.get("role") || "";
@@ -331,5 +331,13 @@ export default function AddUserPage() {
         </div>
       </div>
     </form>
+  );
+}
+
+export default function AddUserPage() {
+  return (
+    <React.Suspense fallback={<div className="p-6 text-slate-500 font-bold text-xs">Loading Add User Form...</div>}>
+      <AddUserContent />
+    </React.Suspense>
   );
 }

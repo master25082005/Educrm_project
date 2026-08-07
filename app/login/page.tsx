@@ -181,10 +181,40 @@ export default function LoginPage() {
     setIsLoading(true);
 
     try {
+      // Determine user's actual registered or input name
+      let resolvedName = roleObj.label === "Student" ? "Ramesh Sharma" : `${roleObj.label} User`;
+      
+      if (typeof window !== "undefined") {
+        try {
+          const storedCrmUser = localStorage.getItem("crm_user") || localStorage.getItem("educrm_auth_user");
+          if (storedCrmUser) {
+            const parsed = JSON.parse(storedCrmUser);
+            if (parsed && parsed.name) {
+              resolvedName = parsed.name;
+            }
+          }
+        } catch (e) {}
+      }
+
+      // Background attempt to sign in with Supabase Auth if credentials match
+      try {
+        const { data: authData } = await supabase.auth.signInWithPassword({
+          email: loginEmail.toLowerCase().trim(),
+          password: password.trim() || roleObj.defaultPass
+        });
+        if (authData?.user?.user_metadata?.full_name) {
+          resolvedName = authData.user.user_metadata.full_name;
+        } else if (authData?.user?.user_metadata?.name) {
+          resolvedName = authData.user.user_metadata.name;
+        }
+      } catch (e) {
+        console.warn("Supabase Auth sign-in skipped, session stored locally:", e);
+      }
+
       // Create authenticated user session object
       const userSession = {
         id: roleObj.id === "student" ? "ENR-2025-0842" : `usr-${roleObj.id}`,
-        name: roleObj.label === "Student" ? "Ramesh Sharma" : `${roleObj.label} User`,
+        name: resolvedName,
         email: loginEmail.toLowerCase().trim(),
         role: roleObj.label,
         avatar: roleObj.id === "student"
@@ -195,22 +225,13 @@ export default function LoginPage() {
       if (typeof window !== "undefined") {
         localStorage.setItem("crm_user", JSON.stringify(userSession));
         localStorage.setItem("educrm_auth_user", JSON.stringify(userSession));
+        window.dispatchEvent(new Event("user_profile_updated"));
 
         if (roleObj.id === "student") {
           localStorage.setItem("student_id", "ENR-2025-0842");
         } else if (roleObj.id === "telecaller") {
           localStorage.setItem("telecaller_session", JSON.stringify(userSession));
         }
-      }
-
-      // Background attempt to sign in with Supabase Auth if credentials match
-      try {
-        await supabase.auth.signInWithPassword({
-          email: loginEmail.toLowerCase().trim(),
-          password: password.trim() || roleObj.defaultPass
-        });
-      } catch (e) {
-        console.warn("Supabase Auth sign-in skipped, session stored locally:", e);
       }
 
       // Redirect immediately to target dashboard

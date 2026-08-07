@@ -250,6 +250,7 @@ export default function SignUpPage() {
       if (typeof window !== "undefined") {
         localStorage.setItem("crm_user", JSON.stringify(userSession));
         localStorage.setItem("educrm_auth_user", JSON.stringify(userSession));
+        window.dispatchEvent(new Event("user_profile_updated"));
 
         if (selectedRole === "Student") {
           localStorage.setItem("student_id", authUserId);
