@@ -1,49 +1,36 @@
 'use server';
 
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getTrainerOrThrow } from "@/lib/auth/trainerAuth";
+import { BatchRepository } from "@/lib/repositories/BatchRepository";
+import { StudentRepository } from "@/lib/repositories/StudentRepository";
+import { BatchService } from "@/lib/services/BatchService";
+import { StudentService } from "@/lib/services/StudentService";
 import { BatchesPageData, Student } from "./types";
-import {
-  queryTrainerBatches,
-  queryCourses,
-  queryBatchStudentsCount,
-  queryBatchClasses,
-  queryBatchAttendance,
-  queryStudentsForBatchDetail
-} from "./queries";
-import { mapBatch, mapBatchStudent } from "./mapper";
 
 export async function fetchBatchesPageData(): Promise<BatchesPageData> {
   try {
     const supabase = await createSupabaseServerClient();
+    const trainer = await getTrainerOrThrow(supabase);
 
-    const [batchesResult, coursesResult] = await Promise.all([
-      queryTrainerBatches(supabase),
-      queryCourses(supabase)
-    ]);
+    const batchRepo = new BatchRepository(supabase);
+    const studentRepo = new StudentRepository(supabase);
+    const batchService = new BatchService(batchRepo, studentRepo);
+    const studentService = new StudentService(studentRepo);
 
-    const rawBatches = batchesResult.data || [];
-    const courses = (coursesResult.data || []) as { id: string; name: string }[];
+    // Fetch trainer's batches (instructor name matches trainer.name)
+    const uiBatches = await batchService.getTrainerBatches(trainer.name);
 
-    // Fetch dependent details in parallel for each batch
-    const batches = await Promise.all(
-      rawBatches.map(async (b) => {
-        const [studentsCountResult, classesResult, attendanceResult] = await Promise.all([
-          queryBatchStudentsCount(supabase, b.id),
-          queryBatchClasses(supabase, b.id),
-          queryBatchAttendance(supabase, b.id)
-        ]);
+    // Fetch unique courses list dynamically derived from students
+    const uniqueCourses = await studentService.getUniqueCourses();
+    const courses = uniqueCourses.map(c => ({ id: c, name: c }));
 
-        const studentCount = studentsCountResult.count ?? 0;
-        const classes = classesResult.data || [];
-        const attendance = attendanceResult.data || [];
-
-        return mapBatch(b, studentCount, classes, attendance);
-      })
-    );
-
-    return { batches, courses };
+    return { 
+      batches: uiBatches as unknown as any[], 
+      courses 
+    };
   } catch (error) {
-    console.error("[my-batches] fetchBatchesPageData exception:", error);
+    console.error("[my-batches action] fetchBatchesPageData exception:", error);
     return { batches: [], courses: [] };
   }
 }
@@ -51,16 +38,22 @@ export async function fetchBatchesPageData(): Promise<BatchesPageData> {
 export async function fetchBatchStudentsDetails(batchId: string): Promise<Student[]> {
   try {
     const supabase = await createSupabaseServerClient();
-    const { data, error } = await queryStudentsForBatchDetail(supabase, batchId);
+    await getTrainerOrThrow(supabase);
+    const batchRepo = new BatchRepository(supabase);
+    const studentRepo = new StudentRepository(supabase);
+    const batchService = new BatchService(batchRepo, studentRepo);
 
-    if (error) {
-      console.error("[my-batches] Error querying batch students details:", error);
+    // Retrieve batch details to get batch title
+    const batchResult = await batchRepo.findById(batchId);
+    if (batchResult.error || !batchResult.data) {
+      console.error("[my-batches action] Batch not found:", batchResult.error);
       return [];
     }
 
-    return (data || []).map(mapBatchStudent);
+    const students = await batchService.getBatchStudents(batchId, batchResult.data.title);
+    return students as unknown as Student[];
   } catch (error) {
-    console.error("[my-batches] fetchBatchStudentsDetails exception:", error);
+    console.error("[my-batches action] fetchBatchStudentsDetails exception:", error);
     return [];
   }
 }

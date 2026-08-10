@@ -1,6 +1,7 @@
 'use server';
 
 import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { getTrainerOrThrow } from '@/lib/auth/trainerAuth';
 import {
   buildTrainerAccountUserQuery,
   buildUserSettingsQuery,
@@ -33,14 +34,9 @@ import type {
 export async function getAccountSettingsData(): Promise<AccountSettingsActionResponse> {
   try {
     const supabase = await createSupabaseServerClient();
-    let user = null;
-    try {
-      const { data } = await supabase.auth.getUser();
-      user = data?.user || null;
-    } catch (e) {}
-
-    const userId = user?.id || "00000000-0000-0000-0000-000000000001";
-    const userEmail = user?.email || "jayapriya@educrm.ai";
+    const trainer = await getTrainerOrThrow(supabase);
+    const userId = trainer.id;
+    const userEmail = trainer.email;
 
     // Parallel Queries
     const [userRes, settingsRes, sessionsRes] = await Promise.all([
@@ -58,11 +54,11 @@ export async function getAccountSettingsData(): Promise<AccountSettingsActionRes
       return {
         success: true,
         data: {
-          fullName: "Jaya Priya",
-          roleName: "Senior Lead Technical Trainer",
+          fullName: trainer.name || "Trainer",
+          roleName: trainer.role || "Trainer",
           email: userEmail,
-          phone: "+91 98765 43210",
-          status: "active",
+          phone: trainer.phone || "+91 98765 43210",
+          status: (trainer.status || "active").toLowerCase(),
           joinedOn: "Jan 15, 2024",
           twoFactorEnabled: false,
           autoLogout: "30 minutes",
@@ -98,13 +94,31 @@ export async function getAccountSettingsData(): Promise<AccountSettingsActionRes
     };
   } catch (error) {
     console.error('Unexpected error in getAccountSettingsData Server Action:', error);
+    
+    // Attempt fallback data dynamic mapping if we can resolve trainer
+    let fallbackName = "Trainer";
+    let fallbackEmail = "jayapriya@educrm.ai";
+    let fallbackPhone = "+91 98765 43210";
+    let fallbackRole = "Trainer";
+
+    try {
+      const supabase = await createSupabaseServerClient();
+      const trainer = await getTrainerOrThrow(supabase);
+      if (trainer) {
+        fallbackName = trainer.name || fallbackName;
+        fallbackEmail = trainer.email || fallbackEmail;
+        fallbackPhone = trainer.phone || fallbackPhone;
+        fallbackRole = trainer.role || fallbackRole;
+      }
+    } catch (authErr) {}
+
     return {
       success: true,
       data: {
-        fullName: "Jaya Priya",
-        roleName: "Senior Lead Technical Trainer",
-        email: "jayapriya@educrm.ai",
-        phone: "+91 98765 43210",
+        fullName: fallbackName,
+        roleName: fallbackRole,
+        email: fallbackEmail,
+        phone: fallbackPhone,
         status: "active",
         joinedOn: "Jan 15, 2024",
         twoFactorEnabled: false,

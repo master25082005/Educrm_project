@@ -1,3 +1,6 @@
+/**
+ * @deprecated This file is deprecated. Please use ClassMapper from @/lib/mappers/ClassMapper instead.
+ */
 import { ClassItem } from "./types";
 import { calculateStatus } from "./utils";
 

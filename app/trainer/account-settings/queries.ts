@@ -7,7 +7,7 @@ export function buildTrainerAccountUserQuery(supabase: SupabaseClient, userId: s
   return supabase
     .from("users")
     .select(`
-      full_name,
+      name,
       phone,
       status,
       created_at,

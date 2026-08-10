@@ -68,7 +68,17 @@ function buildGrid(year: number, month: number): (number | null)[] {
   return cells;
 }
 
-export default function RoleLayout({ children }: { children: React.ReactNode }) {
+export default function RoleLayout({
+  children,
+  userProfile
+}: {
+  children: React.ReactNode;
+  userProfile?: {
+    name: string;
+    role: string;
+    avatarUrl?: string;
+  };
+}) {
   const pathname = usePathname();
   const router = useRouter();
   const setUser = useAuthStore((state) => state.setUser);
@@ -76,23 +86,35 @@ export default function RoleLayout({ children }: { children: React.ReactNode }) 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isAuthVerified, setIsAuthVerified] = useState(() => {
     if (typeof window !== "undefined") {
-      return !!(localStorage.getItem("crm_user") || localStorage.getItem("telecaller_session"));
+      return !!(localStorage.getItem("crm_user_role") || localStorage.getItem("telecaller_session"));
     }
     return true;
   });
 
   // Authentication protection check
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      const crmUser = localStorage.getItem("crm_user");
-      const tcSession = localStorage.getItem("telecaller_session");
-      if (!crmUser && !tcSession) {
-        setIsAuthVerified(false);
-        router.replace("/login");
-        return;
+    async function verifyAuth() {
+      if (typeof window !== "undefined") {
+        try {
+          const { data: { user } } = await supabase.auth.getUser();
+          if (!user) {
+            console.log("[RoleLayout] No Supabase user found. Clearing credentials and redirecting to login.");
+            localStorage.removeItem("crm_user_role");
+            localStorage.removeItem("crm_user");
+            localStorage.removeItem("educrm_auth_user");
+            setIsAuthVerified(false);
+            router.replace("/login");
+            return;
+          }
+          setIsAuthVerified(true);
+        } catch (e) {
+          console.error("[RoleLayout] Auth check failed:", e);
+          setIsAuthVerified(false);
+          router.replace("/login");
+        }
       }
-      setIsAuthVerified(true);
     }
+    verifyAuth();
   }, [pathname, router]);
 
   // States for Date Range Selector
@@ -148,6 +170,7 @@ export default function RoleLayout({ children }: { children: React.ReactNode }) 
 
   const handleLogout = async () => {
     if (typeof window !== "undefined") {
+      localStorage.removeItem("crm_user_role");
       localStorage.removeItem("crm_user");
       localStorage.removeItem("telecaller_session");
       localStorage.removeItem("student_id");
@@ -233,8 +256,21 @@ export default function RoleLayout({ children }: { children: React.ReactNode }) 
   const currentRole = matchedRole || (pathname.startsWith("/student") ? ROLES.ACADEMY_STUDENT : ROLES.ACCOUNTANT);
 
   const dashboardTitle = roleTitles[currentRole] || "Dashboard";
-  const userDetails = roleUsernames[currentRole] || { name: "User", shortName: "User", label: "Dashboard", initials: "US", overviewText: "portal" };
-  const avatarUrl = roleAvatars[currentRole] || "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150";
+  
+  const resolvedName = userProfile?.name || roleUsernames[currentRole]?.name || "User";
+  const resolvedRole = userProfile?.role || roleUsernames[currentRole]?.label || "Dashboard";
+
+  const userDetails = {
+    name: resolvedName,
+    shortName: userProfile?.name ? userProfile.name.split(" ")[0] : (roleUsernames[currentRole]?.shortName || "User"),
+    label: resolvedRole,
+    initials: userProfile?.name
+      ? userProfile.name.split(" ").filter(Boolean).map(n => n[0]).join("").substring(0, 2).toUpperCase()
+      : (roleUsernames[currentRole]?.initials || "US"),
+    overviewText: roleUsernames[currentRole]?.overviewText || "portal"
+  };
+
+  const avatarUrl = userProfile?.avatarUrl || roleAvatars[currentRole] || "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150";
 
   if (!isAuthVerified) {
     return (

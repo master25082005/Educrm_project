@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-export function buildMaterialsListQuery(supabase: SupabaseClient, trainerId: string) {
+export function buildMaterialsListQuery(supabase: SupabaseClient, trainerName: string) {
   return supabase
     .from("materials")
     .select(`
@@ -21,21 +21,17 @@ export function buildMaterialsListQuery(supabase: SupabaseClient, trainerId: str
         title,
         batches!inner (
           id,
-          name,
-          trainer_user_id,
-          courses!inner (
-            id,
-            name
-          )
+          title,
+          instructor_name
         )
       )
     `, { count: "exact" })
     .is("deleted_at", null)
-    .eq("classes.batches.trainer_user_id", trainerId)
+    .eq("classes.batches.instructor_name", trainerName)
     .order("created_at", { ascending: false });
 }
 
-export function buildMaterialsFiltersQuery(supabase: SupabaseClient, trainerId: string) {
+export function buildMaterialsFiltersQuery(supabase: SupabaseClient, trainerName: string) {
   return supabase
     .from("classes")
     .select(`
@@ -43,11 +39,11 @@ export function buildMaterialsFiltersQuery(supabase: SupabaseClient, trainerId: 
       title,
       batches!inner (
         id,
-        name,
-        trainer_user_id
+        title,
+        instructor_name
       )
     `)
-    .eq("batches.trainer_user_id", trainerId)
+    .eq("batches.instructor_name", trainerName)
     .is("deleted_at", null);
 }
 
@@ -72,12 +68,8 @@ export function buildMaterialDetailsQuery(supabase: SupabaseClient, id: string) 
         title,
         batches!inner (
           id,
-          name,
-          trainer_user_id,
-          courses!inner (
-            id,
-            name
-          )
+          title,
+          instructor_name
         )
       )
     `)
@@ -86,18 +78,18 @@ export function buildMaterialDetailsQuery(supabase: SupabaseClient, id: string) 
     .single();
 }
 
-export function verifyTrainerClassAccess(supabase: SupabaseClient, trainerId: string, classId: string) {
+export function verifyTrainerClassAccess(supabase: SupabaseClient, trainerName: string, classId: string) {
   return supabase
     .from("classes")
     .select(`
       id,
       batches!inner (
         id,
-        trainer_user_id
+        instructor_name
       )
     `)
     .eq("id", classId)
-    .eq("batches.trainer_user_id", trainerId)
+    .eq("batches.instructor_name", trainerName)
     .is("deleted_at", null)
     .maybeSingle();
 }

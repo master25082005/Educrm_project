@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-export function buildAssignmentsQuery(supabase: SupabaseClient, trainerId: string) {
+export function buildAssignmentsQuery(supabase: SupabaseClient, trainerName: string) {
   return supabase
     .from("assignments")
     .select(`
@@ -16,10 +16,7 @@ export function buildAssignmentsQuery(supabase: SupabaseClient, trainerId: strin
         title,
         batches!inner (
           id,
-          name,
-          courses!inner (
-            name
-          ),
+          title,
           batch_students (
             student_id,
             is_active
@@ -32,11 +29,11 @@ export function buildAssignmentsQuery(supabase: SupabaseClient, trainerId: strin
         submitted_at
       )
     `)
-    .eq("classes.batches.trainer_user_id", trainerId)
+    .eq("classes.batches.instructor_name", trainerName)
     .is("deleted_at", null);
 }
 
-export function buildAssignmentKPIsQuery(supabase: SupabaseClient, trainerId: string) {
+export function buildAssignmentKPIsQuery(supabase: SupabaseClient, trainerName: string) {
   return supabase
     .from("assignments")
     .select(`
@@ -46,7 +43,7 @@ export function buildAssignmentKPIsQuery(supabase: SupabaseClient, trainerId: st
         id,
         batches!inner (
           id,
-          trainer_user_id
+          instructor_name
         )
       ),
       assignment_submissions (
@@ -54,11 +51,11 @@ export function buildAssignmentKPIsQuery(supabase: SupabaseClient, trainerId: st
         marks_obtained
       )
     `)
-    .eq("classes.batches.trainer_user_id", trainerId)
+    .eq("classes.batches.instructor_name", trainerName)
     .is("deleted_at", null);
 }
 
-export function buildAssignmentFiltersQuery(supabase: SupabaseClient, trainerId: string) {
+export function buildAssignmentFiltersQuery(supabase: SupabaseClient, trainerName: string) {
   return supabase
     .from("classes")
     .select(`
@@ -66,15 +63,15 @@ export function buildAssignmentFiltersQuery(supabase: SupabaseClient, trainerId:
       title,
       batches!inner (
         id,
-        name,
-        trainer_user_id
+        title,
+        instructor_name
       )
     `)
-    .eq("batches.trainer_user_id", trainerId)
+    .eq("batches.instructor_name", trainerName)
     .is("deleted_at", null);
 }
 
-export function buildAssignmentStatsQuery(supabase: SupabaseClient, trainerId: string) {
+export function buildAssignmentStatsQuery(supabase: SupabaseClient, trainerName: string) {
   return supabase
     .from("assignments")
     .select(`
@@ -84,7 +81,7 @@ export function buildAssignmentStatsQuery(supabase: SupabaseClient, trainerId: s
         id,
         batches!inner (
           id,
-          trainer_user_id,
+          instructor_name,
           batch_students ( student_id, is_active )
         )
       ),
@@ -92,7 +89,7 @@ export function buildAssignmentStatsQuery(supabase: SupabaseClient, trainerId: s
         id
       )
     `)
-    .eq("classes.batches.trainer_user_id", trainerId)
+    .eq("classes.batches.instructor_name", trainerName)
     .is("deleted_at", null);
 }
 
@@ -113,10 +110,7 @@ export function buildAssignmentDetailsQuery(supabase: SupabaseClient, assignment
         title,
         batches!inner (
           id,
-          name,
-          courses!inner (
-            name
-          )
+          title
         )
       )
     `)
@@ -197,12 +191,12 @@ export function insertAssignmentAttachments(supabase: SupabaseClient, rows: any[
     .insert(rows);
 }
 
-export function verifyClassOwnership(supabase: SupabaseClient, classId: string, trainerId: string) {
+export function verifyClassOwnership(supabase: SupabaseClient, classId: string, trainerName: string) {
   return supabase
     .from("classes")
-    .select("id, title, batches!inner(trainer_user_id)")
+    .select("id, title, batches!inner(instructor_name)")
     .eq("id", classId)
-    .eq("batches.trainer_user_id", trainerId)
+    .eq("batches.instructor_name", trainerName)
     .single();
 }
 

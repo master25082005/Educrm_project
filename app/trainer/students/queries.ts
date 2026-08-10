@@ -1,7 +1,11 @@
+/**
+ * @deprecated This file is deprecated. Please use StudentRepository or StudentService instead.
+ */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { StudentExportOptions } from "./types";
 
 /**
+ * @deprecated Use StudentService.exportToCSV instead.
  * Builds the database query to fetch students for export.
  */
 export function buildStudentExportQuery(supabase: SupabaseClient, options: StudentExportOptions) {

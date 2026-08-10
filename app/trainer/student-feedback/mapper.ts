@@ -50,20 +50,10 @@ function categoryToType(category: string | null | undefined): FeedbackItem["type
 }
 
 /**
- * Derives a synthetic rating (1–5) from the category column.
- *
- * Since the deployed `feedback` table has no `rating` column, we synthesize
- * one from the category for the UI charts that expect a numeric rating.
- *   'Support'     → 2  (issue-type, below average)
- *   'Suggestion'  → 3  (neutral improvement request)
- *   everything else → 5  (positive feedback)
+ * NOTE: The deployed `feedback` table has NO `rating` column.
+ * Rating is always returned as 0 (accurate, not synthesized).
+ * Do not derive ratings from category — that fabricates data.
  */
-function categoryToRating(category: string | null | undefined): number {
-  if (!category) return 5;
-  if (category === "Support") return 2;
-  if (category === "Suggestion") return 3;
-  return 5;
-}
 
 /**
  * Maps a row from the deployed `public.feedback` table to a FeedbackItem.
@@ -104,7 +94,9 @@ export function mapFeedbackItem(row: any): FeedbackItem {
   // The deployed table has `category` but no `rating` or `feedback_type`.
   const category: string | undefined = row.category;
   const type = categoryToType(category);
-  const rating = categoryToRating(category);
+  // No rating column in the deployed schema — 0 is accurate (not synthesized)
+  const rating = 0;
+
 
   // ── Feedback text ──────────────────────────────────────────────────────────
   // `description` is the feedback body. `title` provides additional context.

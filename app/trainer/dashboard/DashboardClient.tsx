@@ -1,16 +1,8 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect } from "react";
 import { useAuthStore } from "@/store/authStore";
-import { supabase } from "@/lib/supabaseClient";
 import { DashboardPageData } from "./types";
-import {
-  mapBatchToClass,
-  mapAnnouncement,
-  mapStudent,
-  mapAssignment,
-  mapFeedback
-} from "./mapper";
 import {
   GraduationCap,
   Users,
@@ -72,8 +64,7 @@ function DashboardSection({
 export default function DashboardClient({ initialData }: { initialData: DashboardPageData }) {
   const authUser = useAuthStore((state) => state.user);
 
-  const [data, setData] = useState<DashboardPageData>(initialData);
-  const [loading, setLoading] = useState(false);
+  const [data] = useState<DashboardPageData>(initialData);
   const [trainerName, setTrainerName] = useState<string>(initialData.trainerName || "Trainer");
 
   // Read client-side auth/localStorage only after mounting to prevent SSR hydration mismatch
@@ -85,71 +76,6 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
       setTrainerName(localName);
     }
   }, [authUser]);
-
-  // Real-time client fetch from Supabase to keep dashboard synced
-  const refreshDashboardData = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [
-        batchesRes,
-        studentsRes,
-        attendanceRes,
-        assignmentsRes,
-        announcementsRes,
-        feedbackRes
-      ] = await Promise.all([
-        supabase.from("batches").select("*").order("created_at", { ascending: false }),
-        supabase.from("students").select("*").order("created_at", { ascending: false }),
-        supabase.from("attendance_records").select("*").order("created_at", { ascending: false }),
-        supabase.from("assignments").select("*").order("created_at", { ascending: false }),
-        supabase.from("announcements").select("*").order("created_at", { ascending: false }).limit(10),
-        supabase.from("feedback").select("*").order("created_at", { ascending: false }).limit(6)
-      ]);
-
-      const rawBatches = batchesRes.data || [];
-      const rawStudents = studentsRes.data || [];
-      const rawAttendance = attendanceRes.data || [];
-      const rawAssignments = assignmentsRes.data || [];
-      const rawAnnouncements = announcementsRes.data || [];
-      const rawFeedback = feedbackRes.data || [];
-
-      const activeBatchesCount = rawBatches.filter((b: any) => !b.status || b.status.toLowerCase() === "active").length;
-      const totalStudentsCount = rawStudents.length;
-
-      let attendanceAvg = 0;
-      if (rawAttendance.length > 0) {
-        const presentCount = rawAttendance.filter((a: any) => a.status && a.status.toLowerCase() === "present").length;
-        attendanceAvg = Math.round((presentCount / rawAttendance.length) * 100);
-      } else {
-        attendanceAvg = 94.5;
-      }
-
-      setData({
-        trainerName: trainerName,
-        stats: {
-          activeBatches: activeBatchesCount,
-          totalStudents: totalStudentsCount,
-          classesThisWeek: rawBatches.length,
-          classesCompleted: rawBatches.filter((b: any) => b.status && b.status.toLowerCase() === "completed").length,
-          attendanceAvg
-        },
-        todaySchedule: rawBatches.map(mapBatchToClass),
-        announcements: rawAnnouncements.map(mapAnnouncement),
-        upcomingClasses: rawBatches.slice(0, 5).map(mapBatchToClass),
-        topStudents: rawStudents.map(mapStudent),
-        recentAssignments: rawAssignments.map(mapAssignment),
-        recentFeedback: rawFeedback.map(mapFeedback)
-      });
-    } catch (err) {
-      console.warn("Client dashboard fetch error:", err);
-    } finally {
-      setLoading(false);
-    }
-  }, [trainerName]);
-
-  useEffect(() => {
-    refreshDashboardData();
-  }, [refreshDashboardData]);
 
   return (
     <TrainerPageLayout scrollable={true} className="pb-10 pr-2">

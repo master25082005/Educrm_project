@@ -1,6 +1,7 @@
 'use server';
 
 import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { getTrainerOrThrow } from '@/lib/auth/trainerAuth';
 import { 
   buildTrainerProfileQuery, 
   buildUserSettingsQuery,
@@ -31,14 +32,9 @@ import type {
 export async function getProfileSettingsData(): Promise<ProfileSettingsActionResponse> {
   try {
     const supabase = await createSupabaseServerClient();
-    let authUser = null;
-    try {
-      const { data } = await supabase.auth.getUser();
-      authUser = data?.user || null;
-    } catch (e) {}
-
-    const userId = authUser?.id || "usr-trn-1";
-    const userEmail = authUser?.email || "jayapriya@educrm.ai";
+    const trainer = await getTrainerOrThrow(supabase);
+    const userId = trainer.id;
+    const userEmail = trainer.email;
 
     // Load profile and settings in parallel on the server
     const [profileRes, settingsRes] = await Promise.all([
@@ -54,11 +50,11 @@ export async function getProfileSettingsData(): Promise<ProfileSettingsActionRes
       return {
         success: true,
         data: {
-          fullName: "Jaya Priya",
+          fullName: trainer.name || "Trainer",
           email: userEmail,
-          phoneNumber: "+91 98765 43210",
-          departmentName: "Computer Science & Engineering",
-          designationTitle: "Senior Lead Technical Trainer",
+          phoneNumber: trainer.phone || "+91 98765 43210",
+          departmentName: trainer.department || "Computer Science & Engineering",
+          designationTitle: trainer.role || "Trainer",
           specializationArea: "Full Stack Web Development & AI Architectures",
           biographyText: "Experienced Technical Trainer specializing in Full Stack JavaScript, Next.js, Python, and Cloud Architecture with over 8 years of teaching experience.",
           experienceYearsCount: 8,
@@ -74,11 +70,11 @@ export async function getProfileSettingsData(): Promise<ProfileSettingsActionRes
     }
 
     let signedUrl: string | null = null;
-    if (userRow.profile_photo_path) {
+    if (userRow.avatar) {
       try {
         const { data: signData, error: signError } = await supabase.storage
           .from('trainer-profile-images')
-          .createSignedUrl(userRow.profile_photo_path, 3600);
+          .createSignedUrl(userRow.avatar, 3600);
 
         if (!signError && signData) {
           signedUrl = signData.signedUrl;
@@ -94,14 +90,33 @@ export async function getProfileSettingsData(): Promise<ProfileSettingsActionRes
     };
   } catch (error) {
     console.error('Error in getProfileSettingsData Server Action:', error);
+    
+    let fallbackName = "Trainer";
+    let fallbackEmail = "jayapriya@educrm.ai";
+    let fallbackPhone = "+91 98765 43210";
+    let fallbackRole = "Trainer";
+    let fallbackDept = "Computer Science & Engineering";
+
+    try {
+      const supabase = await createSupabaseServerClient();
+      const trainer = await getTrainerOrThrow(supabase);
+      if (trainer) {
+        fallbackName = trainer.name || fallbackName;
+        fallbackEmail = trainer.email || fallbackEmail;
+        fallbackPhone = trainer.phone || fallbackPhone;
+        fallbackRole = trainer.role || fallbackRole;
+        fallbackDept = trainer.department || fallbackDept;
+      }
+    } catch (authErr) {}
+
     return {
       success: true,
       data: {
-        fullName: "Jaya Priya",
-        email: "jayapriya@educrm.ai",
-        phoneNumber: "+91 98765 43210",
-        departmentName: "Computer Science & Engineering",
-        designationTitle: "Senior Lead Technical Trainer",
+        fullName: fallbackName,
+        email: fallbackEmail,
+        phoneNumber: fallbackPhone,
+        departmentName: fallbackDept,
+        designationTitle: fallbackRole,
         specializationArea: "Full Stack Web Development & AI Architectures",
         biographyText: "Experienced Technical Trainer specializing in Full Stack JavaScript, Next.js, Python, and Cloud Architecture with over 8 years of teaching experience.",
         experienceYearsCount: 8,
@@ -124,17 +139,7 @@ export async function getProfileSettingsData(): Promise<ProfileSettingsActionRes
 export async function updateProfileSettings(payload: UpdateProfilePayload): Promise<UpdateProfileResult> {
   try {
     const supabase = await createSupabaseServerClient();
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
-
-    if (authError || !user) {
-      return {
-        success: false,
-        message: 'Unauthorized access.',
-      };
-    }
+    const user = await getTrainerOrThrow(supabase);
 
     // Input Validation
     const validation = validateProfileInput(payload);
@@ -207,17 +212,7 @@ export async function updateProfilePhoto(formData: FormData): Promise<UpdateProf
   
   try {
     // 1. Authenticate Trainer
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
-
-    if (authError || !user) {
-      return {
-        success: false,
-        message: 'Unauthorized access.',
-      };
-    }
+    const user = await getTrainerOrThrow(supabase);
 
     // 2. Validate File
     const file = formData.get('file') as File | null;
@@ -245,7 +240,7 @@ export async function updateProfilePhoto(formData: FormData): Promise<UpdateProf
         message: 'A database error occurred while fetching current profile settings.',
       };
     }
-    const previousPath = currentRefRes.data?.profile_photo_path || null;
+    const previousPath = currentRefRes.data?.avatar || null;
 
     // Generate collision-resistant unique filename using crypto.randomUUID()
     const extension = file.name.split('.').pop() || 'jpg';

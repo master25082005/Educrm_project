@@ -21,27 +21,30 @@ export function formatNoticeTime(dateStr: string): string {
 
 export function mapNoticeDisplayStatus(
   dbStatus: string,
-  publishedAt: string | null,
-  expiresAt: string | null
+  publishDate: string | null,
+  publishTime: string | null
 ): NoticeDisplayStatus {
   const now = new Date();
+  const statusLower = (dbStatus || "").toLowerCase();
 
-  if (dbStatus === "archived") {
+  if (statusLower === "archived") {
     return "Archived";
   }
 
-  if (dbStatus === "draft") {
+  if (statusLower === "draft") {
     return "Draft";
   }
 
-  if (dbStatus === "published") {
-    // If published date is in the future, it is Scheduled
-    if (publishedAt && new Date(publishedAt) > now) {
-      return "Scheduled";
-    }
-    // If expired date is in the past, it is Archived
-    if (expiresAt && new Date(expiresAt) < now) {
-      return "Archived";
+  // If status is published, check if it is scheduled for the future
+  if (statusLower === "published" || statusLower === "scheduled") {
+    if (publishDate) {
+      try {
+        const timePart = publishTime || "00:00:00";
+        const pubDateTime = new Date(`${publishDate.split("T")[0]}T${timePart}`);
+        if (pubDateTime > now) {
+          return "Scheduled";
+        }
+      } catch (e) {}
     }
     return "Published";
   }
@@ -51,44 +54,27 @@ export function mapNoticeDisplayStatus(
 
 export function mapNoticeListItem(row: any): NoticeListItem {
   const displayStatus = mapNoticeDisplayStatus(
-    row?.status || "draft",
-    row?.published_at ?? null,
-    row?.expires_at ?? null
+    row?.status || "Draft",
+    row?.publish_date ?? null,
+    row?.publish_time ?? null
   );
 
-  // Map target audiences from joined rows
-  const audiences = row?.notice_audience || [];
-  const audienceParts: string[] = [];
-  for (const aud of audiences) {
-    if (aud?.batches?.name) {
-      audienceParts.push(`${aud.batches.name}\nBatch`);
-    } else if (aud?.courses?.name) {
-      audienceParts.push(`${aud.courses.name}\nCourse`);
-    } else if (aud?.departments?.name) {
-      audienceParts.push(`${aud.departments.name}\nDept`);
-    }
-  }
+  const audienceLabel = row?.target_audience || "All Students";
 
-  const audienceLabel = audienceParts.length > 0 
-    ? audienceParts.join("\n") 
-    : "All Students\nAll Batches";
+  const postedByName = row?.sender || "Trainer";
+  const postedByRole = "Trainer";
 
-  const postedUser = row?.users || {};
-  const datePosted = row?.published_at || row?.created_at;
-
-  const postedByName = postedUser?.full_name ?? "Unknown User";
-  const rawRole = postedUser?.roles?.name ?? "";
-  const postedByRole = rawRole === "trainer" ? "Python Trainer" : "Staff";
+  const datePosted = row?.publish_date || row?.created_at;
 
   return {
-    id: row?.id,
-    title: row?.title || "Untitled Notice",
+    id: String(row?.id),
+    title: row?.title || "Untitled Announcement",
     description: row?.content || "",
-    category: null, // Separating presentation from mapper output as requested
+    category: null,
     audience: audienceLabel,
     status: displayStatus,
     date: formatNoticeDate(datePosted),
-    time: formatNoticeTime(datePosted),
+    time: row?.publish_time ? row.publish_time.substring(0, 5) : formatNoticeTime(datePosted),
     postedByName,
     postedByRole
   };
@@ -102,19 +88,23 @@ export function mapNoticeKPIs(rows: any[]): NoticeKPIs {
   let archived = 0;
 
   for (const r of rows) {
-    const status = r.status;
-    const pubAt = r.published_at ? new Date(r.published_at) : null;
-    const expAt = r.expires_at ? new Date(r.expires_at) : null;
+    const statusLower = (r.status || "").toLowerCase();
+    
+    let publishDateTime: Date | null = null;
+    if (r.publish_date) {
+      try {
+        const timePart = r.publish_time || "00:00:00";
+        publishDateTime = new Date(`${r.publish_date.split("T")[0]}T${timePart}`);
+      } catch (e) {}
+    }
 
-    if (status === "archived") {
+    if (statusLower === "archived") {
       archived++;
-    } else if (status === "draft") {
-      // Drafts aren't aggregated as published or scheduled
-    } else if (status === "published") {
-      if (pubAt && pubAt > now) {
+    } else if (statusLower === "draft") {
+      // Drafts aren't counted as published/scheduled
+    } else {
+      if (publishDateTime && publishDateTime > now) {
         scheduled++;
-      } else if (expAt && expAt < now) {
-        archived++;
       } else {
         published++;
       }
@@ -131,11 +121,6 @@ export function mapNoticeKPIs(rows: any[]): NoticeKPIs {
 
 // ─── Phase 2: Notice Details ──────────────────────────────────────────────────
 
-/**
- * Maps a raw notice_audience row (with joined batch/course/department) into
- * a strongly typed NoticeAudienceItem. Only one of the three FK columns will
- * be populated per row (enforced by chk_notice_target).
- */
 export function mapNoticeAudience(row: any): NoticeAudienceItem | null {
   if (row.batch_id && row.batches?.name) {
     return { type: "batch", id: row.batch_id, name: row.batches.name };
@@ -149,10 +134,6 @@ export function mapNoticeAudience(row: any): NoticeAudienceItem | null {
   return null;
 }
 
-/**
- * Formats a list of NoticeAudienceItems into a human-readable label
- * for display in the view modal.
- */
 export function formatAudienceLabel(items: NoticeAudienceItem[]): string {
   if (items.length === 0) return "All Students";
 
@@ -166,46 +147,42 @@ export function formatAudienceLabel(items: NoticeAudienceItem[]): string {
     .join(", ");
 }
 
-/**
- * Maps a raw notices row + audience rows into a complete NoticeDetails object.
- *
- * Rules:
- * - category is always null (no column in schema)
- * - attachments is always [] (no attachment table in schema)
- * - Scheduled is derived from published_at > NOW() when status = 'published'
- */
 export function mapNoticeDetails(
   row: any,
   audienceRows: any[]
 ): NoticeDetails {
   const displayStatus = mapNoticeDisplayStatus(
-    row?.status || "draft",
-    row?.published_at ?? null,
-    row?.expires_at ?? null
+    row?.status || "Draft",
+    row?.publish_date ?? null,
+    row?.publish_time ?? null
   );
 
-  const audience = (audienceRows || [])
-    .map(mapNoticeAudience)
-    .filter((item): item is NoticeAudienceItem => item !== null);
+  const audience: NoticeAudienceItem[] = [];
+  if (row?.target_audience && row.target_audience !== "All Students") {
+    const isBatch = row.target_audience.toLowerCase().includes("batch");
+    const isCourse = row.target_audience.toLowerCase().includes("course");
+    audience.push({
+      type: isBatch ? "batch" : (isCourse ? "course" : "department"),
+      id: "target",
+      name: row.target_audience
+    });
+  }
 
-  const postedUser = row?.users ?? {};
-
-  const postedByName = postedUser?.full_name ?? "Unknown User";
-  const rawRole = postedUser?.roles?.name ?? "";
-  const postedByRole = rawRole === "trainer" ? "Trainer" : "Staff";
+  const postedByName = row?.sender || "Trainer";
+  const postedByRole = "Trainer";
 
   return {
-    id: row?.id,
+    id: String(row?.id),
     title: row?.title ?? "",
     content: row?.content ?? "",
     category: null,
     status: displayStatus,
     audience,
-    audienceLabel: formatAudienceLabel(audience),
-    publishedAt: row?.published_at ?? null,
-    expiresAt: row?.expires_at ?? null,
+    audienceLabel: row?.target_audience || "All Students",
+    publishedAt: row?.publish_date ?? null,
+    expiresAt: null,
     createdAt: row?.created_at,
-    updatedAt: row?.updated_at,
+    updatedAt: row?.created_at,
     postedByName,
     postedByRole,
     attachments: [],
@@ -214,31 +191,20 @@ export function mapNoticeDetails(
 
 // ─── Phase 4: Edit Notice ─────────────────────────────────────────────────────
 
-/**
- * Maps a raw notices row (from buildNoticeForEditQuery) into
- * the NoticeForEdit shape used to pre-populate the edit form.
- *
- * Audience is resolved into a read-only display label using the existing
- * mapNoticeAudience / formatAudienceLabel helpers.
- * Status is narrowed to the DB-level enum (draft | published | archived).
- */
 export function mapNoticeForEdit(row: any): NoticeForEdit {
-  const audienceRows: any[] = row?.notice_audience ?? [];
-  const audienceItems = audienceRows
-    .map(mapNoticeAudience)
-    .filter((item): item is NoticeAudienceItem => item !== null);
-
-  const rawStatus = (row?.status as string) || "draft";
+  const rawStatus = (row?.status as string) || "Draft";
+  const statusLower = rawStatus.toLowerCase();
+  
   const status: "draft" | "published" | "archived" =
-    rawStatus === "draft" || rawStatus === "archived" ? rawStatus : "published";
+    statusLower === "draft" ? "draft" : (statusLower === "archived" ? "archived" : "published");
 
   return {
-    id: row?.id,
+    id: String(row?.id),
     title: row?.title ?? "",
     content: row?.content ?? "",
     status,
-    publishedAt: row?.published_at ?? null,
-    expiresAt: row?.expires_at ?? null,
-    audienceLabel: formatAudienceLabel(audienceItems),
+    publishedAt: row?.publish_date ?? null,
+    expiresAt: null,
+    audienceLabel: row?.target_audience || "All Students",
   };
 }

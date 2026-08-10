@@ -37,7 +37,8 @@ export function translateAssignmentError(error: any): string {
 }
 
 export function validateAssignmentId(id: string): boolean {
-  return validateUuid(id);
+  // ID format is `title-batchName`
+  return typeof id === 'string' && id.includes('-');
 }
 
 export function validateCreateAssignmentFields(
@@ -45,10 +46,11 @@ export function validateCreateAssignmentFields(
     title: string;
     description: string | null;
     classId: string;
+    batchId?: string;
     totalMarks: number | null;
     dueAt: string;
   },
-  files: { name: string; size: number; type: string }[]
+  files?: { name: string; size: number; type: string }[]
 ): Record<string, string> {
   const errors: Record<string, string> = {};
 

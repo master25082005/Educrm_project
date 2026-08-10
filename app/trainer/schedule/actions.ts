@@ -1,65 +1,54 @@
 'use server';
 
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { SchedulePageData } from "./types";
-import { queryScheduleClasses, queryScheduleStatsCounts } from "./queries";
-import { mapClassItem } from "./mapper";
-import { queryEnrolledCount } from "../my-classes/queries";
+import { getTrainerOrThrow } from "@/lib/auth/trainerAuth";
+import { ClassRepository } from "@/lib/repositories/ClassRepository";
+import { StudentRepository } from "@/lib/repositories/StudentRepository";
+import { ClassService } from "@/lib/services/ClassService";
+import { SchedulePageData, ClassItem } from "./types";
 
 export async function fetchSchedulePageData(): Promise<SchedulePageData> {
   try {
     const supabase = await createSupabaseServerClient();
+    const trainer = await getTrainerOrThrow(supabase);
 
-    // 1. Calculate date boundaries
-    const now = new Date();
-    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
-    const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1).toISOString();
-    
-    const next7DaysDate = new Date();
-    next7DaysDate.setDate(now.getDate() + 7);
-    const next7Days = next7DaysDate.toISOString();
+    const classRepo = new ClassRepository(supabase);
+    const studentRepo = new StudentRepository(supabase);
+    const classService = new ClassService(classRepo, studentRepo);
 
-    // 2. Fetch classes and counts in parallel
-    const [
-      classesResult,
-      [totalRes, upcomingRes, completedRes, cancelledRes]
-    ] = await Promise.all([
-      queryScheduleClasses(supabase),
-      queryScheduleStatsCounts(supabase, startOfMonth, endOfMonth, next7Days)
-    ]);
+    // Fetch dynamically generated classes from the shared ClassService
+    const uiClasses = await classService.getTrainerClasses(trainer.name);
 
-    const rawClasses = classesResult.data || [];
-
-    // Calculate rescheduled classes count (classes where updated_at > created_at + 1 minute)
+    // Calculate metrics directly from the generated schedule data (no duplicate scheduling logic)
+    const totalClasses = uiClasses.length;
+    let upcomingClasses = 0;
+    let completedClasses = 0;
+    let cancelledClasses = 0;
     let rescheduledClasses = 0;
-    const classesList = await Promise.all(
-      rawClasses.map(async (c) => {
-        const batchObj = Array.isArray(c.batches) ? c.batches[0] : c.batches;
-        const enrolledCountResult = await queryEnrolledCount(supabase, batchObj?.id);
-        const enrolledCount = enrolledCountResult.count ?? 0;
 
-        const isRescheduled = c.created_at && c.updated_at &&
-          (new Date(c.updated_at).getTime() - new Date(c.created_at).getTime() > 60000);
-        if (isRescheduled) {
-          rescheduledClasses++;
-        }
-
-        return mapClassItem(c, enrolledCount);
-      })
-    );
+    uiClasses.forEach((c) => {
+      const status = (c.status || "").toLowerCase();
+      if (status === "upcoming" || status === "live") {
+        upcomingClasses++;
+      } else if (status === "completed") {
+        completedClasses++;
+      } else if (status === "cancelled") {
+        cancelledClasses++;
+      }
+    });
 
     return {
-      classes: classesList,
+      classes: uiClasses as unknown as ClassItem[],
       stats: {
-        totalClasses: totalRes.count ?? 0,
-        upcomingClasses: upcomingRes.count ?? 0,
-        completedClasses: completedRes.count ?? 0,
-        cancelledClasses: cancelledRes.count ?? 0,
+        totalClasses,
+        upcomingClasses,
+        completedClasses,
+        cancelledClasses,
         rescheduledClasses
       }
     };
   } catch (error) {
-    console.error("[schedule] fetchSchedulePageData exception:", error);
+    console.error("[schedule action] fetchSchedulePageData exception:", error);
     return {
       classes: [],
       stats: {

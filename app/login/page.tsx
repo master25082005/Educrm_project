@@ -119,8 +119,8 @@ const ROLE_OPTIONS: RoleOption[] = [
   {
     id: "trainer",
     label: "Trainer",
-    email: "jayapriya@educrm.ai",
-    defaultPass: "trainer123",
+    email: "trainer1@gmail.com",
+    defaultPass: "test@123",
     targetPath: "/trainer/dashboard",
     icon: BookOpen,
     color: "from-violet-500 to-purple-700",
@@ -142,31 +142,37 @@ export default function LoginPage() {
 
   // If already logged in, redirect straight to role dashboard
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      const storedUser = localStorage.getItem("crm_user");
-      if (storedUser) {
+    async function checkAuthSession() {
+      if (typeof window !== "undefined") {
         try {
-          const user = JSON.parse(storedUser);
-          if (user && user.role) {
-            const matched = ROLE_OPTIONS.find(
-              (r) => r.label.toLowerCase() === user.role.toLowerCase() || r.id === user.role.toLowerCase()
-            );
-            if (matched) {
-              router.replace(matched.targetPath);
-              return;
+          const { data: { user } } = await supabase.auth.getUser();
+          if (user) {
+            // Determine the user's role from public.users or fallback to local storage
+            const { data: profile } = await supabase
+              .from("users")
+              .select("role")
+              .eq("id", user.id)
+              .maybeSingle();
+
+            const roleName = profile?.role || JSON.parse(localStorage.getItem("crm_user_role") || "{}")?.role;
+            if (roleName) {
+              const matched = ROLE_OPTIONS.find(
+                (r) => r.label.toLowerCase() === roleName.toLowerCase() || r.id === roleName.toLowerCase()
+              );
+              if (matched) {
+                console.log("[LoginPage] Authenticated session found. Redirecting to:", matched.targetPath);
+                router.replace(matched.targetPath);
+                return;
+              }
             }
           }
-        } catch (e) {}
+        } catch (e) {
+          console.error("[LoginPage] Auth session check failed:", e);
+        }
       }
-
-      // Check telecaller session fallback
-      const tcStr = localStorage.getItem("telecaller_session");
-      if (tcStr) {
-        router.replace("/telecaller/dashboard");
-        return;
-      }
+      setCheckingSession(false);
     }
-    setCheckingSession(false);
+    checkAuthSession();
   }, [router]);
 
   // Update email & password when active role tab changes
@@ -181,41 +187,48 @@ export default function LoginPage() {
     setIsLoading(true);
 
     try {
-      // Create authenticated user session object
-      const userSession = {
-        id: roleObj.id === "student" ? "ENR-2025-0842" : `usr-${roleObj.id}`,
-        name: roleObj.label === "Student" ? "Ramesh Sharma" : `${roleObj.label} User`,
+      console.log(`[performLogin] Attempting sign-in for: ${loginEmail}`);
+      
+      // Attempt to sign in with Supabase Auth
+      const { data, error } = await supabase.auth.signInWithPassword({
         email: loginEmail.toLowerCase().trim(),
-        role: roleObj.label,
-        avatar: roleObj.id === "student"
-          ? "https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=facearea&facepad=2&w=256&h=256&q=80"
-          : "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150"
-      };
+        password: password.trim() || roleObj.defaultPass
+      });
 
+      console.log("[performLogin] signInWithPassword response received.");
+      console.log(`[performLogin] error exists: ${!!error}`);
+      if (error) {
+        console.error("[performLogin] Sign-in error detail:", error.message);
+        throw error;
+      }
+      
+      console.log(`[performLogin] data.user exists: ${!!data?.user}`);
+      console.log(`[performLogin] data.session exists: ${!!data?.session}`);
+      
+      if (!data.session) {
+        throw new Error("Authentication failed: No session returned.");
+      }
+
+      // Immediately double check session cache
+      const { data: { session: verifiedSession } } = await supabase.auth.getSession();
+      console.log(`[performLogin] double check getSession exists: ${!!verifiedSession}`);
+
+      // Keep only legitimate UI preferences (e.g. role info) in localStorage
+      // BUT do not pretend to be authenticated if Supabase fails.
       if (typeof window !== "undefined") {
-        localStorage.setItem("crm_user", JSON.stringify(userSession));
-        localStorage.setItem("educrm_auth_user", JSON.stringify(userSession));
-
-        if (roleObj.id === "student") {
-          localStorage.setItem("student_id", "ENR-2025-0842");
-        } else if (roleObj.id === "telecaller") {
-          localStorage.setItem("telecaller_session", JSON.stringify(userSession));
-        }
+        const uiPreference = {
+          role: roleObj.label,
+        };
+        localStorage.setItem("crm_user_role", JSON.stringify(uiPreference));
+        // Clear any old fake keys to prevent redirect loops
+        localStorage.removeItem("crm_user");
+        localStorage.removeItem("educrm_auth_user");
       }
 
-      // Background attempt to sign in with Supabase Auth if credentials match
-      try {
-        await supabase.auth.signInWithPassword({
-          email: loginEmail.toLowerCase().trim(),
-          password: password.trim() || roleObj.defaultPass
-        });
-      } catch (e) {
-        console.warn("Supabase Auth sign-in skipped, session stored locally:", e);
-      }
-
-      // Redirect immediately to target dashboard
+      // Redirect immediately to target dashboard on successful auth
       router.replace(roleObj.targetPath);
     } catch (err: any) {
+      console.error("[performLogin] Login exception caught:", err);
       setError(err?.message || "Failed to log in. Please try again.");
       setIsLoading(false);
     }
