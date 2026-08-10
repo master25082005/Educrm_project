@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import * as Icons from "lucide-react";
 import { cn } from "@/lib/utils/cn";
@@ -12,10 +12,57 @@ export default function TopNav() {
   const router = useRouter();
   const { toggleSidebar } = useUIStore();
   const setUser = useAuthStore((state) => state.setUser);
+  const authUser = useAuthStore((state) => state.user);
 
   const [institute, setInstitute] = useState("Marzelet Institute of Technology");
   const [showInstituteDropdown, setShowInstituteDropdown] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
+
+  const [userSession, setUserSession] = useState<{
+    name?: string;
+    email?: string;
+    role?: string;
+    avatar?: string;
+  } | null>(null);
+
+  useEffect(() => {
+    const loadSession = () => {
+      if (typeof window !== "undefined") {
+        try {
+          const raw = localStorage.getItem("crm_user") || localStorage.getItem("educrm_auth_user") || localStorage.getItem("telecaller_session");
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && (parsed.name || parsed.email)) {
+              setUserSession(parsed);
+              return;
+            }
+          }
+        } catch (e) {}
+      }
+    };
+    loadSession();
+
+    const handleSync = () => loadSession();
+    window.addEventListener("storage", handleSync);
+    window.addEventListener("user_profile_updated", handleSync);
+
+    return () => {
+      window.removeEventListener("storage", handleSync);
+      window.removeEventListener("user_profile_updated", handleSync);
+    };
+  }, []);
+
+  const displayName = userSession?.name || authUser?.name || authUser?.user_metadata?.full_name || "Rajesh Kumar";
+  const shortName = displayName.trim() ? displayName.trim().split(" ")[0] : "Rajesh";
+  const userEmail = userSession?.email || authUser?.email || "rajesh.kumar@educrm.ai";
+  const userRole = userSession?.role || "Institution Owner";
+  const initials = displayName
+    .split(" ")
+    .filter(Boolean)
+    .map((n: string) => n[0])
+    .join("")
+    .toUpperCase()
+    .slice(0, 2) || "RK";
 
   const handleLogout = async () => {
     if (typeof window !== "undefined") {
@@ -42,7 +89,7 @@ export default function TopNav() {
         </button>
         <div className="hidden sm:block text-left">
           <h2 className="text-lg font-bold text-slate-800 tracking-tight leading-tight">Dashboard</h2>
-          <p className="text-xs text-slate-400 mt-0.5 font-medium">Welcome back, <span className="text-[#4F46E5] font-semibold">Rajesh</span>! Here&apos;s your institution overview.</p>
+          <p className="text-xs text-slate-400 mt-0.5 font-medium">Welcome back, <span className="text-[#4F46E5] font-semibold">{shortName}</span>! Here&apos;s your institution overview.</p>
         </div>
       </div>
 
@@ -97,11 +144,15 @@ export default function TopNav() {
             className="flex items-center gap-2.5 cursor-pointer p-1.5 rounded-xl hover:bg-slate-50 border border-transparent hover:border-slate-100 transition-all duration-200 select-none"
           >
             <div className="w-9 h-9 rounded-xl overflow-hidden border border-slate-100 bg-indigo-50 text-indigo-600 shadow-3xs flex items-center justify-center font-extrabold text-xs">
-              RK
+              {userSession?.avatar ? (
+                <img src={userSession.avatar} alt={displayName} className="w-full h-full object-cover" />
+              ) : (
+                initials
+              )}
             </div>
             <div className="hidden xl:block text-left">
-              <p className="text-xs font-bold text-slate-800 leading-tight">Rajesh Kumar</p>
-              <p className="text-[10px] text-slate-400 font-medium mt-0.5">Institution Owner</p>
+              <p className="text-xs font-bold text-slate-800 leading-tight">{displayName}</p>
+              <p className="text-[10px] text-slate-400 font-medium mt-0.5">{userRole}</p>
             </div>
             <Icons.ChevronDown className="w-3.5 h-3.5 text-slate-400 hidden xl:block" />
           </div>
@@ -110,8 +161,8 @@ export default function TopNav() {
           {showProfileMenu && (
             <div className="absolute right-0 top-12 w-56 bg-white border border-slate-100 rounded-xl shadow-xl z-30 py-1.5 animate-in fade-in slide-in-from-top-2 duration-150 text-left">
               <div className="px-4 py-2 border-b border-slate-100">
-                <p className="text-xs font-bold text-slate-800">Rajesh Kumar</p>
-                <p className="text-[10px] text-slate-400 font-medium truncate">rajesh.kumar@educrm.ai</p>
+                <p className="text-xs font-bold text-slate-800">{displayName}</p>
+                <p className="text-[10px] text-slate-400 font-medium truncate">{userEmail}</p>
               </div>
               <button
                 onClick={() => {

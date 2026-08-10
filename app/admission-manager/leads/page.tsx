@@ -102,7 +102,7 @@ import { ResponsiveContainer, PieChart, Pie, Cell } from "recharts";
 // Function to generate mock leads (cleared for Supabase)
 const generateMockLeads = () => [];
 
-export default function LeadsPage() {
+function LeadsContent() {
   const [mounted, setMounted] = useState(false);
   React.useEffect(() => {
     setMounted(true);
@@ -415,6 +415,87 @@ const handleSaveEditLead = async (e: React.FormEvent) => {
   addToast("Lead details updated successfully!");
   seteditcard(false);
 };
+
+// Convert Lead to Student (System Workflow Action)
+const handleConvertToStudent = async (lead: Lead) => {
+  try {
+    const enrId = `ENR-2025-${Math.floor(1000 + Math.random() * 9000)}`;
+    const studentEmail = lead.email || `${lead.name.toLowerCase().replace(/[^a-z0-9]/g, ".")}@gmail.com`;
+
+    // 1. Insert into public.students table
+    const { error: studentErr } = await supabase
+      .from("students")
+      .insert({
+        name: lead.name,
+        username: enrId,
+        course: lead.course || "B.Tech (CSE)",
+        batch: lead.batch || "Morning M1",
+        status: "Active",
+        phone: lead.phone,
+        email: studentEmail,
+        dob: lead.dob || "",
+        gender: lead.gender || "",
+        city: lead.city || "",
+        state: lead.state || "",
+        country: lead.country || "India",
+        pincode: lead.pincode || "",
+        address: lead.address || "",
+        referral_source: lead.source || "Website",
+        contact_time: lead.preferredContactTime || "Morning",
+        notes: lead.notes || `Converted from Lead #${lead.id} by Admission Manager.`
+      });
+
+    if (studentErr) {
+      addToast(`Error converting lead to student: ${studentErr.message}`, "warning");
+      return;
+    }
+
+    // 2. Provision User account for Student Portal
+    await supabase.from("users").upsert([
+      {
+        name: lead.name,
+        email: studentEmail,
+        phone: lead.phone || "",
+        role: "Student",
+        status: "Active"
+      }
+    ], { onConflict: "email" });
+
+    // 3. Update status in leads table to 'Converted'
+    await supabase
+      .from("leads")
+      .update({ status: "Converted" })
+      .eq("id", lead.id);
+
+    setLeads((prev) =>
+      prev.map((l) => (l.id === lead.id ? { ...l, status: "Converted" } : l))
+    );
+
+    addToast(`Successfully converted ${lead.name} to Student (${enrId})!`, "success");
+  } catch (err: any) {
+    console.error("Error converting lead:", err);
+    addToast(`Conversion failed: ${err.message || "Unknown error"}`, "warning");
+  }
+};
+
+// Assign Counsellor / Telecaller to Lead
+const handleAssignCounsellor = async (leadId: number, counsellorName: string) => {
+  const { error: err } = await supabase
+    .from("leads")
+    .update({ counsellor: counsellorName })
+    .eq("id", leadId);
+
+  if (err) {
+    addToast(`Error assigning telecaller: ${err.message}`, "warning");
+    return;
+  }
+
+  setLeads((prev) =>
+    prev.map((l) => (l.id === leadId ? { ...l, assigned: counsellorName, staffAvatar: getStaffInitials(counsellorName) } : l))
+  );
+  addToast(`Assigned Lead #${leadId} to Telecaller ${counsellorName}!`, "success");
+};
+
   // Recomputing Sources Distribution dynamically
   const computedSourceStats = useMemo(() => {
     const counts = {
@@ -1460,7 +1541,23 @@ const handleSaveEditLead = async (e: React.FormEvent) => {
                           {activeDropdownId === lead.id && (
                             <>
                               <div className="fixed inset-0 z-10" onClick={() => setActiveDropdownId(null)}></div>
-                              <div className="absolute right-3 top-7 bg-white border border-slate-100 rounded-xl shadow-lg p-1.5 z-20 w-32 text-left space-y-0.5 animate-in fade-in slide-in-from-top-2 duration-150">
+                              <div className="absolute right-3 top-7 bg-white border border-slate-100 rounded-xl shadow-lg p-1.5 z-20 w-44 text-left space-y-0.5 animate-in fade-in slide-in-from-top-2 duration-150">
+                                <button 
+                                  onClick={() => {
+                                    handleConvertToStudent(lead);
+                                    setActiveDropdownId(null);
+                                  }}
+                                  disabled={lead.status === "Converted"}
+                                  className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg font-semibold text-[9.5px] transition-colors ${
+                                    lead.status === "Converted"
+                                      ? "text-emerald-600 bg-emerald-50/60 cursor-default"
+                                      : "text-emerald-700 bg-emerald-50 hover:bg-emerald-100 cursor-pointer"
+                                  }`}
+                                >
+                                  <UserCheck className="w-3.5 h-3.5 text-emerald-600" />
+                                  {lead.status === "Converted" ? "Converted Student" : "Convert to Student"}
+                                </button>
+
                                 <button 
                                   onClick={() => {
                                     handleshowcard(lead.id);
@@ -1468,7 +1565,7 @@ const handleSaveEditLead = async (e: React.FormEvent) => {
                                   }}
                                   className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[9.5px] transition-colors"
                                 >
-                                  <Eye className="w-3.5 h-3.5 text-slate-400" /> View
+                                  <Eye className="w-3.5 h-3.5 text-slate-400" /> View Details
                                 </button>
                                 <button 
                                   onClick={() => {
@@ -1477,7 +1574,7 @@ const handleSaveEditLead = async (e: React.FormEvent) => {
                                   }}
                                   className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[9.5px] transition-colors"
                                 >
-                                  <Pencil className="w-3.5 h-3.5 text-slate-400" /> Edit
+                                  <Pencil className="w-3.5 h-3.5 text-slate-400" /> Edit Lead
                                 </button>
                                 <button 
                                   onClick={() => {
@@ -1983,5 +2080,13 @@ const handleSaveEditLead = async (e: React.FormEvent) => {
       />
 
     </div>
+  );
+}
+
+export default function LeadsPage() {
+  return (
+    <React.Suspense fallback={<div className="p-6 text-slate-500 font-bold text-xs">Loading Leads Workspace...</div>}>
+      <LeadsContent />
+    </React.Suspense>
   );
 }

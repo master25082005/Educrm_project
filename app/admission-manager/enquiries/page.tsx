@@ -55,7 +55,7 @@ interface Enquiry {
 
 const initialEnquiries: Enquiry[] = [];
 
-export default function EnquiriesPage() {
+function EnquiriesContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const pathname = usePathname();
@@ -291,6 +291,31 @@ export default function EnquiriesPage() {
       params.delete("search");
     }
     router.replace(`${pathname}?${params.toString()}`);
+  };
+
+  const handleConvertEnquiryToLead = async (item: Enquiry) => {
+    try {
+      const { error: leadErr } = await supabase.from("leads").insert({
+        name: item.name,
+        email: item.email,
+        phone: item.phone,
+        course: item.course,
+        source: item.source || "Enquiry",
+        status: "New Leads",
+        counsellor: item.counsellor || "Neha Sharma",
+        notes: `Converted from Enquiry ${item.id}`
+      });
+
+      if (leadErr) {
+        addToast(`Error converting to lead: ${leadErr.message}`, "warning");
+        return;
+      }
+
+      await supabase.from("enquiries").update({ status: "Converted" }).eq("id", item.id);
+      addToast(`Converted Enquiry ${item.name} to Lead! Assigned to ${item.counsellor || "Neha Sharma"}.`, "success");
+    } catch (err: any) {
+      addToast(`Failed to convert enquiry: ${err.message}`, "warning");
+    }
   };
 
   const handleSaveEnquiry = async (e: React.FormEvent) => {
@@ -756,7 +781,22 @@ export default function EnquiriesPage() {
                             {activeDropdownId === item.id && (
                               <>
                                 <div className="fixed inset-0 z-10" onClick={() => setActiveDropdownId(null)}></div>
-                                <div className="absolute right-4 top-8 bg-white border border-slate-100 rounded-xl shadow-lg p-1.5 z-20 w-32 text-left space-y-0.5 animate-in fade-in slide-in-from-top-2 duration-150">
+                                <div className="absolute right-4 top-8 bg-white border border-slate-100 rounded-xl shadow-lg p-1.5 z-20 w-40 text-left space-y-0.5 animate-in fade-in slide-in-from-top-2 duration-150">
+                                  <button 
+                                    onClick={() => {
+                                      handleConvertEnquiryToLead(item);
+                                      setActiveDropdownId(null);
+                                    }}
+                                    disabled={item.status === "Converted"}
+                                    className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg font-semibold text-[9.5px] transition-colors ${
+                                      item.status === "Converted"
+                                        ? "text-emerald-600 bg-emerald-50/60 cursor-default"
+                                        : "text-blue-700 bg-blue-50 hover:bg-blue-100 cursor-pointer"
+                                    }`}
+                                  >
+                                    <UserCheck className="w-3.5 h-3.5 text-blue-600" />
+                                    {item.status === "Converted" ? "Converted Lead" : "Convert to Lead"}
+                                  </button>
                                   <button 
                                     onClick={() => {
                                       setViewPopupItem(item);
@@ -764,7 +804,7 @@ export default function EnquiriesPage() {
                                     }}
                                     className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[9.5px] transition-colors"
                                   >
-                                    <Eye className="w-3.5 h-3.5 text-slate-400" /> View
+                                    <Eye className="w-3.5 h-3.5 text-slate-400" /> View Details
                                   </button>
                                   <button 
                                     onClick={() => {
@@ -773,7 +813,7 @@ export default function EnquiriesPage() {
                                     }}
                                     className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[9.5px] transition-colors"
                                   >
-                                    <Pencil className="w-3.5 h-3.5 text-slate-400" /> Edit
+                                    <Pencil className="w-3.5 h-3.5 text-slate-400" /> Edit Enquiry
                                   </button>
                                   <button 
                                     onClick={async () => {
@@ -1803,5 +1843,13 @@ export default function EnquiriesPage() {
       />
 
     </div>
+  );
+}
+
+export default function EnquiriesPage() {
+  return (
+    <React.Suspense fallback={<div className="p-6 text-slate-500 font-bold text-xs">Loading Enquiries Workspace...</div>}>
+      <EnquiriesContent />
+    </React.Suspense>
   );
 }

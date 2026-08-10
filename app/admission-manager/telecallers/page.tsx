@@ -65,7 +65,7 @@ interface Telecaller {
   status: "Active" | "On Leave" | "Inactive";
 }
 
-export default function TelecallersPage() {
+function TelecallersContent() {
   const router = useRouter();
   const pathname = usePathname() || "";
   const searchParams = useSearchParams();
@@ -1642,5 +1642,13 @@ export default function TelecallersPage() {
       />
 
     </div>
+  );
+}
+
+export default function TelecallersPage() {
+  return (
+    <React.Suspense fallback={<div className="p-6 text-slate-500 font-bold text-xs">Loading Telecallers...</div>}>
+      <TelecallersContent />
+    </React.Suspense>
   );
 }
