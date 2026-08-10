@@ -27,8 +27,9 @@ import {
   Headphones,
   Loader2
 } from 'lucide-react';
-import { supabase, STUDENT_ID } from '@/lib/supabase';
+import { supabase } from '@/lib/supabase';
 import type { EnrolledCourse, Assignment, FeeInvoice, Announcement, AttendanceRecord } from '@/lib/supabase';
+import { fetchStudentDashboardData } from '../actions';
 
 export default function Dashboard() {
   const scrollbarHideClass = "[&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]";
@@ -58,61 +59,27 @@ export default function Dashboard() {
     const fetchAll = async () => {
       setLoading(true);
       try {
-        const [
-          enrolledRes,
-          assignmentsRes,
-          feesRes,
-          paymentsRes,
-          annosRes,
-          attendanceRes
-        ] = await Promise.all([
-          supabase
-            .from('enrolled_courses')
-            .select('*, batch:batches(*)')
-            .eq('student_id', STUDENT_ID),
-          supabase
-            .from('assignments')
-            .select('*')
-            .eq('student_id', STUDENT_ID)
-            .eq('status', 'Pending'),
-          supabase
-            .from('fee_invoices')
-            .select('*')
-            .eq('student_id', STUDENT_ID)
-            .in('status', ['Due Soon', 'Overdue']),
-          supabase
-            .from('fee_invoices')
-            .select('*')
-            .eq('student_id', STUDENT_ID)
-            .eq('status', 'Paid')
-            .order('created_at', { ascending: false })
-            .limit(3),
-          supabase
-            .from('announcements')
-            .select('*')
-            .order('created_at', { ascending: false })
-            .limit(3),
-          supabase
-            .from('attendance_records')
-            .select('status')
-            .eq('student_id', STUDENT_ID)
-        ]);
+        // Identity resolved server-side — studentUsername comes from getStudentOrThrow()
+        const result = await fetchStudentDashboardData();
 
         if (!isMounted) return;
 
-        setEnrolledCourses(enrolledRes.data || []);
-        setPendingAssignments(assignmentsRes.data || []);
-        setDueFee(feesRes.data || []);
-        setRecentPayments(paymentsRes.data || []);
-        setAnnouncements(annosRes.data || []);
-
-        if (attendanceRes.data && attendanceRes.data.length > 0) {
-          const present = attendanceRes.data.filter((r: any) => r.status === 'Present').length;
-          setAttendancePercent(Math.round((present / attendanceRes.data.length) * 100));
+        if (result.error) {
+          console.error('Dashboard fetch error:', result.error);
         } else {
-          setAttendancePercent(null);
-        }
+          setEnrolledCourses(result.enrolledCourses as EnrolledCourse[]);
+          setPendingAssignments(result.pendingAssignments as Assignment[]);
+          setDueFee(result.dueFee as FeeInvoice[]);
+          setRecentPayments(result.recentPayments as FeeInvoice[]);
+          setAnnouncements(result.announcements as Announcement[]);
 
+          if (result.attendanceRecords.length > 0) {
+            const present = result.attendanceRecords.filter((r: any) => r.status === 'Present').length;
+            setAttendancePercent(Math.round((present / result.attendanceRecords.length) * 100));
+          } else {
+            setAttendancePercent(null);
+          }
+        }
       } catch (err) {
         console.error('Dashboard fetch error:', err);
       } finally {

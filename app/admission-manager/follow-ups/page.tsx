@@ -433,7 +433,7 @@ export default function FollowUpsPage() {
 
   // Dynamic Follow Ups by Type
   const typeCounts = useMemo(() => {
-    const calls = followUps.filter(f => f.type === "Phone Call" || f.type === "Call").length;
+    const calls = followUps.filter(f => f.type === "Phone Call").length;
     const whatsapp = followUps.filter(f => f.type === "WhatsApp").length;
     const emails = followUps.filter(f => f.type === "Email").length;
     const sms = followUps.filter(f => f.type === "SMS").length;

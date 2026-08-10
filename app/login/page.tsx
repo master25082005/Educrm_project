@@ -24,6 +24,8 @@ import {
 } from "lucide-react";
 import { LOGO_BASE64 } from "@/config/logo";
 
+import { getRoleDashboard } from "@/lib/auth/roleGuard";
+
 interface RoleOption {
   id: string;
   label: string;
@@ -39,7 +41,7 @@ const ROLE_OPTIONS: RoleOption[] = [
   {
     id: "student",
     label: "Student",
-    email: "ramesh.sharma@educrm.ai",
+    email: "loklokesh969@gmail.com",
     defaultPass: "student123",
     targetPath: "/student/dashboard",
     icon: GraduationCap,
@@ -109,8 +111,8 @@ const ROLE_OPTIONS: RoleOption[] = [
   {
     id: "telecaller",
     label: "Telecaller",
-    email: "sarvesha@educrm.ai",
-    defaultPass: "telecaller123",
+    email: "jayapriyad28@gmail.com",
+    defaultPass: "123456",
     targetPath: "/telecaller/dashboard",
     icon: PhoneCall,
     color: "from-rose-500 to-pink-600",
@@ -140,28 +142,25 @@ export default function LoginPage() {
 
   const activeRole = ROLE_OPTIONS.find((r) => r.id === selectedRoleId) || ROLE_OPTIONS[0];
 
-  // If already logged in, redirect straight to role dashboard
+  // If already logged in, verify against public.users and redirect to authoritative role dashboard
   useEffect(() => {
     async function checkAuthSession() {
       if (typeof window !== "undefined") {
         try {
           const { data: { user } } = await supabase.auth.getUser();
           if (user) {
-            // Determine the user's role from public.users or fallback to local storage
-            const { data: profile } = await supabase
+            // Authoritative profile lookup directly by authenticated user ID
+            const { data: profile, error: pErr } = await supabase
               .from("users")
-              .select("role")
+              .select("id, role, status")
               .eq("id", user.id)
               .maybeSingle();
 
-            const roleName = profile?.role || JSON.parse(localStorage.getItem("crm_user_role") || "{}")?.role;
-            if (roleName) {
-              const matched = ROLE_OPTIONS.find(
-                (r) => r.label.toLowerCase() === roleName.toLowerCase() || r.id === roleName.toLowerCase()
-              );
-              if (matched) {
-                console.log("[LoginPage] Authenticated session found. Redirecting to:", matched.targetPath);
-                router.replace(matched.targetPath);
+            if (!pErr && profile && profile.status === "Active" && profile.role) {
+              const targetPath = getRoleDashboard(profile.role);
+              if (targetPath && targetPath !== "/") {
+                console.log("[LoginPage] Authenticated active session found. Redirecting to:", targetPath);
+                router.replace(targetPath);
                 return;
               }
             }
@@ -175,60 +174,87 @@ export default function LoginPage() {
     checkAuthSession();
   }, [router]);
 
-  // Update email & password when active role tab changes
+  // Update email & password when active role tab changes (UI convenience only)
   useEffect(() => {
     setEmail(activeRole.email);
     setPassword(activeRole.defaultPass);
     setError("");
   }, [selectedRoleId]);
 
-  const performLogin = async (roleObj: RoleOption, loginEmail: string) => {
+  const performLogin = async (loginEmail: string, loginPassword?: string) => {
     setError("");
     setIsLoading(true);
 
     try {
       console.log(`[performLogin] Attempting sign-in for: ${loginEmail}`);
-      
-      // Attempt to sign in with Supabase Auth
-      const { data, error } = await supabase.auth.signInWithPassword({
+
+      const passToUse = (loginPassword ?? password).trim();
+      if (!passToUse) {
+        throw new Error("Password is required to sign in.");
+      }
+
+      // Step 1: Authenticate with Supabase Auth
+      const { data, error: authError } = await supabase.auth.signInWithPassword({
         email: loginEmail.toLowerCase().trim(),
-        password: password.trim() || roleObj.defaultPass
+        password: passToUse
       });
 
-      console.log("[performLogin] signInWithPassword response received.");
-      console.log(`[performLogin] error exists: ${!!error}`);
-      if (error) {
-        console.error("[performLogin] Sign-in error detail:", error.message);
-        throw error;
+      if (authError || !data?.user) {
+        console.error("[performLogin] Sign-in error:", authError?.message);
+        throw new Error(authError?.message || "Invalid login credentials.");
       }
-      
-      console.log(`[performLogin] data.user exists: ${!!data?.user}`);
-      console.log(`[performLogin] data.session exists: ${!!data?.session}`);
-      
+
       if (!data.session) {
         throw new Error("Authentication failed: No session returned.");
       }
 
-      // Immediately double check session cache
-      const { data: { session: verifiedSession } } = await supabase.auth.getSession();
-      console.log(`[performLogin] double check getSession exists: ${!!verifiedSession}`);
+      // Step 2: Query authoritative public.users profile by auth.users.id
+      const { data: profile, error: profileError } = await supabase
+        .from("users")
+        .select("id, email, name, role, status")
+        .eq("id", data.user.id)
+        .maybeSingle();
 
-      // Keep only legitimate UI preferences (e.g. role info) in localStorage
-      // BUT do not pretend to be authenticated if Supabase fails.
+      if (profileError) {
+        console.error("[performLogin] Profile lookup error:", profileError);
+        await supabase.auth.signOut();
+        throw new Error("Database error loading your profile. Please try again.");
+      }
+
+      // Step 3: Validate profile exists
+      if (!profile) {
+        console.error(`[performLogin] Profile missing for user ${data.user.id}`);
+        await supabase.auth.signOut();
+        throw new Error("Your user account has no associated profile in the system. Access denied.");
+      }
+
+      // Step 4: Validate account status
+      if (profile.status !== "Active") {
+        console.warn(`[performLogin] Inactive account attempt: ${profile.email} (Status: ${profile.status})`);
+        await supabase.auth.signOut();
+        throw new Error(`Your account is currently ${profile.status || "Inactive"}. Only Active accounts may log in.`);
+      }
+
+      // Step 5: Derive authoritative dashboard destination from database role ONLY
+      const destinationPath = getRoleDashboard(profile.role);
+      if (!destinationPath || destinationPath === "/") {
+        console.error(`[performLogin] Unmapped role: "${profile.role}"`);
+        await supabase.auth.signOut();
+        throw new Error(`Your assigned role "${profile.role}" does not have an authorized portal.`);
+      }
+
+      // Step 6: Store UI role preference (for non-authoritative presentation only)
       if (typeof window !== "undefined") {
-        const uiPreference = {
-          role: roleObj.label,
-        };
-        localStorage.setItem("crm_user_role", JSON.stringify(uiPreference));
-        // Clear any old fake keys to prevent redirect loops
+        localStorage.setItem("crm_user_role", JSON.stringify({ role: profile.role }));
         localStorage.removeItem("crm_user");
         localStorage.removeItem("educrm_auth_user");
       }
 
-      // Redirect immediately to target dashboard on successful auth
-      router.replace(roleObj.targetPath);
+      // Step 7: Redirect to authoritative dashboard
+      console.log(`[performLogin] Successfully authorized as "${profile.role}". Redirecting to: ${destinationPath}`);
+      router.replace(destinationPath);
     } catch (err: any) {
-      console.error("[performLogin] Login exception caught:", err);
+      console.error("[performLogin] Login failed:", err);
       setError(err?.message || "Failed to log in. Please try again.");
       setIsLoading(false);
     }
@@ -236,7 +262,7 @@ export default function LoginPage() {
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    performLogin(activeRole, email);
+    performLogin(email, password);
   };
 
   if (checkingSession) {
@@ -430,7 +456,7 @@ export default function LoginPage() {
             <div className="mt-5 pt-4 border-t border-slate-800/80 space-y-2 text-center">
               <button
                 type="button"
-                onClick={() => performLogin(activeRole, activeRole.email)}
+                onClick={() => performLogin(activeRole.email, activeRole.defaultPass)}
                 className="w-full py-2 px-3 rounded-xl bg-slate-900 hover:bg-slate-850 border border-slate-800 text-[11px] font-bold text-indigo-300 hover:text-white transition-all flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Sparkles className="w-3.5 h-3.5 text-indigo-400" />

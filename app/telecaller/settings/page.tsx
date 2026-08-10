@@ -8,6 +8,7 @@ import {
 } from 'react-icons/lu';
 import { FaWhatsapp } from 'react-icons/fa';
 import Link from 'next/link';
+import { getTelecallerProfile } from '@/app/telecaller/actions';
 // Removed DashboardContext import
 
 // Helper component for Toggle Switch
@@ -108,25 +109,42 @@ export default function SettingsPage() {
 
   // --- Load settings from localStorage ---
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const savedName = localStorage.getItem('profile_name');
-      const savedPhoto = localStorage.getItem('profile_photo');
-      const savedEmail = localStorage.getItem('profile_email');
-      const savedMobile = localStorage.getItem('profile_mobile');
-      const savedDesignation = localStorage.getItem('profile_designation');
-      const savedDept = localStorage.getItem('profile_dept');
-
-      if (savedName || savedPhoto || savedEmail || savedMobile || savedDesignation || savedDept) {
+    async function loadProfile() {
+      const res = await getTelecallerProfile();
+      if (res.success && res.profile) {
         setProfile({
-          fullName: savedName || 'Priya Mehta',
-          email: savedEmail || 'priya.mehta@educrm.com',
-          mobile: savedMobile || '+91 98765 43210',
-          designation: savedDesignation || 'Telecaller',
-          department: savedDept || 'Sales',
-          photo: savedPhoto || 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?q=80&w=150&auto=format&fit=crop'
+          fullName: res.profile.name,
+          email: res.profile.email,
+          mobile: res.profile.phone || '+91 98765 43210',
+          designation: res.profile.role,
+          department: res.profile.department,
+          photo: res.profile.avatar || 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?q=80&w=150&auto=format&fit=crop'
         });
-      }
+      } else {
+        if (typeof window !== 'undefined') {
+          const savedName = localStorage.getItem('profile_name');
+          const savedPhoto = localStorage.getItem('profile_photo');
+          const savedEmail = localStorage.getItem('profile_email');
+          const savedMobile = localStorage.getItem('profile_mobile');
+          const savedDesignation = localStorage.getItem('profile_designation');
+          const savedDept = localStorage.getItem('profile_dept');
 
+          if (savedName || savedPhoto || savedEmail || savedMobile || savedDesignation || savedDept) {
+            setProfile({
+              fullName: savedName || 'Priya Mehta',
+              email: savedEmail || 'priya.mehta@educrm.com',
+              mobile: savedMobile || '+91 98765 43210',
+              designation: savedDesignation || 'Telecaller',
+              department: savedDept || 'Sales',
+              photo: savedPhoto || 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?q=80&w=150&auto=format&fit=crop'
+            });
+          }
+        }
+      }
+    }
+    loadProfile();
+
+    if (typeof window !== 'undefined') {
       // Notifications Settings
       const savedNotifs = localStorage.getItem('settings_notifications');
       if (savedNotifs) {

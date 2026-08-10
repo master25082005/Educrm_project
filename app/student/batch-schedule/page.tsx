@@ -6,7 +6,8 @@ import {
   Calendar, ChevronLeft, ChevronRight, CalendarDays, Clock,
   Users, X, Download, Home, Code2, PieChart, Layers, Loader2
 } from 'lucide-react';
-import { supabase, STUDENT_ID } from '@/lib/supabase';
+import { supabase } from '@/lib/supabase';
+import { fetchStudentBatchSchedule } from '../actions';
 import type { Batch, EnrolledCourse } from '@/lib/supabase';
 
 interface CalendarDay {
@@ -90,26 +91,12 @@ export default function BatchSchedulePage() {
     const fetchBatches = async () => {
       setLoading(true);
       try {
-        const { data: enrolled } = await supabase
-          .from('enrolled_courses')
-          .select('batch_id')
-          .eq('student_id', STUDENT_ID);
-
-        const batchIds = (enrolled || []).map((e: any) => e.batch_id);
-
-        if (batchIds.length === 0) {
+        const result = await fetchStudentBatchSchedule();
+        if (result.error) {
           setBatches(defaultFallbackBatches);
-          setLoading(false);
-          return;
+        } else {
+          setBatches(result.batches && result.batches.length > 0 ? result.batches : defaultFallbackBatches);
         }
-
-        const { data } = await supabase
-          .from('batches')
-          .select('*')
-          .in('id', batchIds)
-          .order('created_at', { ascending: false });
-
-        setBatches(data && data.length > 0 ? data : defaultFallbackBatches);
       } catch (err) {
         setBatches(defaultFallbackBatches);
       } finally {

@@ -7,8 +7,9 @@ import {
   Award, ShieldCheck, Clock, Download, Star, Search, X,
   Home, ChevronRight, BookOpen, Loader2, Plus
 } from 'lucide-react';
-import { supabase, STUDENT_ID } from '@/lib/supabase';
+import { supabase } from '@/lib/supabase';
 import type { Certificate } from '@/lib/supabase';
+import { fetchStudentCertificates, addStudentCertificate } from '../actions';
 
 export default function CertificatesPage() {
   const [certificates, setCertificates] = useState<Certificate[]>([]);
@@ -26,23 +27,18 @@ export default function CertificatesPage() {
   const [newStatus, setNewStatus] = useState<'Verified' | 'In Progress'>('Verified');
 
   useEffect(() => {
-    const fetchCertificates = async () => {
+    const load = async () => {
       setLoading(true);
-      const { data, error } = await supabase
-        .from('certificates')
-        .select('*')
-        .eq('student_id', STUDENT_ID)
-        .order('created_at', { ascending: false });
-      if (!error) setCertificates(data || []);
+      const result = await fetchStudentCertificates();
+      if (!result.error) setCertificates(result.certificates as Certificate[]);
       setLoading(false);
     };
 
-    fetchCertificates();
+    load();
 
-    // Realtime subscription
     const channel = supabase
       .channel('certificates-realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'certificates', filter: `student_id=eq.${STUDENT_ID}` }, (payload) => {
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'certificates' }, (payload) => {
         if (payload.eventType === 'INSERT') setCertificates(prev => [payload.new as Certificate, ...prev]);
         else if (payload.eventType === 'UPDATE') setCertificates(prev => prev.map(c => c.id === payload.new.id ? payload.new as Certificate : c));
         else if (payload.eventType === 'DELETE') setCertificates(prev => prev.filter(c => c.id !== payload.old.id));
@@ -81,21 +77,20 @@ export default function CertificatesPage() {
     else if (newIssuer.toLowerCase().includes('aws') || newIssuer.toLowerCase().includes('amazon')) logo_bg = "bg-orange-50 text-orange-600";
     else if (newIssuer.toLowerCase().includes('microsoft')) logo_bg = "bg-teal-50 text-teal-600";
 
-    const { data, error } = await supabase.from('certificates').insert({
-      student_id: STUDENT_ID,
+    const result = await addStudentCertificate({
       title: newTitle,
       issuer: newIssuer,
-      category: newCategory,
+      category: newCategory as string,
       issued_date: newStatus === 'Verified' ? new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'In Progress',
       credential_id: newStatus === 'Verified' ? (newCredentialId || `CERT-${Math.floor(100000 + Math.random() * 900000)}`) : 'PENDING_VERIFY',
       status: newStatus,
       logo_text: newIssuer.split(' ')[0],
       logo_bg,
       logo_color: "font-extrabold",
-    }).select().single();
+    });
 
-    if (!error && data) {
-      setCertificates(prev => [data, ...prev]);
+    if (!result.error && result.certificate) {
+      setCertificates(prev => [result.certificate as Certificate, ...prev]);
     }
 
     setNewTitle(''); setNewIssuer(''); setNewCredentialId(''); setNewStatus('Verified');

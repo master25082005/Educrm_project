@@ -2,7 +2,8 @@
 
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import Link from 'next/link';
-import { supabase, STUDENT_ID } from '@/lib/supabase';
+import { supabase } from '@/lib/supabase';
+import { fetchStudentFeedback, submitStudentFeedback } from '../actions';
 import { Loader2 } from 'lucide-react';
 import {
   MessageSquare,
@@ -125,14 +126,10 @@ export default function FeedbackPage() {
     setFeedbacks(localFeedbacks);
 
     try {
-      const { data, error } = await supabase
-        .from('feedback')
-        .select('*')
-        .eq('student_id', STUDENT_ID)
-        .order('created_at', { ascending: false });
+      const { feedbacks: dbData, error } = await fetchStudentFeedback();
 
-      if (!error && data && data.length > 0) {
-        const mapped: FeedbackItem[] = data.map((f: any, idx: number) => {
+      if (!error && dbData && dbData.length > 0) {
+        const mapped: FeedbackItem[] = dbData.map((f: any, idx: number) => {
           const dt = new Date(f.created_at || Date.now());
           return {
             id: f.id || `fb-db-${idx}`,
@@ -258,15 +255,13 @@ export default function FeedbackPage() {
       return updated;
     });
 
-    // 2. Background insert to Supabase if database table exists
+    // 2. Server action insert for authenticated student
     try {
-      await supabase.from('feedback').insert([{
-        student_id: STUDENT_ID,
+      await submitStudentFeedback({
         title: newItem.title,
         description: newItem.description,
         category: newItem.category,
-        status: 'Under Review'
-      }]);
+      });
     } catch (err) {
       console.warn('Database insert skipped, saved locally:', err);
     }

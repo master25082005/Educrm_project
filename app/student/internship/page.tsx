@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
 import Link from 'next/link';
-import { supabase, STUDENT_ID } from '@/lib/supabase';
+import { fetchStudentInternships } from '../actions';
 import { Loader2 } from 'lucide-react';
 import {
   Briefcase,
@@ -45,11 +45,7 @@ export default function InternshipsPage() {
   useEffect(() => {
     const fetchData = async () => {
       setLoading(true);
-      const { data } = await supabase
-        .from('internships')
-        .select('*')
-        .eq('student_id', STUDENT_ID)
-        .order('created_at', { ascending: false });
+      const { internships: data } = await fetchStudentInternships();
 
       if (data) {
         const available = data.filter((i: any) => !i.applied_date);

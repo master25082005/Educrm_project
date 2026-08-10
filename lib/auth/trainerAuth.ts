@@ -13,6 +13,10 @@ export async function getTrainerOrThrow(supabase: SupabaseClient): Promise<DBUse
     throw new Error("Unauthorized: User session not found.");
   }
 
+  if (user.status !== "Active") {
+    throw new Error(`Unauthorized: Account status is "${user.status}". Only Active accounts may access the Trainer portal.`);
+  }
+
   if (!isTrainer(user)) {
     throw new Error(`Unauthorized: User role "${user.role}" does not have trainer clearance.`);
   }

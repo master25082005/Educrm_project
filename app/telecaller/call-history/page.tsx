@@ -12,6 +12,7 @@ import {
 import Link from "next/link";
 import { cn } from "@/lib/utils/cn";
 import { supabase } from "@/lib/supabase";
+import { getCallQueue } from "@/app/telecaller/actions";
 
 // Inlined CSV Exporter utility
 const exportToCSV = (title: string, columns: { header: string; accessor: string }[], data: any[]) => {
@@ -56,46 +57,12 @@ export default function CallLogPage() {
   const fetchCalls = async () => {
     try {
       setError(null);
-      let callsData: any[] = [];
-      try {
-        const { data, error: fetchErr } = await supabase
-          .from('calls')
-          .select(`
-            id,
-            type,
-            outcome,
-            duration,
-            created_at,
-            leads (
-              name,
-              phone
-            )
-          `)
-          .order('created_at', { ascending: false });
+      const res = await getCallQueue();
+      if (!res.success) throw new Error(res.error || "Failed to load call history.");
 
-        if (fetchErr) throw fetchErr;
-        callsData = data || [];
-      } catch (err) {
-        console.warn("Call history fetch failed, using fallback leads query:", err);
-        // Fallback: fetch some leads and format them as call history items
-        const { data: leads } = await supabase
-          .from('leads')
-          .select('id, name, phone, status, created_at')
-          .limit(15);
-        
-        if (leads) {
-          callsData = leads.map(l => ({
-            id: `h-${l.id}`,
-            type: 'Outgoing',
-            outcome: l.status === 'Converted' ? 'Answered' : 'Missed',
-            duration: l.status === 'Converted' ? '2m 15s' : '0s',
-            created_at: l.created_at || new Date().toISOString(),
-            leads: l
-          }));
-        }
-      }
+      const callsData = res.calls || [];
 
-      setCalls(callsData.map(c => {
+      setCalls(callsData.map((c: any) => {
         const leadObj = getSingleValue(c.leads);
         return {
           id: c.id,

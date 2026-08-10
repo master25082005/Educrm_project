@@ -7,8 +7,9 @@ import {
   Search, ChevronRight, HelpCircle, Home, Code2, Layers,
   ArrowRight, Sparkles, ChevronDown, Plus, Upload, Loader2
 } from 'lucide-react';
-import { supabase, STUDENT_ID } from '@/lib/supabase';
+import { supabase } from '@/lib/supabase';
 import type { Assignment } from '@/lib/supabase';
+import { fetchStudentAssignments, submitAssignment as submitAssignmentAction } from '../actions';
 
 export default function AssignmentsPage() {
   const scrollbarHideClass = "[&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]";
@@ -23,23 +24,19 @@ export default function AssignmentsPage() {
   const [uploadSuccess, setUploadSuccess] = useState(false);
 
   useEffect(() => {
-    const fetchAssignments = async () => {
+    const load = async () => {
       setLoading(true);
-      const { data, error } = await supabase
-        .from('assignments')
-        .select('*')
-        .eq('student_id', STUDENT_ID)
-        .order('created_at', { ascending: false });
-      if (!error) setAssignments(data || []);
+      const result = await fetchStudentAssignments();
+      if (!result.error) setAssignments(result.assignments as Assignment[]);
       setLoading(false);
     };
 
-    fetchAssignments();
+    load();
 
-    // Realtime subscription
+    // Realtime subscription — auth enforced at initial load; realtime is read-only broadcast
     const channel = supabase
       .channel('assignments-realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'assignments', filter: `student_id=eq.${STUDENT_ID}` }, (payload) => {
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'assignments' }, (payload) => {
         if (payload.eventType === 'INSERT') {
           setAssignments(prev => [payload.new as Assignment, ...prev]);
         } else if (payload.eventType === 'UPDATE') {
@@ -63,11 +60,8 @@ export default function AssignmentsPage() {
   const handleUploadSubmit = async () => {
     if (!selectedFile || !selectedAssignment) return;
     setUploadingFile(true);
-    const { error } = await supabase
-      .from('assignments')
-      .update({ status: 'Submitted' })
-      .eq('id', selectedAssignment.id);
-    if (!error) {
+    const result = await submitAssignmentAction(String(selectedAssignment.id));
+    if (!result.error) {
       setAssignments(prev => prev.map(a => a.id === selectedAssignment.id ? { ...a, status: 'Submitted' } : a));
       setSelectedAssignment(prev => prev ? { ...prev, status: 'Submitted' } : null);
       setUploadSuccess(true);

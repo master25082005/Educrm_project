@@ -2,27 +2,61 @@ import React from "react";
 import "./trainer.css";
 import RoleLayout from "@/components/layout/RoleLayout";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { getTrainerOrThrow } from "@/lib/auth/trainerAuth";
+import { getCurrentUser } from "@/lib/auth/serverAuth";
+import { getRoleDashboard } from "@/lib/auth/roleGuard";
+import { isTrainer } from "@/lib/auth/trainerAuth";
+import { redirect } from "next/navigation";
 
-export default async function Layout({ children }: { children: React.ReactNode }) {
+/**
+ * Server-side Trainer portal layout & route protection.
+ *
+ * Enforces:
+ *   1. Active Supabase Auth session via cookies
+ *   2. Matching public.users record where id = authUser.id
+ *   3. status === "Active"
+ *   4. role === "Trainer" (redirects unauthorized roles to their own dashboard)
+ *   5. Passes real { name, role, avatarUrl } to <RoleLayout /> for dynamic header
+ */
+export default async function TrainerLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
   let userProfile = undefined;
 
   try {
     const supabase = await createSupabaseServerClient();
-    const trainer = await getTrainerOrThrow(supabase);
-    
+    const user = await getCurrentUser(supabase);
+
+    if (!user) {
+      redirect("/login");
+    }
+
+    if (user.status !== "Active") {
+      redirect("/login?error=account_inactive");
+    }
+
+    if (!isTrainer(user)) {
+      const targetDashboard = getRoleDashboard(user.role);
+      redirect(targetDashboard || "/login");
+    }
+
     let avatarUrl = undefined;
-    if (trainer.avatar) {
-      avatarUrl = supabase.storage.from("trainer-profile-images").getPublicUrl(trainer.avatar).data.publicUrl;
+    if (user.avatar) {
+      avatarUrl = supabase.storage.from("trainer-profile-images").getPublicUrl(user.avatar).data.publicUrl;
     }
 
     userProfile = {
-      name: trainer.name || "Trainer",
-      role: trainer.role || "Trainer",
-      avatarUrl
+      name: user.name || "Trainer",
+      role: user.role || "Trainer",
+      avatarUrl,
     };
-  } catch (e) {
-    console.error("[Trainer Layout] Error resolving trainer profile for header:", e);
+  } catch (e: any) {
+    if (e?.digest?.startsWith("NEXT_REDIRECT")) {
+      throw e;
+    }
+    console.error("[Trainer Layout] Auth resolution error:", e);
+    redirect("/login");
   }
 
   return (

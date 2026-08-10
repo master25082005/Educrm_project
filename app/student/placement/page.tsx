@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
 import Link from 'next/link';
-import { supabase, STUDENT_ID } from '@/lib/supabase';
+import { fetchStudentPlacements } from '../actions';
 import { Loader2 } from 'lucide-react';
 import {
   Briefcase,
@@ -61,11 +61,7 @@ export default function PlacementPage() {
   useEffect(() => {
     const fetchData = async () => {
       setLoading(true);
-      const { data: pData } = await supabase
-        .from('placements')
-        .select('*')
-        .eq('student_id', STUDENT_ID)
-        .order('created_at', { ascending: false });
+      const { placements: pData } = await fetchStudentPlacements();
 
       if (pData) {
         const applied = pData.filter((p: any) => p.status === 'Applied' || p.status === 'Shortlisted' || p.status === 'Interview' || p.status === 'Offered');
