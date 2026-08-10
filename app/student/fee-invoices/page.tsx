@@ -3,7 +3,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { jsPDF } from 'jspdf';
-import { supabase, STUDENT_ID } from '@/lib/supabase';
+import { supabase } from '@/lib/supabase';
+import { fetchStudentFeeInvoices } from '../actions';
 import { Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils/cn';
 import {
@@ -50,15 +51,11 @@ export default function FeeInvoicesPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const fetchInvoices = async () => {
+    const loadInvoices = async () => {
       setLoading(true);
-      const { data } = await supabase
-        .from('fee_invoices')
-        .select('*')
-        .eq('student_id', STUDENT_ID)
-        .order('created_at', { ascending: false });
-      if (data) {
-        setInvoices(data.map((inv: any) => ({
+      const result = await fetchStudentFeeInvoices();
+      if (result.invoices) {
+        setInvoices(result.invoices.map((inv: any) => ({
           id: inv.invoice_number || inv.id,
           date: inv.date,
           description: inv.description,
@@ -72,12 +69,12 @@ export default function FeeInvoicesPage() {
       }
       setLoading(false);
     };
-    fetchInvoices();
+    loadInvoices();
 
     const channel = supabase
       .channel('fee-invoices-realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'fee_invoices', filter: `student_id=eq.${STUDENT_ID}` }, () => {
-        fetchInvoices();
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'fee_invoices' }, () => {
+        loadInvoices();
       })
       .subscribe();
     return () => { supabase.removeChannel(channel); };

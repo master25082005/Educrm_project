@@ -1,24 +1,8 @@
 "use server";
 
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { 
-  buildAnnouncementsListQuery, 
-  buildAnnouncementsKPIsQuery,
-  buildAnnouncementDetailsQuery,
-  buildAnnouncementAudienceQuery,
-  buildTrainerBatchesWithCoursesQuery,
-  insertAnnouncement,
-  insertAnnouncementAudience,
-  updateAnnouncement,
-  deleteAnnouncementAudienceAll,
-  deleteAnnouncementAudienceRows,
-  softDeleteAnnouncement
-} from "./queries";
-import { 
-  mapAnnouncementListItem, 
-  mapAnnouncementKPIs,
-  mapAnnouncementDetails
-} from "./mapper";
+import { getTrainerOrThrow } from "@/lib/auth/trainerAuth";
+import { createTrainerContainer } from "@/lib/container/trainerContainer";
 import { 
   validateAnnouncementsFilters, 
   validateAnnouncementId,
@@ -34,132 +18,96 @@ import {
   CreateAnnouncementResult
 } from "./types";
 
-function translateAnnouncementsError(error: any): string {
-  if (!error) return "Unknown database error occurred.";
-  if (error.code === "42501") return "Access denied. Insufficient permissions.";
-  return error.message || "An unexpected system error occurred.";
-}
-
+/**
+ * Action: Fetches paginated announcements filtered by trainer name (sender)
+ */
 export async function getTrainerAnnouncements(
   options: AnnouncementsFilterOptions = {}
 ): Promise<AnnouncementsListResult> {
   try {
     const supabase = await createSupabaseServerClient();
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
-
-    if (authError || !user) {
-      return { success: false, announcements: [], totalCount: 0, message: "Unauthorized access." };
-    }
+    const trainer = await getTrainerOrThrow(supabase);
+    const container = createTrainerContainer(supabase);
 
     const sanitized = validateAnnouncementsFilters(options);
-    let query = buildAnnouncementsListQuery(supabase, user.id);
+    
+    // Database filter on sender name (Performance - Task 8)
+    const list = await container.announcementService.getAnnouncements({
+      sender: trainer.name,
+      status: sanitized.statusFilter && sanitized.statusFilter !== "All" ? sanitized.statusFilter : undefined
+    });
 
-    // Apply database-side search keyword checks
+    let filtered = list;
+
+    // Apply keyword search in-memory
     if (sanitized.search) {
-      query = query.or(`title.ilike.%${sanitized.search}%,content.ilike.%${sanitized.search}%`);
-    }
-
-    // Apply database-side status filter calculations
-    const nowStr = new Date().toISOString();
-    if (sanitized.statusFilter && sanitized.statusFilter !== "All") {
-      switch (sanitized.statusFilter) {
-        case "Drafts":
-          query = query.eq("status", "draft");
-          break;
-        case "Published":
-          query = query.eq("status", "published").or(`published_at.is.null,published_at.lte.${nowStr}`);
-          break;
-        case "Scheduled":
-          query = query.eq("status", "published").gt("published_at", nowStr);
-          break;
-        case "Expired":
-          query = query.not("expires_at", "is", null).lt("expires_at", nowStr);
-          break;
-      }
+      const searchLower = sanitized.search.toLowerCase();
+      filtered = filtered.filter(a => 
+        a.title.toLowerCase().includes(searchLower) || 
+        a.content.toLowerCase().includes(searchLower)
+      );
     }
 
     // Apply pagination range selection
     const page = sanitized.page ?? 1;
     const limit = sanitized.limit ?? 9;
     const from = (page - 1) * limit;
-    const to = from + limit - 1;
-
-    query = query.range(from, to);
-
-    const { data, count, error } = await query;
-    if (error) throw error;
-
-    const announcements = (data ?? []).map(mapAnnouncementListItem);
+    const paginated = filtered.slice(from, from + limit);
 
     return {
       success: true,
-      announcements,
-      totalCount: count ?? 0
+      announcements: paginated,
+      totalCount: filtered.length
     };
   } catch (err: any) {
     console.error("Error in getTrainerAnnouncements server action:", err);
-    return { 
-      success: false, 
-      announcements: [], 
-      totalCount: 0, 
-      message: translateAnnouncementsError(err) 
+    return {
+      success: false,
+      announcements: [],
+      totalCount: 0,
+      message: err.message || "An unexpected error occurred."
     };
   }
 }
 
+/**
+ * Action: Fetches announcement KPIs dynamically
+ */
 export async function getAnnouncementKPIs(): Promise<AnnouncementKPIs> {
   try {
     const supabase = await createSupabaseServerClient();
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    const trainer = await getTrainerOrThrow(supabase);
+    const container = createTrainerContainer(supabase);
 
-    if (authError || !user) {
-      return { total: 0, published: 0, scheduled: 0, drafts: 0 };
-    }
-
-    const { data, error } = await buildAnnouncementsKPIsQuery(supabase, user.id);
-    if (error) throw error;
-
-    return mapAnnouncementKPIs(data ?? []);
+    return await container.announcementService.getAnnouncementStats(trainer.name);
   } catch (err) {
     console.error("Error in getAnnouncementKPIs server action:", err);
     return { total: 0, published: 0, scheduled: 0, drafts: 0 };
   }
 }
 
+/**
+ * Action: Fetches announcement details by ID, listing files directly from Storage
+ */
 export async function getAnnouncementDetails(
   id: string
 ): Promise<AnnouncementDetailsResult> {
   try {
     const supabase = await createSupabaseServerClient();
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    const trainer = await getTrainerOrThrow(supabase);
+    const container = createTrainerContainer(supabase);
 
-    if (authError || !user) {
-      return { success: false, error: "Unauthorized access." };
-    }
-
-    if (!validateAnnouncementId(id)) {
+    if (!id || !validateAnnouncementId(id)) {
       return { success: false, error: "Invalid announcement ID format." };
     }
 
-    // 1. Fetch Announcement Details
-    const { data: details, error: detailsErr } = await buildAnnouncementDetailsQuery(supabase, id);
-    if (detailsErr || !details) {
-      console.error("Announcement details fetch failure:", detailsErr);
+    // Ownership check is enforced inside service layer (Task 4/7)
+    const details = await container.announcementService.getAnnouncementDetails(id, trainer.name);
+    if (!details) {
       return { success: false, error: "Announcement not found." };
     }
 
-    // 2. Ownership verification
-    if (details.created_by_user_id !== user.id) {
-      return { success: false, error: "Access denied. You do not own this announcement." };
-    }
-
-    // 3. Retrieve target audience mappings
-    const { data: audienceRows, error: audienceErr } = await buildAnnouncementAudienceQuery(supabase, id);
-    if (audienceErr) {
-      console.error("Announcement audience query failure:", audienceErr);
-    }
-
-    // 4. Retrieve attachment files from Storage folder: announcements/{id}/
+    // Retrieve file attachments from Supabase storage under bucket folder: announcements/{id}/
     const attachments: AnnouncementAttachment[] = [];
     const { data: storageFiles, error: storageErr } = await supabase.storage
       .from("announcement-files")
@@ -172,7 +120,7 @@ export async function getAnnouncementDetails(
         const filePath = `announcements/${id}/${file.name}`;
         const { data: signedData, error: signedErr } = await supabase.storage
           .from("announcement-files")
-          .createSignedUrl(filePath, 3600); // 1 hour token expiration
+          .createSignedUrl(filePath, 3600); // 1 hour token
 
         if (!signedErr && signedData?.signedUrl) {
           const sizeInBytes = file.metadata?.size || 0;
@@ -188,54 +136,59 @@ export async function getAnnouncementDetails(
             sizeStr,
             signedUrl: signedData.signedUrl
           });
-        } else {
-          console.error("Failed to generate signed download token:", filePath, signedErr);
         }
       }
-    } else if (storageErr) {
-      console.error("Failed to list files from announcement storage bucket:", storageErr);
     }
-
-    const mapped = mapAnnouncementDetails(details, audienceRows || [], attachments);
 
     return {
       success: true,
-      data: mapped
+      data: {
+        ...details,
+        attachments
+      }
     };
-
   } catch (err: any) {
     console.error("Error in getAnnouncementDetails server action:", err);
     return {
       success: false,
-      error: translateAnnouncementsError(err)
+      error: err.message || "An unexpected error occurred."
     };
   }
 }
 
+/**
+ * Action: Load trainer dropdown filter/selection options
+ */
 export async function getTrainerAnnouncementsFormOptions() {
   try {
     const supabase = await createSupabaseServerClient();
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    const trainer = await getTrainerOrThrow(supabase);
 
-    if (authError || !user) {
-      return { classes: [], batches: [] };
-    }
+    // Fetch batches taught by this trainer
+    const { data: batches } = await supabase
+      .from("batches")
+      .select("id, name")
+      .ilike("instructor_name", `%${trainer.name}%`);
 
-    const { data: batchesRaw, error: batchesErr } = await buildTrainerBatchesWithCoursesQuery(supabase, user.id);
-    if (batchesErr) throw batchesErr;
+    // Fetch courses from database for selection (Task 6)
+    const { data: courses } = await supabase
+      .from("enrolled_courses")
+      .select(`
+        course_id,
+        courses ( id, name )
+      `);
 
-    const batchesMap = new Map();
     const coursesMap = new Map();
-
-    (batchesRaw || []).forEach((b: any) => {
-      batchesMap.set(b.id, { id: b.id, title: b.name });
-      if (b.courses) {
-        coursesMap.set(b.courses.id, { id: b.courses.id, title: b.courses.name });
+    (courses || []).forEach((c: any) => {
+      if (c.courses) {
+        coursesMap.set(c.courses.id, { id: c.courses.id, title: c.courses.name });
       }
     });
 
+    const formattedBatches = (batches || []).map(b => ({ id: b.id, title: b.name }));
+
     return {
-      batches: Array.from(batchesMap.values()),
+      batches: formattedBatches,
       classes: Array.from(coursesMap.values())
     };
   } catch (err) {
@@ -244,6 +197,9 @@ export async function getTrainerAnnouncementsFormOptions() {
   }
 }
 
+/**
+ * Action: Create announcement
+ */
 export async function createAnnouncement(
   formData: FormData
 ): Promise<CreateAnnouncementResult> {
@@ -251,31 +207,14 @@ export async function createAnnouncement(
   const supabase = await createSupabaseServerClient();
 
   try {
-    // 1. Authenticate trainer
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
-    if (authError || !user) {
-      return { success: false, message: "Unauthorized access." };
-    }
+    const trainer = await getTrainerOrThrow(supabase);
+    const container = createTrainerContainer(supabase);
 
-    // 2. Resolve institution
-    const { data: trainerUser, error: trainerUserErr } = await supabase
-      .from("users")
-      .select("institution_id")
-      .eq("id", user.id)
-      .single();
-
-    if (trainerUserErr || !trainerUser || !trainerUser.institution_id) {
-      console.error("Failed to resolve trainer's institution:", trainerUserErr);
-      return { success: false, message: "Failed to resolve organization/institution details." };
-    }
-
-    // 3. Extract inputs
     const title = formData.get("title") as string;
     const content = formData.get("content") as string;
     const type = formData.get("type") as string;
     const status = formData.get("status") as string;
     const publishDate = formData.get("publishDate") as string;
-    const expiryDate = formData.get("expiryDate") as string;
     const audienceType = formData.get("audienceType") as string;
     const audienceIdsJson = formData.get("audienceIds") as string;
     
@@ -284,18 +223,15 @@ export async function createAnnouncement(
       if (audienceIdsJson) {
         audienceIds = JSON.parse(audienceIdsJson);
       }
-    } catch (e) {
-      console.error("Audience parse error:", e);
-    }
+    } catch (e) {}
 
-    // 4. Validate inputs schema
+    // Validation Check
     const { errors, sanitized } = validateCreateAnnouncementInput({
       title,
       content,
       type,
       status,
       publishDate,
-      expiryDate,
       audienceType,
       audienceIds
     });
@@ -304,7 +240,7 @@ export async function createAnnouncement(
       return { success: false, validationErrors: errors, message: "Validation failed." };
     }
 
-    // 5. Validate file attachments
+    // Attachment validation
     const files = formData.getAll("files") as File[];
     const fileValidationErrors: string[] = [];
     
@@ -325,7 +261,7 @@ export async function createAnnouncement(
 
     const announcementId = crypto.randomUUID();
 
-    // 6. Upload files to Storage under folder: announcements/{id}/
+    // Upload files to Storage (private bucket 'announcement-files')
     for (const file of files) {
       if (file.name === "" || file.size === 0) continue;
 
@@ -341,7 +277,6 @@ export async function createAnnouncement(
 
       if (uploadErr) {
         console.error("Storage upload failed for announcement file:", file.name, uploadErr);
-        // Compensating rollback for already uploaded files
         if (uploadedPaths.length > 0) {
           await supabase.storage.from("announcement-files").remove(uploadedPaths);
         }
@@ -351,66 +286,39 @@ export async function createAnnouncement(
       uploadedPaths.push(filePath);
     }
 
-    // 7. Insert Announcement row into Postgres
-    const announcementRow = {
-      id: announcementId,
-      institution_id: trainerUser.institution_id,
-      created_by_user_id: user.id,
-      title: sanitized!.title,
-      content: sanitized!.content,
-      announcement_type: sanitized!.type,
-      status: sanitized!.status,
-      published_at: sanitized!.publishDate || null,
-      expires_at: sanitized!.expiryDate || null
-    };
+    // Resolve target audience label string
+    let targetAudience = "All Students";
+    if (sanitized!.audienceType === "batches" && audienceIds.length > 0) {
+      const { data: batches } = await supabase.from("batches").select("name").in("id", audienceIds);
+      if (batches && batches.length > 0) {
+        targetAudience = batches.map(b => b.name).join(", ");
+      }
+    } else if (sanitized!.audienceType === "classes" && audienceIds.length > 0) {
+      const { data: courses } = await supabase.from("courses").select("name").in("id", audienceIds);
+      if (courses && courses.length > 0) {
+        targetAudience = courses.map(c => c.name).join(", ");
+      }
+    }
 
-    const { error: insertErr } = await insertAnnouncement(supabase, announcementRow);
-    if (insertErr) {
-      console.error("Database insert failed for announcement:", insertErr);
-      // Rollback uploads
+    // Create record using Service layer
+    try {
+      await container.announcementService.createAnnouncement({
+        title: sanitized!.title,
+        content: sanitized!.content,
+        type: sanitized!.type,
+        targetAudience,
+        sender: trainer.name,
+        priority: "Standard",
+        pinToTop: false,
+        publishDate: sanitized!.publishDate || null,
+        status: sanitized!.status
+      });
+    } catch (dbErr: any) {
+      // Compensating Transaction rollback of uploaded storage files (Task 4/Storage guidelines)
       if (uploadedPaths.length > 0) {
         await supabase.storage.from("announcement-files").remove(uploadedPaths);
       }
-      return { 
-        success: false, 
-        message: "Failed to create announcement record: " + translateAnnouncementsError(insertErr) 
-      };
-    }
-
-    // 8. Insert Audience targets if audience is not "all"
-    if (sanitized!.audienceType !== "all") {
-      const audienceRows = sanitized!.audienceIds.map(audId => ({
-        announcement_id: announcementId,
-        batch_id: sanitized!.audienceType === "batches" ? audId : null,
-        course_id: sanitized!.audienceType === "classes" ? audId : null,
-        department_id: null
-      }));
-
-      const { error: audienceInsertErr } = await insertAnnouncementAudience(supabase, audienceRows);
-      if (audienceInsertErr) {
-        console.error("Audience insertion failed for announcement:", audienceInsertErr);
-        
-        // Rollback Storage files
-        if (uploadedPaths.length > 0) {
-          await supabase.storage.from("announcement-files").remove(uploadedPaths);
-        }
-        
-        // Rollback Announcement DB row
-        await supabase.from("announcements").delete().eq("id", announcementId);
-
-        // Specific RLS error reporting
-        if (audienceInsertErr.code === "42501") {
-          return {
-            success: false,
-            message: "Failed to target specific audience batches/classes: The database does not grant permission to insert announcement audiences. Please ask the administrator to define INSERT RLS policies on public.announcement_audience."
-          };
-        }
-
-        return {
-          success: false,
-          message: "Failed to link targeted audience: " + translateAnnouncementsError(audienceInsertErr)
-        };
-      }
+      throw dbErr;
     }
 
     return {
@@ -421,23 +329,16 @@ export async function createAnnouncement(
 
   } catch (err: any) {
     console.error("Critical error in createAnnouncement Server Action:", err);
-    
-    // Safety rollbacks
-    if (uploadedPaths.length > 0) {
-      try {
-        await supabase.storage.from("announcement-files").remove(uploadedPaths);
-      } catch (rollbackErr) {
-        console.error("Rollback failed to remove files:", rollbackErr);
-      }
-    }
-
     return {
       success: false,
-      message: translateAnnouncementsError(err)
+      message: err.message || "Failed to create announcement."
     };
   }
 }
 
+/**
+ * Action: Update announcement details
+ */
 export async function updateAnnouncementAction(
   formData: FormData
 ): Promise<CreateAnnouncementResult> {
@@ -445,20 +346,15 @@ export async function updateAnnouncementAction(
   const supabase = await createSupabaseServerClient();
 
   try {
-    // 1. Authenticate trainer
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
-    if (authError || !user) {
-      return { success: false, message: "Unauthorized access." };
-    }
+    const trainer = await getTrainerOrThrow(supabase);
+    const container = createTrainerContainer(supabase);
 
-    // 2. Extract inputs
     const id = formData.get("id") as string;
     const title = formData.get("title") as string;
     const content = formData.get("content") as string;
     const type = formData.get("type") as string;
     const status = formData.get("status") as string;
     const publishDate = formData.get("publishDate") as string;
-    const expiryDate = formData.get("expiryDate") as string;
     const audienceType = formData.get("audienceType") as string;
     const audienceIdsJson = formData.get("audienceIds") as string;
     const removedAttachmentNamesJson = formData.get("removedAttachmentNames") as string;
@@ -469,30 +365,27 @@ export async function updateAnnouncementAction(
 
     let audienceIds: string[] = [];
     try {
-      if (audienceIdsJson) {
-        audienceIds = JSON.parse(audienceIdsJson);
-      }
-    } catch (e) {
-      console.error("Audience parse error:", e);
-    }
+      if (audienceIdsJson) audienceIds = JSON.parse(audienceIdsJson);
+    } catch (e) {}
 
     let removedAttachmentNames: string[] = [];
     try {
-      if (removedAttachmentNamesJson) {
-        removedAttachmentNames = JSON.parse(removedAttachmentNamesJson);
-      }
-    } catch (e) {
-      console.error("Removed attachments parse error:", e);
+      if (removedAttachmentNamesJson) removedAttachmentNames = JSON.parse(removedAttachmentNamesJson);
+    } catch (e) {}
+
+    // Verify ownership inside service layer
+    const existing = await container.announcementService.getAnnouncementDetails(id, trainer.name);
+    if (!existing) {
+      return { success: false, message: "Announcement not found." };
     }
 
-    // 3. Validate inputs
+    // Input Validation
     const { errors, sanitized } = validateCreateAnnouncementInput({
       title,
       content,
       type,
       status,
       publishDate,
-      expiryDate,
       audienceType,
       audienceIds
     });
@@ -501,18 +394,7 @@ export async function updateAnnouncementAction(
       return { success: false, validationErrors: errors, message: "Validation failed." };
     }
 
-    // 4. Fetch details to verify ownership
-    const { data: currentDetails, error: detailsErr } = await buildAnnouncementDetailsQuery(supabase, id);
-    if (detailsErr || !currentDetails) {
-      console.error("Failed to load details for editing:", detailsErr);
-      return { success: false, message: "Announcement not found." };
-    }
-
-    if (currentDetails.created_by_user_id !== user.id) {
-      return { success: false, message: "Access denied. You do not own this announcement." };
-    }
-
-    // 5. Validate new file uploads
+    // Validate new file uploads
     const files = formData.getAll("files") as File[];
     const fileValidationErrors: string[] = [];
     
@@ -531,18 +413,13 @@ export async function updateAnnouncementAction(
       };
     }
 
-    // 6. Delete removed files from Storage
+    // Remove deleted attachments
     if (removedAttachmentNames.length > 0) {
       const pathsToDelete = removedAttachmentNames.map(name => `announcements/${id}/${name}`);
-      const { error: removeErr } = await supabase.storage
-        .from("announcement-files")
-        .remove(pathsToDelete);
-      if (removeErr) {
-        console.error("Failed to delete attachments from storage:", removeErr);
-      }
+      await supabase.storage.from("announcement-files").remove(pathsToDelete);
     }
 
-    // 7. Upload new files
+    // Upload new files
     for (const file of files) {
       if (file.name === "" || file.size === 0) continue;
 
@@ -558,7 +435,6 @@ export async function updateAnnouncementAction(
 
       if (uploadErr) {
         console.error("Storage upload failed during edit:", file.name, uploadErr);
-        // Compensating rollback: delete files uploaded during this run
         if (uploadedPaths.length > 0) {
           await supabase.storage.from("announcement-files").remove(uploadedPaths);
         }
@@ -568,96 +444,37 @@ export async function updateAnnouncementAction(
       uploadedPaths.push(filePath);
     }
 
-    // 8. Update database details metadata row
-    const announcementRow = {
-      title: sanitized!.title,
-      content: sanitized!.content,
-      announcement_type: sanitized!.type,
-      status: sanitized!.status,
-      published_at: sanitized!.publishDate || null,
-      expires_at: sanitized!.expiryDate || null,
-      updated_at: new Date().toISOString()
-    };
+    // Resolve target audience label string
+    let targetAudience = existing.audience || "All Students";
+    if (sanitized!.audienceType === "batches" && audienceIds.length > 0) {
+      const { data: batches } = await supabase.from("batches").select("name").in("id", audienceIds);
+      if (batches && batches.length > 0) {
+        targetAudience = batches.map(b => b.name).join(", ");
+      }
+    } else if (sanitized!.audienceType === "classes" && audienceIds.length > 0) {
+      const { data: courses } = await supabase.from("courses").select("name").in("id", audienceIds);
+      if (courses && courses.length > 0) {
+        targetAudience = courses.map(c => c.name).join(", ");
+      }
+    } else if (sanitized!.audienceType === "all") {
+      targetAudience = "All Students";
+    }
 
-    const { error: updateErr } = await updateAnnouncement(supabase, id, announcementRow);
-    if (updateErr) {
-      console.error("Failed to update database record during edit:", updateErr);
+    // Perform database update
+    try {
+      await container.announcementService.updateAnnouncement(id, {
+        title: sanitized!.title,
+        content: sanitized!.content,
+        type: sanitized!.type,
+        targetAudience,
+        publishDate: sanitized!.publishDate || null,
+        status: sanitized!.status
+      });
+    } catch (dbErr: any) {
       if (uploadedPaths.length > 0) {
         await supabase.storage.from("announcement-files").remove(uploadedPaths);
       }
-      return { success: false, message: "Failed to update database: " + translateAnnouncementsError(updateErr) };
-    }
-
-    // 9. Update audience mappings
-    // Load current links
-    const { data: currentAudience } = await buildAnnouncementAudienceQuery(supabase, id);
-    const existingAudience = currentAudience || [];
-
-    if (sanitized!.audienceType === "all") {
-      // Clear all existing target rows
-      if (existingAudience.length > 0) {
-        const { error: clearErr } = await deleteAnnouncementAudienceAll(supabase, id);
-        if (clearErr) {
-          console.error("Failed to clear audience links during edit:", clearErr);
-          if (clearErr.code === "42501") {
-            return {
-              success: false,
-              message: "Failed to clear audience: The database does not grant permission to delete announcement audiences. Please ask the administrator to define DELETE RLS policies on public.announcement_audience."
-            };
-          }
-        }
-      }
-    } else {
-      const targetIds = sanitized!.audienceIds;
-      
-      // Determine what to delete
-      const toDelete = existingAudience.filter((item: any) => {
-        const itemTarget = item.batch_id || item.course_id || "";
-        return !targetIds.includes(itemTarget);
-      });
-
-      // Determine what to insert
-      const toInsert = targetIds.filter((targetId: string) => {
-        return !existingAudience.some((item: any) => item.batch_id === targetId || item.course_id === targetId);
-      });
-
-      // Execute deletes
-      if (toDelete.length > 0) {
-        const idsToRemove = toDelete.map((x: any) => x.batch_id || x.course_id || "").filter((x: string) => x !== "");
-        if (idsToRemove.length > 0) {
-          const { error: delErr } = await deleteAnnouncementAudienceRows(supabase, id, idsToRemove);
-          if (delErr) {
-            console.error("Failed to delete audience rows during edit:", delErr);
-            if (delErr.code === "42501") {
-              return {
-                success: false,
-                message: "Failed to update audience targets: The database does not grant permission to delete announcement audiences. Please ask the administrator to define DELETE RLS policies on public.announcement_audience."
-              };
-            }
-          }
-        }
-      }
-
-      // Execute inserts
-      if (toInsert.length > 0) {
-        const audienceRows = toInsert.map(audId => ({
-          announcement_id: id,
-          batch_id: sanitized!.audienceType === "batches" ? audId : null,
-          course_id: sanitized!.audienceType === "classes" ? audId : null,
-          department_id: null
-        }));
-
-        const { error: insErr } = await insertAnnouncementAudience(supabase, audienceRows);
-        if (insErr) {
-          console.error("Failed to insert new audience rows during edit:", insErr);
-          if (insErr.code === "42501") {
-            return {
-              success: false,
-              message: "Failed to update audience targets: The database does not grant permission to insert announcement audiences. Please ask the administrator to define INSERT RLS policies on public.announcement_audience."
-            };
-          }
-        }
-      }
+      throw dbErr;
     }
 
     return {
@@ -668,99 +485,57 @@ export async function updateAnnouncementAction(
 
   } catch (err: any) {
     console.error("Critical error in updateAnnouncement Server Action:", err);
-    if (uploadedPaths.length > 0) {
-      try {
-        await supabase.storage.from("announcement-files").remove(uploadedPaths);
-      } catch (rollbackErr) {
-        console.error("Rollback failed during edit:", rollbackErr);
-      }
-    }
     return {
       success: false,
-      message: translateAnnouncementsError(err)
+      message: err.message || "Failed to update announcement."
     };
   }
 }
 
+/**
+ * Action: Delete announcement and clean up files
+ */
 export async function deleteAnnouncement(
   id: string
 ): Promise<{ success: boolean; message?: string }> {
-  const supabase = await createSupabaseServerClient();
-
   try {
-    // 1. Authenticate trainer
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
-    if (authError || !user) {
-      return { success: false, message: "Unauthorized access." };
-    }
+    const supabase = await createSupabaseServerClient();
+    const trainer = await getTrainerOrThrow(supabase);
+    const container = createTrainerContainer(supabase);
 
     if (!id || !validateAnnouncementId(id)) {
       return { success: false, message: "Invalid announcement ID format." };
     }
 
-    // 2. Fetch details to verify ownership
-    const { data: details, error: detailsErr } = await buildAnnouncementDetailsQuery(supabase, id);
-    if (detailsErr || !details) {
-      console.error("Failed to load details for deletion:", detailsErr);
+    // Check ownership inside service layer
+    const existing = await container.announcementService.getAnnouncementDetails(id, trainer.name);
+    if (!existing) {
       return { success: false, message: "Announcement not found." };
     }
 
-    if (details.created_by_user_id !== user.id) {
-      return { success: false, message: "Access denied. You do not own this announcement." };
-    }
-
-    // 3. Retrieve storage files list in folder announcements/{id}/
-    const { data: storageFiles, error: listErr } = await supabase.storage
+    // List storage files in announcements/{id}/
+    const { data: storageFiles } = await supabase.storage
       .from("announcement-files")
       .list(`announcements/${id}`);
 
-    if (listErr) {
-      console.error("Failed to list files for deletion:", listErr);
-    }
-
-    // 4. Delete files from Storage
     const filesToDelete = (storageFiles || [])
       .filter(f => f.name !== ".emptyFolderPlaceholder")
       .map(f => `announcements/${id}/${f.name}`);
 
+    // Remove files from storage
     if (filesToDelete.length > 0) {
-      const { error: removeErr } = await supabase.storage
-        .from("announcement-files")
-        .remove(filesToDelete);
-
-      if (removeErr) {
-        console.error("Storage delete failed during announcement deletion:", removeErr);
-        return { success: false, message: "Failed to delete announcement files: " + removeErr.message };
-      }
+      await supabase.storage.from("announcement-files").remove(filesToDelete);
     }
 
-    // 5. Delete audience mapping rows
-    const { error: audienceDelErr } = await deleteAnnouncementAudienceAll(supabase, id);
-    if (audienceDelErr) {
-      console.error("Failed to clear audience links during deletion:", audienceDelErr);
-      if (audienceDelErr.code === "42501") {
-        return {
-          success: false,
-          message: "Failed to delete audience mappings: The database does not grant permission to delete announcement audiences. Please ask the administrator to define DELETE RLS policies on public.announcement_audience."
-        };
-      }
-      return { success: false, message: "Failed to delete audience links: " + translateAnnouncementsError(audienceDelErr) };
-    }
-
-    // 6. Soft delete the announcement row in Postgres
-    const { error: softDelErr } = await softDeleteAnnouncement(supabase, id);
-    if (softDelErr) {
-      console.error("Failed to soft delete database announcement row:", softDelErr);
-      return { success: false, message: "Failed to delete database record: " + translateAnnouncementsError(softDelErr) };
-    }
+    // Perform hard delete in DB (Task 6/Soft delete confirmation)
+    await container.announcementService.deleteAnnouncement(id);
 
     return { success: true };
-
   } catch (err: any) {
     console.error("Critical error in deleteAnnouncement server action:", err);
     return {
       success: false,
-      message: translateAnnouncementsError(err)
+      message: err.message || "Failed to delete announcement."
     };
   }
 }

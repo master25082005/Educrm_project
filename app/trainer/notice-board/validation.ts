@@ -27,6 +27,7 @@ export function validateNoticeFilters(options: any): NoticeFilterOptions {
  * Used to reject obviously invalid notice IDs before hitting the database.
  */
 export function validateNoticeId(id: unknown): id is string {
+  if (typeof id === "string" && /^\d+$/.test(id)) return true;
   return validateUuid(id);
 }
 

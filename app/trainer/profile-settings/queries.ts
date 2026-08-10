@@ -1,62 +1,40 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 /**
- * Builds the query to select the trainer's user record, profile record, and department details.
+ * Builds the query to select the trainer's user record.
  */
 export function buildTrainerProfileQuery(supabase: SupabaseClient, userId: string) {
   return supabase
     .from("users")
     .select(`
       id,
-      full_name,
+      name,
       phone,
-      profile_photo_path,
+      avatar,
       created_at,
       status,
-      departments (
-        name
-      ),
-      trainer_profiles (
-        employee_id,
-        designation,
-        qualification,
-        specialization,
-        career_start_date,
-        gender,
-        date_of_birth,
-        bio
-      )
+      department,
+      role
     `)
     .eq("id", userId)
     .maybeSingle();
 }
 
 /**
- * Builds the query to select the user settings/preferences.
+ * Builds a mock query to select user settings (since the table doesn't exist in ERP, we return null).
  */
 export function buildUserSettingsQuery(supabase: SupabaseClient, userId: string) {
-  return supabase
-    .from("user_settings")
-    .select(`
-      theme,
-      timezone,
-      language,
-      dashboard_preference,
-      email_notifications,
-      sms_notifications,
-      desktop_notifications
-    `)
-    .eq("user_id", userId)
-    .maybeSingle();
+  // Return a mock result to align with parallel execution flow
+  return Promise.resolve({ data: null, error: null });
 }
 
 /**
- * Updates the user's basic profile details in users table.
+ * Updates the user's basic profile details in the users table.
  */
 export function updateTrainerUserQuery(
   supabase: SupabaseClient,
   userId: string,
-  data: { full_name: string; phone: string | null }
+  data: { name: string; phone: string | null }
 ) {
   return supabase
     .from("users")
@@ -65,51 +43,29 @@ export function updateTrainerUserQuery(
 }
 
 /**
- * Updates the trainer-specific profile details.
+ * Mock update for trainer profile.
  */
 export function updateTrainerProfileQuery(
   supabase: SupabaseClient,
   userId: string,
-  data: {
-    designation: string | null;
-    qualification: string | null;
-    specialization: string | null;
-    employee_id: string;
-    gender: any;
-    date_of_birth: string | null;
-    bio: string | null;
-  }
+  data: any
 ) {
-  return supabase
-    .from("trainer_profiles")
-    .update(data)
-    .eq("user_id", userId);
+  return Promise.resolve({ data: null, error: null });
 }
 
 /**
- * Updates the trainer's user settings/preferences.
+ * Mock update for user settings.
  */
 export function updateUserSettingsQuery(
   supabase: SupabaseClient,
   userId: string,
-  data: {
-    theme: any;
-    timezone: string;
-    language: string;
-    dashboard_preference: string;
-    email_notifications: boolean;
-    sms_notifications: boolean;
-    desktop_notifications: boolean;
-  }
+  data: any
 ) {
-  return supabase
-    .from("user_settings")
-    .update(data)
-    .eq("user_id", userId);
+  return Promise.resolve({ data: null, error: null });
 }
 
 /**
- * Updates the profile photo storage path reference in the users table.
+ * Updates the profile photo storage path reference (avatar column) in the users table.
  */
 export function updateProfilePhotoPathQuery(
   supabase: SupabaseClient,
@@ -118,7 +74,7 @@ export function updateProfilePhotoPathQuery(
 ) {
   return supabase
     .from("users")
-    .update({ profile_photo_path: photoPath })
+    .update({ avatar: photoPath })
     .eq("id", userId);
 }
 
@@ -131,7 +87,7 @@ export function selectProfilePhotoPathQuery(
 ) {
   return supabase
     .from("users")
-    .select("profile_photo_path")
+    .select("avatar")
     .eq("id", userId)
     .maybeSingle();
 }

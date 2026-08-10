@@ -24,7 +24,8 @@ import {
   Headphones,
   Info
 } from 'lucide-react';
-import { supabase, STUDENT_ID } from '@/lib/supabase';
+import { supabase } from '@/lib/supabase';
+import { fetchStudentScholarships } from '../actions';
 
 interface Scholarship {
   id?: string | number;
@@ -88,10 +89,7 @@ export default function ScholarshipsPage() {
   const fetchScholarships = async () => {
     try {
       setLoading(true);
-      const { data, error } = await supabase
-        .from('scholarships')
-        .select('*')
-        .or(`student_id.eq.${STUDENT_ID},student_id.is.null`);
+      const { scholarships: data, error } = await fetchStudentScholarships();
 
       if (error) {
         console.warn('Error fetching scholarships from Supabase, keeping defaults:', error);

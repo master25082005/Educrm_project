@@ -187,13 +187,13 @@ export default function MaterialForm({
     try {
       const result = mode === "create" 
         ? await createMaterial(formData)
-        : await updateMaterial(formData);
+        : await updateMaterial(initialValues?.id!, formData);
 
       if (!result.success) {
         if (result.validationErrors) {
           setValidationErrors(result.validationErrors);
         } else {
-          setGeneralError(result.message || `Failed to ${mode} learning material.`);
+          setGeneralError(result.message || `Failed to ${mode} material.`);
         }
       } else {
         router.push(result.redirectTo || "/trainer/materials");

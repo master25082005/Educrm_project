@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { supabase } from "@/lib/supabaseClient";
 
 const ROLE_DASHBOARD_MAP: Record<string, string> = {
   student: "/student/dashboard",
@@ -19,28 +20,34 @@ export default function HomePage() {
   const router = useRouter();
 
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      const storedUser = localStorage.getItem("crm_user");
-      if (storedUser) {
+    async function checkRootAuth() {
+      if (typeof window !== "undefined") {
         try {
-          const user = JSON.parse(storedUser);
-          if (user && user.role) {
-            const roleKey = user.role.toLowerCase().replace(/ /g, "_");
-            const targetPath = ROLE_DASHBOARD_MAP[roleKey] || "/student/dashboard";
-            router.replace(targetPath);
-            return;
+          const { data: { user } } = await supabase.auth.getUser();
+          if (user) {
+            const { data: profile } = await supabase
+              .from("users")
+              .select("role")
+              .eq("id", user.id)
+              .maybeSingle();
+
+            const roleName = profile?.role || JSON.parse(localStorage.getItem("crm_user_role") || "{}")?.role;
+            if (roleName) {
+              const roleKey = roleName.toLowerCase().replace(/ /g, "_");
+              const targetPath = ROLE_DASHBOARD_MAP[roleKey];
+              if (targetPath) {
+                router.replace(targetPath);
+                return;
+              }
+            }
           }
-        } catch (e) {}
+        } catch (e) {
+          console.error("[HomePage] root auth check failed:", e);
+        }
       }
-
-      const telecallerSession = localStorage.getItem("telecaller_session");
-      if (telecallerSession) {
-        router.replace("/telecaller/dashboard");
-        return;
-      }
+      router.replace("/login");
     }
-
-    router.replace("/login");
+    checkRootAuth();
   }, [router]);
 
   return (

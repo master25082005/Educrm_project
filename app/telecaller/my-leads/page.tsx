@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { supabase } from "@/lib/supabase";
+import { getMyLeads, updateLeadStatus, scheduleFollowUp } from "@/app/telecaller/actions";
 
 // Inlined CSV Exporter utility
 const exportToCSV = (title: string, columns: { header: string; accessor: string }[], data: any[]) => {
@@ -42,16 +43,22 @@ export default function MyLeadsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const [ownershipNotice, setOwnershipNotice] = useState<string | null>(null);
+
   const fetchLeads = async () => {
     try {
       setError(null);
-      const { data, error: fetchErr } = await supabase
-        .from('leads')
-        .select('*')
-        .order('name', { ascending: true });
-
-      if (fetchErr) throw fetchErr;
-      setLeads(data || []);
+      const res = await getMyLeads();
+      if (res.success && res.leads) {
+        setLeads(res.leads);
+        if (res.ownershipLimitationNotice) {
+          setOwnershipNotice(res.ownershipLimitationNotice);
+        } else {
+          setOwnershipNotice(null);
+        }
+      } else {
+        setError(res.error || "Failed to load leads.");
+      }
     } catch (err: any) {
       console.error("Error fetching leads:", err);
       setError(err.message || "Failed to load leads");
@@ -85,26 +92,14 @@ export default function MyLeadsPage() {
     try {
       triggerToast(`Moving ${leadName} to follow-ups...`);
       
-      // 1. Update status in leads table to 'Follow up'
-      const { error: updateErr } = await supabase
-        .from('leads')
-        .update({ status: 'Follow up' })
-        .eq('id', leadId);
+      const res = await scheduleFollowUp({
+        leadId,
+        scheduledAt: new Date(Date.now() + 86400000).toISOString(),
+        type: 'Call',
+        remarks: `Moved to Follow-up status from ${source || "Leads"}.`
+      });
 
-      if (updateErr) throw updateErr;
-
-      // 2. Insert record in follow_ups
-      const { error: insertErr } = await supabase
-        .from('follow_ups')
-        .insert({
-          lead_id: leadId,
-          scheduled_at: new Date(Date.now() + 86400000).toISOString(), // 24 hours from now
-          type: 'Call',
-          status: 'Pending',
-          remarks: `Moved to Follow-up status from ${source || "Leads"}.`
-        });
-
-      if (insertErr) throw insertErr;
+      if (!res.success) throw new Error(res.error || "Failed to schedule follow-up.");
 
       triggerToast(`Moved ${leadName} to Follow up status successfully!`);
       
@@ -234,7 +229,11 @@ export default function MyLeadsPage() {
         {/* Table Card */}
         <div className="lg:col-span-12 flex flex-col min-h-0">
           <div className="bg-white border border-slate-200/80 rounded-xl sm:rounded-2xl shadow-sm/5 overflow-hidden flex flex-col h-full">
-            
+            {ownershipNotice && (
+              <div className="p-3 bg-amber-50 border-b border-amber-200 text-amber-800 text-[11px] font-semibold flex items-center gap-2">
+                <span>⚠️ {ownershipNotice}</span>
+              </div>
+            )}
             {/* Search Bar Row (Before Tab) */}
             <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-white flex-shrink-0">
               <div className="relative w-full max-w-xs">

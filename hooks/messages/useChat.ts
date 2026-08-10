@@ -23,8 +23,8 @@ export function useChat(conversationId: string | undefined, currentUserId: strin
   // Fetch current user aliases to correctly recognize sender
   useEffect(() => {
     if (currentUserId) {
-      getPossibleUserIds(currentUserId).then((aliases) => {
-        setMyAliases(aliases.map((a) => a.toLowerCase().trim()));
+      getPossibleUserIds(currentUserId).then((aliases: string[]) => {
+        setMyAliases(aliases.map((a: string) => a.toLowerCase().trim()));
       });
     } else {
       setMyAliases([]);

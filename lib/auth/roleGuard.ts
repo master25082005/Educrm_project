@@ -1,6 +1,7 @@
 export function getRoleDashboard(role: string): string {
   const norm = (role || "").toLowerCase().replace(/[\s_\-]/g, "");
-  if (norm.includes("institutionadmin") || norm.includes("instituteadmin") || norm.includes("instituteowner")) return "/institution-admin/dashboard";
+  if (norm.includes("institutionowner") || norm.includes("instituteowner") || norm.includes("owner")) return "/institution-owner/dashboard";
+  if (norm.includes("institutionadmin") || norm.includes("instituteadmin")) return "/institution-admin/dashboard";
   if (norm.includes("admissionmanager")) return "/admission-manager/dashboard";
   if (norm.includes("trainer")) return "/trainer/dashboard";
   if (norm.includes("branchmanager")) return "/branch-manager/dashboard";
@@ -18,8 +19,11 @@ export function isRoleAllowedForPath(role: string, pathname: string): boolean {
   // Super Admin can access everything
   if (normRole.includes("superadmin")) return true;
 
+  if (cleanPath.startsWith("/institution-owner")) {
+    return normRole.includes("institutionowner") || normRole.includes("instituteowner") || normRole.includes("owner");
+  }
   if (cleanPath.startsWith("/institution-admin")) {
-    return normRole.includes("institutionadmin") || normRole.includes("instituteadmin") || normRole.includes("instituteowner");
+    return normRole.includes("institutionadmin") || normRole.includes("instituteadmin") || normRole.includes("institutionowner") || normRole.includes("instituteowner") || normRole.includes("owner");
   }
   if (cleanPath.startsWith("/trainer")) {
     return normRole.includes("trainer") || normRole.includes("branchmanager") || normRole.includes("institutionadmin") || normRole.includes("instituteadmin");

@@ -204,7 +204,7 @@ export default function AssignmentForm({
     try {
       const result = mode === "create" 
         ? await createAssignment(formData)
-        : await updateAssignment(formData);
+        : await updateAssignment(initialValues?.id!, formData);
 
       if (!result.success) {
         if (result.validationErrors) {

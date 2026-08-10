@@ -78,7 +78,7 @@ export function mapAccountSettingsToUI(
   });
 
   return {
-    fullName: userRow?.full_name ?? "",
+    fullName: userRow?.name ?? "",
     roleName,
     email: email ?? "",
     phone: userRow?.phone ?? "",

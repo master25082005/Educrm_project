@@ -13,6 +13,7 @@ import {
 import Link from "next/link";
 import { cn } from "@/lib/utils/cn";
 import { supabase } from "@/lib/supabase";
+import { getCallQueue } from "@/app/telecaller/actions";
 
 // Inlined CSV Exporter utility
 const exportToCSV = (title: string, columns: { header: string; accessor: string }[], data: any[]) => {
@@ -50,50 +51,12 @@ export default function MyCallsPage() {
   const fetchCalls = async () => {
     try {
       setError(null);
-      let callsData: any[] = [];
-      try {
-        const { data, error: fetchErr } = await supabase
-          .from('calls')
-          .select(`
-            id,
-            type,
-            outcome,
-            duration,
-            created_at,
-            lead_id,
-            leads (
-              name,
-              phone,
-              course,
-              status
-            )
-          `)
-          .order('created_at', { ascending: false });
+      const res = await getCallQueue();
+      if (!res.success) throw new Error(res.error || "Failed to load call queue.");
+      
+      const callsData = res.calls || [];
 
-        if (fetchErr) throw fetchErr;
-        callsData = data || [];
-      } catch (err) {
-        console.warn("Calls queue fetch failed, using fallback leads query:", err);
-        // Fallback: fetch active/contacted leads and treat them as call queue items
-        const { data: activeLeads } = await supabase
-          .from('leads')
-          .select('id, name, phone, course, status, created_at')
-          .limit(10);
-        
-        if (activeLeads) {
-          callsData = activeLeads.map(l => ({
-            id: `q-${l.id}`,
-            type: 'Outgoing',
-            outcome: l.status === 'Converted' ? 'Answered' : 'Ringing',
-            duration: l.status === 'Converted' ? '2m 15s' : '0s',
-            created_at: l.created_at || new Date().toISOString(),
-            lead_id: l.id,
-            leads: l
-          }));
-        }
-      }
-
-      setCalls(callsData.map(c => {
+      setCalls(callsData.map((c: any) => {
         const leadObj = getSingleValue(c.leads);
         return {
           id: c.id,

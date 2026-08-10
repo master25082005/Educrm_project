@@ -70,7 +70,7 @@ interface FollowUp {
   staffAvatar: string;
 }
 
-function FollowUpsContent() {
+export default function FollowUpsPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const pathname = usePathname();
@@ -433,7 +433,7 @@ function FollowUpsContent() {
 
   // Dynamic Follow Ups by Type
   const typeCounts = useMemo(() => {
-    const calls = followUps.filter(f => f.type === "Phone Call" || (f.type as string) === "Call").length;
+    const calls = followUps.filter(f => f.type === "Phone Call").length;
     const whatsapp = followUps.filter(f => f.type === "WhatsApp").length;
     const emails = followUps.filter(f => f.type === "Email").length;
     const sms = followUps.filter(f => f.type === "SMS").length;
@@ -1644,13 +1644,5 @@ function FollowUpsContent() {
       />
 
     </div>
-  );
-}
-
-export default function FollowUpsPage() {
-  return (
-    <React.Suspense fallback={<div className="p-6 text-slate-500 font-bold text-xs">Loading Follow-ups...</div>}>
-      <FollowUpsContent />
-    </React.Suspense>
   );
 }

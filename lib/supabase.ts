@@ -2,12 +2,6 @@ import { supabase } from "./supabase/client";
 
 export { supabase };
 
-export let STUDENT_ID = process.env.NEXT_PUBLIC_STUDENT_ID || "00000000-0000-0000-0000-000000000001";
-
-export function setStudentId(id: string) {
-  STUDENT_ID = id;
-}
-
 export interface Announcement {
   id: string | number;
   title: string;

@@ -24,6 +24,8 @@ import {
 } from "lucide-react";
 import { LOGO_BASE64 } from "@/config/logo";
 
+import { getRoleDashboard } from "@/lib/auth/roleGuard";
+
 interface RoleOption {
   id: string;
   label: string;
@@ -39,7 +41,7 @@ const ROLE_OPTIONS: RoleOption[] = [
   {
     id: "student",
     label: "Student",
-    email: "ramesh.sharma@educrm.ai",
+    email: "loklokesh969@gmail.com",
     defaultPass: "student123",
     targetPath: "/student/dashboard",
     icon: GraduationCap,
@@ -109,8 +111,8 @@ const ROLE_OPTIONS: RoleOption[] = [
   {
     id: "telecaller",
     label: "Telecaller",
-    email: "sarvesha@educrm.ai",
-    defaultPass: "telecaller123",
+    email: "jayapriyad28@gmail.com",
+    defaultPass: "123456",
     targetPath: "/telecaller/dashboard",
     icon: PhoneCall,
     color: "from-rose-500 to-pink-600",
@@ -119,8 +121,8 @@ const ROLE_OPTIONS: RoleOption[] = [
   {
     id: "trainer",
     label: "Trainer",
-    email: "jayapriya@educrm.ai",
-    defaultPass: "trainer123",
+    email: "trainer1@gmail.com",
+    defaultPass: "test@123",
     targetPath: "/trainer/dashboard",
     icon: BookOpen,
     color: "from-violet-500 to-purple-700",
@@ -140,103 +142,119 @@ export default function LoginPage() {
 
   const activeRole = ROLE_OPTIONS.find((r) => r.id === selectedRoleId) || ROLE_OPTIONS[0];
 
-  // If already logged in, redirect straight to role dashboard
+  // If already logged in, verify against public.users and redirect to authoritative role dashboard
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      const storedUser = localStorage.getItem("crm_user");
-      if (storedUser) {
+    async function checkAuthSession() {
+      if (typeof window !== "undefined") {
         try {
-          const user = JSON.parse(storedUser);
-          if (user && user.role) {
-            const matched = ROLE_OPTIONS.find(
-              (r) => r.label.toLowerCase() === user.role.toLowerCase() || r.id === user.role.toLowerCase()
-            );
-            if (matched) {
-              router.replace(matched.targetPath);
-              return;
+          const { data: { user } } = await supabase.auth.getUser();
+          if (user) {
+            // Authoritative profile lookup directly by authenticated user ID
+            const { data: profile, error: pErr } = await supabase
+              .from("users")
+              .select("id, role, status")
+              .eq("id", user.id)
+              .maybeSingle();
+
+            if (!pErr && profile && profile.status === "Active" && profile.role) {
+              const targetPath = getRoleDashboard(profile.role);
+              if (targetPath && targetPath !== "/") {
+                console.log("[LoginPage] Authenticated active session found. Redirecting to:", targetPath);
+                router.replace(targetPath);
+                return;
+              }
             }
           }
-        } catch (e) {}
+        } catch (e) {
+          console.error("[LoginPage] Auth session check failed:", e);
+        }
       }
-
-      // Check telecaller session fallback
-      const tcStr = localStorage.getItem("telecaller_session");
-      if (tcStr) {
-        router.replace("/telecaller/dashboard");
-        return;
-      }
+      setCheckingSession(false);
     }
-    setCheckingSession(false);
+    checkAuthSession();
   }, [router]);
 
-  // Update email & password when active role tab changes
+  // Update email & password when active role tab changes (UI convenience only)
   useEffect(() => {
     setEmail(activeRole.email);
     setPassword(activeRole.defaultPass);
     setError("");
   }, [selectedRoleId]);
 
-  const performLogin = async (roleObj: RoleOption, loginEmail: string) => {
+  const performLogin = async (loginEmail: string, loginPassword?: string) => {
     setError("");
     setIsLoading(true);
 
     try {
-      // Determine user's actual registered or input name
-      let resolvedName = roleObj.label === "Student" ? "Ramesh Sharma" : `${roleObj.label} User`;
-      
-      if (typeof window !== "undefined") {
-        try {
-          const storedCrmUser = localStorage.getItem("crm_user") || localStorage.getItem("educrm_auth_user");
-          if (storedCrmUser) {
-            const parsed = JSON.parse(storedCrmUser);
-            if (parsed && parsed.name) {
-              resolvedName = parsed.name;
-            }
-          }
-        } catch (e) {}
+      console.log(`[performLogin] Attempting sign-in for: ${loginEmail}`);
+
+      const passToUse = (loginPassword ?? password).trim();
+      if (!passToUse) {
+        throw new Error("Password is required to sign in.");
       }
 
-      // Background attempt to sign in with Supabase Auth if credentials match
-      try {
-        const { data: authData } = await supabase.auth.signInWithPassword({
-          email: loginEmail.toLowerCase().trim(),
-          password: password.trim() || roleObj.defaultPass
-        });
-        if (authData?.user?.user_metadata?.full_name) {
-          resolvedName = authData.user.user_metadata.full_name;
-        } else if (authData?.user?.user_metadata?.name) {
-          resolvedName = authData.user.user_metadata.name;
-        }
-      } catch (e) {
-        console.warn("Supabase Auth sign-in skipped, session stored locally:", e);
-      }
-
-      // Create authenticated user session object
-      const userSession = {
-        id: roleObj.id === "student" ? "ENR-2025-0842" : `usr-${roleObj.id}`,
-        name: resolvedName,
+      // Step 1: Authenticate with Supabase Auth
+      const { data, error: authError } = await supabase.auth.signInWithPassword({
         email: loginEmail.toLowerCase().trim(),
-        role: roleObj.label,
-        avatar: roleObj.id === "student"
-          ? "https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=facearea&facepad=2&w=256&h=256&q=80"
-          : "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150"
-      };
+        password: passToUse
+      });
 
-      if (typeof window !== "undefined") {
-        localStorage.setItem("crm_user", JSON.stringify(userSession));
-        localStorage.setItem("educrm_auth_user", JSON.stringify(userSession));
-        window.dispatchEvent(new Event("user_profile_updated"));
-
-        if (roleObj.id === "student") {
-          localStorage.setItem("student_id", "ENR-2025-0842");
-        } else if (roleObj.id === "telecaller") {
-          localStorage.setItem("telecaller_session", JSON.stringify(userSession));
-        }
+      if (authError || !data?.user) {
+        console.error("[performLogin] Sign-in error:", authError?.message);
+        throw new Error(authError?.message || "Invalid login credentials.");
       }
 
-      // Redirect immediately to target dashboard
-      router.replace(roleObj.targetPath);
+      if (!data.session) {
+        throw new Error("Authentication failed: No session returned.");
+      }
+
+      // Step 2: Query authoritative public.users profile by auth.users.id
+      const { data: profile, error: profileError } = await supabase
+        .from("users")
+        .select("id, email, name, role, status")
+        .eq("id", data.user.id)
+        .maybeSingle();
+
+      if (profileError) {
+        console.error("[performLogin] Profile lookup error:", profileError);
+        await supabase.auth.signOut();
+        throw new Error("Database error loading your profile. Please try again.");
+      }
+
+      // Step 3: Validate profile exists
+      if (!profile) {
+        console.error(`[performLogin] Profile missing for user ${data.user.id}`);
+        await supabase.auth.signOut();
+        throw new Error("Your user account has no associated profile in the system. Access denied.");
+      }
+
+      // Step 4: Validate account status
+      if (profile.status !== "Active") {
+        console.warn(`[performLogin] Inactive account attempt: ${profile.email} (Status: ${profile.status})`);
+        await supabase.auth.signOut();
+        throw new Error(`Your account is currently ${profile.status || "Inactive"}. Only Active accounts may log in.`);
+      }
+
+      // Step 5: Derive authoritative dashboard destination from database role ONLY
+      const destinationPath = getRoleDashboard(profile.role);
+      if (!destinationPath || destinationPath === "/") {
+        console.error(`[performLogin] Unmapped role: "${profile.role}"`);
+        await supabase.auth.signOut();
+        throw new Error(`Your assigned role "${profile.role}" does not have an authorized portal.`);
+      }
+
+      // Step 6: Store UI role preference (for non-authoritative presentation only)
+      if (typeof window !== "undefined") {
+        localStorage.setItem("crm_user_role", JSON.stringify({ role: profile.role }));
+        localStorage.removeItem("crm_user");
+        localStorage.removeItem("educrm_auth_user");
+      }
+
+      // Step 7: Redirect to authoritative dashboard
+      console.log(`[performLogin] Successfully authorized as "${profile.role}". Redirecting to: ${destinationPath}`);
+      router.replace(destinationPath);
     } catch (err: any) {
+      console.error("[performLogin] Login failed:", err);
       setError(err?.message || "Failed to log in. Please try again.");
       setIsLoading(false);
     }
@@ -244,7 +262,7 @@ export default function LoginPage() {
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    performLogin(activeRole, email);
+    performLogin(email, password);
   };
 
   if (checkingSession) {
@@ -438,7 +456,7 @@ export default function LoginPage() {
             <div className="mt-5 pt-4 border-t border-slate-800/80 space-y-2 text-center">
               <button
                 type="button"
-                onClick={() => performLogin(activeRole, activeRole.email)}
+                onClick={() => performLogin(activeRole.email, activeRole.defaultPass)}
                 className="w-full py-2 px-3 rounded-xl bg-slate-900 hover:bg-slate-850 border border-slate-800 text-[11px] font-bold text-indigo-300 hover:text-white transition-all flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Sparkles className="w-3.5 h-3.5 text-indigo-400" />

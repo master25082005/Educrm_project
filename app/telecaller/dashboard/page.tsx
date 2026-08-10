@@ -19,6 +19,11 @@ import {
 import { FaWhatsapp } from "react-icons/fa";
 import { cn } from "@/lib/utils/cn";
 import { supabase } from "@/lib/supabase";
+import {
+  getTelecallerDashboardStats,
+  getCallQueue,
+  getFollowUps,
+} from "@/app/telecaller/actions";
 
 const DEFAULT_DATE_RANGE = "May 16 – May 22, 2025";
 
@@ -89,261 +94,95 @@ export default function Dashboard() {
   const fetchDashboardData = async () => {
     try {
       setError(null);
-
-      // 1. Fetch statistics
-      let totalCalls = 0;
-      let connectedCalls = 0;
-      let newLeads = 0;
-      let followUps = 0;
-      let conversions = 0;
-
-      try {
-        const [
-          totalCallsRes,
-          connectedCallsRes,
-          newLeadsRes,
-          followUpsRes,
-          conversionsRes,
-        ] = await Promise.all([
-          supabase.from('calls').select('*', { count: 'exact', head: true }),
-          supabase.from('calls').select('*', { count: 'exact', head: true }).eq('outcome', 'Answered'),
-          supabase.from('leads').select('*', { count: 'exact', head: true }).eq('status', 'New Leads'),
-          supabase.from('follow_ups').select('*', { count: 'exact', head: true }).in('status', ['Pending', 'Upcoming', 'Overdue']),
-          supabase.from('leads').select('*', { count: 'exact', head: true }).eq('status', 'Converted'),
-        ]);
-
-        totalCalls = totalCallsRes.count || 0;
-        connectedCalls = connectedCallsRes.count || 0;
-        newLeads = newLeadsRes.count || 0;
-        followUps = followUpsRes.count || 0;
-        conversions = conversionsRes.count || 0;
-      } catch (statsErr) {
-        console.warn("Calls stats fetch failed, falling back to mock call stats & fetching leads/follow_ups:", statsErr);
-        totalCalls = 145;
-        connectedCalls = 92;
-        // Fetch existing tables individually since they do exist
-        try {
-          const { count: nl } = await supabase.from('leads').select('*', { count: 'exact', head: true }).eq('status', 'New Leads');
-          newLeads = nl || 0;
-        } catch (e) {}
-        try {
-          const { count: fu } = await supabase.from('follow_ups').select('*', { count: 'exact', head: true }).in('status', ['Pending', 'Upcoming', 'Overdue']);
-          followUps = fu || 0;
-        } catch (e) {}
-        try {
-          const { count: cv } = await supabase.from('leads').select('*', { count: 'exact', head: true }).eq('status', 'Converted');
-          conversions = cv || 0;
-        } catch (e) {}
-      }
-
-      const conversionRate = totalCalls > 0 ? parseFloat(((conversions / totalCalls) * 100).toFixed(1)) : 0;
-
-      setStats(prev => ({
-        ...prev,
-        totalCalls,
-        connectedCalls,
-        newLeads,
-        followUps,
-        conversions,
-        conversionRate,
-      }));
-
-      // 2. Fetch calls in range for Call Activity and Call Outcomes
-      let callsData: any[] = [];
-      try {
-        const { data, error: callsErr } = await supabase
-          .from('calls')
-          .select('created_at, outcome')
-          .gte('created_at', `${fromDateInput}T00:00:00.000Z`)
-          .lte('created_at', `${toDateInput}T23:59:59.999Z`);
-
-        if (callsErr) throw callsErr;
-        callsData = data || [];
-      } catch (e) {
-        console.warn("Calls activity fetch failed, using mock range data:", e);
-        // Fill callsData with mock dates in range
-        callsData = [
-          { created_at: new Date().toISOString(), outcome: 'Answered' },
-          { created_at: new Date(Date.now() - 86400000).toISOString(), outcome: 'Answered' },
-          { created_at: new Date(Date.now() - 86400000 * 2).toISOString(), outcome: 'Missed' },
-          { created_at: new Date(Date.now() - 86400000 * 3).toISOString(), outcome: 'Answered' },
-          { created_at: new Date(Date.now() - 86400000 * 4).toISOString(), outcome: 'Ringing' }
-        ];
-      }
-
-      // Group weekly call activity
-      const daysOfWeek = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-      const dailyCounts: { [key: string]: number } = { Mon: 0, Tue: 0, Wed: 0, Thu: 0, Fri: 0, Sat: 0, Sun: 0 };
-      callsData.forEach(c => {
-        const d = new Date(c.created_at);
-        const dayName = daysOfWeek[d.getDay()];
-        if (dayName in dailyCounts) {
-          dailyCounts[dayName]++;
-        }
-      });
-      setWeeklyActivity([
-        { day: "Mon", calls: dailyCounts.Mon },
-        { day: "Tue", calls: dailyCounts.Tue },
-        { day: "Wed", calls: dailyCounts.Wed },
-        { day: "Thu", calls: dailyCounts.Thu },
-        { day: "Fri", calls: dailyCounts.Fri },
-        { day: "Sat", calls: dailyCounts.Sat },
-        { day: "Sun", calls: dailyCounts.Sun },
+      const [statsResult, queueResult, followUpsResult] = await Promise.all([
+        getTelecallerDashboardStats({ from: fromDateInput, to: toDateInput }),
+        getCallQueue(),
+        getFollowUps(),
       ]);
 
-      // Calculate Call Outcomes Pct
-      let answeredCount = 0;
-      let missedCount = 0;
-      let ringingCount = 0;
-      callsData.forEach(c => {
-        if (c.outcome === 'Answered') {
-          answeredCount++;
-        } else if (c.outcome === 'Missed' || c.outcome === 'No Answer') {
-          missedCount++;
-        } else {
-          ringingCount++;
-        }
-      });
-      const periodTotalCalls = callsData.length;
-      if (periodTotalCalls > 0) {
-        setOutcomes({
-          answeredPct: Math.round((answeredCount / periodTotalCalls) * 100),
-          missedPct: Math.round((missedCount / periodTotalCalls) * 100),
-          ringingPct: Math.round((ringingCount / periodTotalCalls) * 100),
-          totalCalls: periodTotalCalls,
-        });
-      } else {
-        setOutcomes({ answeredPct: 0, missedPct: 0, ringingPct: 0, totalCalls: 0 });
+      if (statsResult.success && statsResult.stats) {
+        setStats(prev => ({
+          ...prev,
+          ...statsResult.stats,
+        }));
+        if (statsResult.weeklyActivity) setWeeklyActivity(statsResult.weeklyActivity);
+        if (statsResult.funnelData) setFunnelData(statsResult.funnelData);
+        if (statsResult.outcomes) setOutcomes(statsResult.outcomes);
+      } else if (!statsResult.success) {
+        setError(statsResult.error || "Failed to load telecaller dashboard stats.");
       }
 
-      // 3. Fetch Lead Conversion Funnel counts
-      const { data: leadsData, error: leadsErr } = await supabase
-        .from('leads')
-        .select('status');
-
-      if (leadsErr) throw leadsErr;
-
-      const funnelCounts: { [key: string]: number } = { 'New Leads': 0, 'Contacted': 0, 'Interested': 0, 'Converted': 0 };
-      leadsData?.forEach(l => {
-        if (l.status in funnelCounts) {
-          funnelCounts[l.status]++;
-        }
-      });
-
-      const maxVal = funnelCounts['New Leads'] || 1;
-      setFunnelData([
-        { label: "New Leads", val: funnelCounts['New Leads'], pct: "100%", color: "bg-[#38BDF8]" },
-        { label: "Contacted", val: funnelCounts['Contacted'], pct: `${Math.round((funnelCounts['Contacted'] / maxVal) * 100)}%`, color: "bg-[#4F46E5]" },
-        { label: "Interested", val: funnelCounts['Interested'], pct: `${Math.round((funnelCounts['Interested'] / maxVal) * 100)}%`, color: "bg-amber-500" },
-        { label: "Converted", val: funnelCounts['Converted'], pct: `${Math.round((funnelCounts['Converted'] / maxVal) * 100)}%`, color: "bg-emerald-500" },
-      ]);
-
-      // 4. Today's Call Queue (Missed, Ringing, No Answer or Pending calls)
-      let queueData: any[] = [];
-      try {
-        const { data, error: queueErr } = await supabase
-          .from('calls')
-          .select(`
-            id,
-            outcome,
-            created_at,
-            lead_id,
-            leads (
-              name,
-              phone,
-              course
-            )
-          `)
-          .in('outcome', ['Ringing', 'Missed', 'Ringing / No Ans', 'No Answer'])
-          .order('created_at', { ascending: false })
-          .limit(5);
-
-        if (queueErr) throw queueErr;
-        queueData = data || [];
-      } catch (e) {
-        console.warn("Queue data fetch failed, fallback to querying leads:", e);
-        try {
-          const { data: activeLeads } = await supabase
-            .from('leads')
-            .select('id, name, phone, course, created_at')
-            .eq('status', 'Contacted')
-            .limit(5);
-          
-          if (activeLeads) {
-            queueData = activeLeads.map(l => ({
-              id: `q-${l.id}`,
-              outcome: 'Ringing',
-              created_at: l.created_at || new Date().toISOString(),
-              leads: l
-            }));
-          }
-        } catch (leadsErr) {}
+      if (queueResult.success && queueResult.calls) {
+        setCallQueue(
+          queueResult.calls.slice(0, 5).map((q: any) => {
+            const leadObj = getSingleValue(q.leads);
+            return {
+              id: q.id,
+              name: leadObj?.name || "Unknown",
+              phone: leadObj?.phone || "-",
+              course: leadObj?.course || "-",
+              time: new Date(q.created_at).toLocaleDateString("en-US", {
+                month: "short",
+                day: "numeric",
+                hour: "numeric",
+                minute: "2-digit",
+                hour12: true,
+              }),
+              status: q.outcome,
+            };
+          })
+        );
       }
 
-      setCallQueue(queueData.map(q => {
-        const leadObj = getSingleValue(q.leads);
-        return {
-          id: q.id,
-          name: leadObj?.name || "Unknown",
-          phone: leadObj?.phone || "-",
-          course: leadObj?.course || "-",
-          time: new Date(q.created_at).toLocaleDateString('en-US', {
-            month: 'short',
-            day: 'numeric',
-            hour: 'numeric',
-            minute: '2-digit',
-            hour12: true
-          }),
-          status: q.outcome
-        };
-      }));
-
-      // 5. Fetch upcoming follow ups
-      const { data: followUpsData, error: followUpsErr } = await supabase
-        .from('follow_ups')
-        .select(`
-          id,
-          remarks,
-          scheduled_at,
-          leads (
-            name,
-            course
-          )
-        `)
-        .in('status', ['Pending', 'Upcoming'])
-        .order('scheduled_at', { ascending: true })
-        .limit(5);
-
-      if (followUpsErr) throw followUpsErr;
-
-      setUpcomingFollowUps(followUpsData?.map(f => {
-        const leadObj = getSingleValue(f.leads);
-        const schedDate = new Date(f.scheduled_at);
+      if (followUpsResult.success && followUpsResult.followUps) {
         const today = new Date();
         const tomorrow = new Date(today);
         tomorrow.setDate(tomorrow.getDate() + 1);
 
-        let timeStr = "";
-        if (schedDate.toDateString() === today.toDateString()) {
-          timeStr = `Today, ${schedDate.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })}`;
-        } else if (schedDate.toDateString() === tomorrow.toDateString()) {
-          timeStr = `Tomorrow, ${schedDate.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })}`;
-        } else {
-          timeStr = schedDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true });
-        }
+        setUpcomingFollowUps(
+          followUpsResult.followUps
+            .filter((f: any) => f.status === "Pending" || f.status === "Upcoming")
+            .slice(0, 5)
+            .map((f: any) => {
+              const leadObj = getSingleValue(f.leads);
+              const schedDate = new Date(f.scheduled_at);
 
-        return {
-          id: f.id,
-          name: leadObj?.name || "Unknown",
-          course: leadObj?.course || "-",
-          time: timeStr,
-          notes: f.remarks || "No notes"
-        };
-      }) || []);
+              let timeStr = "";
+              if (schedDate.toDateString() === today.toDateString()) {
+                timeStr = `Today, ${schedDate.toLocaleTimeString("en-US", {
+                  hour: "numeric",
+                  minute: "2-digit",
+                  hour12: true,
+                })}`;
+              } else if (schedDate.toDateString() === tomorrow.toDateString()) {
+                timeStr = `Tomorrow, ${schedDate.toLocaleTimeString("en-US", {
+                  hour: "numeric",
+                  minute: "2-digit",
+                  hour12: true,
+                })}`;
+              } else {
+                timeStr = schedDate.toLocaleDateString("en-US", {
+                  month: "short",
+                  day: "numeric",
+                  hour: "numeric",
+                  minute: "2-digit",
+                  hour12: true,
+                });
+              }
 
+              return {
+                id: f.id,
+                name: leadObj?.name || "Unknown",
+                course: leadObj?.course || "-",
+                time: timeStr,
+                notes: f.remarks || "No notes",
+              };
+            })
+        );
+      }
     } catch (err: any) {
       console.error("Error loading dashboard data:", err);
-      setError(err.message || "Failed to load dashboard data from Supabase.");
+      setError(err.message || "Failed to load dashboard data.");
     } finally {
       setLoading(false);
     }

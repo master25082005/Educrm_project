@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from 'react';
-import { supabase, STUDENT_ID } from '@/lib/supabase';
+import { fetchStudyMaterials } from '../actions';
 import { Loader2 } from 'lucide-react';
 import Link from 'next/link';
 import { jsPDF } from 'jspdf';
@@ -59,23 +59,20 @@ export default function StudyMaterialsPage() {
   useEffect(() => {
     const fetchMaterials = async () => {
       setLoading(true);
-      const { data } = await supabase
-        .from('study_materials')
-        .select('*')
-        .order('created_at', { ascending: false });
+      const { materials: data } = await fetchStudyMaterials();
       if (data) {
         setMaterials(data.map((m: any) => ({
-          id: m.id,
+          id: String(m.id),
           name: m.title,
           description: m.subject || '',
           course: m.course || '',
           semester: m.batch || 'General',
-          fileType: m.type as 'PDF' | 'PPT' | 'Video' | 'DOC' | 'ZIP',
+          fileType: (m.type || 'PDF') as 'PDF' | 'PPT' | 'Video' | 'DOC' | 'ZIP',
           uploadedBy: m.uploaded_by || 'Faculty',
           uploadedRole: 'Faculty',
           avatarColor: 'bg-indigo-100 text-indigo-700',
-          uploadedOn: m.upload_date || new Date(m.created_at).toLocaleDateString(),
-          uploadedTime: new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          uploadedOn: m.upload_date || (m.created_at ? new Date(m.created_at).toLocaleDateString() : 'N/A'),
+          uploadedTime: m.created_at ? new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'N/A',
           downloads: 0,
         })));
       }

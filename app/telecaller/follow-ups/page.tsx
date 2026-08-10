@@ -16,6 +16,7 @@ import {
 import Link from "next/link";
 import { cn } from "@/lib/utils/cn";
 import { supabase } from "@/lib/supabase";
+import { getFollowUps, scheduleFollowUp, updateFollowUpAction, getMyLeads, convertLeadAction } from "@/app/telecaller/actions";
 
 // Inlined CSV Exporter utility
 const exportToCSV = (
@@ -154,54 +155,19 @@ export default function FollowUpsPage() {
   const fetchFollowUps = async () => {
     try {
       setError(null);
+      const [fuResult, leadsResult] = await Promise.all([
+        getFollowUps(),
+        getMyLeads(),
+      ]);
 
-      // Primary query with relation join
-      let { data, error: fetchErr } = await supabase
-        .from("follow_ups")
-        .select(`
-          id,
-          scheduled_at,
-          type,
-          status,
-          remarks,
-          history,
-          lead_id,
-          leads (
-            id,
-            name,
-            phone,
-            email,
-            course,
-            source,
-            status
-          )
-        `)
-        .order("scheduled_at", { ascending: true });
+      if (!fuResult.success) throw new Error(fuResult.error || "Failed to load follow-ups.");
+      if (!leadsResult.success) throw new Error(leadsResult.error || "Failed to load assigned leads.");
 
-      // Fallback query if relation join or PostgREST error occurs
-      if (fetchErr) {
-        console.warn("Primary join query notice, attempting flat query fallback:", fetchErr);
-        const { data: flatData } = await supabase
-          .from("follow_ups")
-          .select("id, scheduled_at, type, status, remarks, history, lead_id")
-          .order("scheduled_at", { ascending: true });
-
-        if (flatData) {
-          data = flatData as any;
-        }
-      }
-
-      // Fetch any leads with status 'Follow up' to ensure complete real-time sync
-      const { data: fuLeads } = await supabase
-        .from("leads")
-        .select("id, name, phone, email, course, source, status, created_at")
-        .eq("status", "Follow up");
-
-      const existingLeadIdsInFU = new Set<string>();
       const mappedList: FollowUpItem[] = [];
+      const existingLeadIdsInFU = new Set<string>();
 
-      if (data && data.length > 0) {
-        data.forEach((f: any) => {
+      if (fuResult.followUps) {
+        fuResult.followUps.forEach((f: any) => {
           const leadObj = getSingleValue(f.leads);
           const lId = f.lead_id ? String(f.lead_id) : leadObj?.id ? String(leadObj.id) : undefined;
           if (lId) existingLeadIdsInFU.add(lId);
@@ -242,8 +208,9 @@ export default function FollowUpsPage() {
         });
       }
 
-      // Include leads with 'Follow up' status that do not have an explicit follow_ups row yet
-      if (fuLeads && fuLeads.length > 0) {
+      // Include assigned leads with status 'Follow up' that do not have an explicit follow_ups record yet
+      if (leadsResult.leads) {
+        const fuLeads = leadsResult.leads.filter((l: any) => l.status === "Follow up");
         fuLeads.forEach((l: any) => {
           const lIdStr = String(l.id);
           if (!existingLeadIdsInFU.has(lIdStr)) {
@@ -489,46 +456,40 @@ export default function FollowUpsPage() {
         if (currentFU.leadId) {
           const leadIdNum = parseInt(currentFU.leadId, 10);
           const targetLeadId = isNaN(leadIdNum) ? currentFU.leadId : leadIdNum;
-          const { data: newFU, error: insErr } = await supabase
-            .from("follow_ups")
-            .insert({
-              lead_id: targetLeadId,
-              scheduled_at: schedDateTime.toISOString(),
-              type: newChannel,
-              status: newStatus,
-              remarks: newRemarks,
-              history: updatedHistory,
-            })
-            .select("id")
-            .single();
+          const res = await scheduleFollowUp({
+            leadId: targetLeadId,
+            scheduledAt: schedDateTime.toISOString(),
+            type: newChannel,
+            remarks: newRemarks,
+          });
 
-          if (!insErr && newFU) {
-            setSelectedLeadId(String(newFU.id));
+          if (!res.success) throw new Error(res.error || "Failed to schedule follow-up");
+          if (res.followUp) {
+            setSelectedLeadId(String(res.followUp.id));
           }
         }
       } else {
-        const { error: upErr } = await supabase
-          .from("follow_ups")
-          .update({
-            scheduled_at: schedDateTime.toISOString(),
-            type: newChannel,
-            status: newStatus,
-            remarks: newRemarks,
-            history: updatedHistory,
-          })
-          .eq("id", selectedLeadId);
-        if (upErr) console.error("Error updating follow_ups:", upErr);
+        const res = await updateFollowUpAction({
+          followUpId: selectedLeadId,
+          scheduledAt: schedDateTime.toISOString(),
+          type: newChannel,
+          status: newStatus,
+          remarks: newRemarks,
+          history: updatedHistory,
+        });
+
+        if (!res.success) throw new Error(res.error || "Failed to update follow-up log");
       }
 
-      triggerToast("Follow up log saved in real time!");
+      triggerToast("Follow up log saved successfully!");
       setNewRemarks("");
       setNewDate("");
       setNewTime("");
 
       await fetchFollowUps();
     } catch (err: any) {
-      console.error("Notice updating follow-up log:", err);
-      triggerToast("Log updated successfully!");
+      console.error("Error updating follow-up log:", err);
+      triggerToast(`Failed: ${err.message || "Unknown error"}`);
     }
   };
 
@@ -544,36 +505,16 @@ export default function FollowUpsPage() {
     try {
       triggerToast(`Converting ${leadName}...`);
 
-      const rawLeadId = currentFU.leadId || (fuId.startsWith("lead-fu-") ? fuId.replace("lead-fu-", "") : null);
-      const leadIdNum = rawLeadId ? parseInt(rawLeadId, 10) : NaN;
+      if (currentFU.leadId) {
+        const leadIdNum = parseInt(currentFU.leadId, 10);
+        const targetLeadId = isNaN(leadIdNum) ? currentFU.leadId : leadIdNum;
 
-      // 1. Update existing follow_ups record OR insert new follow_ups record with status 'Completed'
-      if (fuId && !fuId.startsWith("lead-fu-")) {
-        const { error: fuErr } = await supabase
-          .from("follow_ups")
-          .update({ status: "Completed" })
-          .eq("id", fuId);
-        if (fuErr) console.error("Real-time follow_ups update error:", fuErr);
-      } else if (!isNaN(leadIdNum)) {
-        const { error: insErr } = await supabase
-          .from("follow_ups")
-          .insert({
-            lead_id: leadIdNum,
-            status: "Completed",
-            type: currentFU.type || "Call",
-            remarks: "Converted lead",
-            scheduled_at: new Date().toISOString(),
-          });
-        if (insErr) console.error("Real-time follow_ups insert error:", insErr);
-      }
+        const res = await convertLeadAction({
+          followUpId: fuId,
+          leadId: targetLeadId,
+        });
 
-      // 2. Update linked lead status to 'Converted' in leads table
-      if (!isNaN(leadIdNum)) {
-        const { error: leadErr } = await supabase
-          .from("leads")
-          .update({ status: "Converted" })
-          .eq("id", leadIdNum);
-        if (leadErr) console.error("Real-time leads update error:", leadErr);
+        if (!res.success) throw new Error(res.error || "Failed to convert lead.");
       }
 
       triggerToast(`Converted ${leadName} successfully!`);

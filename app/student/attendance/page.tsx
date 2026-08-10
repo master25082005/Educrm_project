@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useMemo, useEffect } from 'react';
-import { supabase, STUDENT_ID } from '@/lib/supabase';
+import { fetchStudentAttendance } from '../actions';
 import { Loader2 } from 'lucide-react';
 import Link from 'next/link';
 import {
@@ -52,13 +52,9 @@ export default function AttendancePage() {
   useEffect(() => {
     const fetchAttendance = async () => {
       setLoading(true);
-      const { data } = await supabase
-        .from('attendance_records')
-        .select('*')
-        .eq('student_id', STUDENT_ID)
-        .order('created_at', { ascending: false });
-      if (data) {
-        setRecords(data.map((r: any) => ({
+      const result = await fetchStudentAttendance();
+      if (result.records) {
+        setRecords(result.records.map((r: any) => ({
           id: r.id,
           date: r.date,
           day: r.day,

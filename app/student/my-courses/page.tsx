@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState, useEffect } from 'react';
-import { supabase, STUDENT_ID } from '@/lib/supabase';
+import { supabase } from '@/lib/supabase';
+import { fetchStudentCourses } from '../actions';
 import { Loader2 } from 'lucide-react';
 import Link from 'next/link';
 import { jsPDF } from 'jspdf';
@@ -161,12 +162,9 @@ export default function MyCoursesPage() {
   useEffect(() => {
     const fetchCourses = async () => {
       setLoading(true);
-      const { data: enrolled } = await supabase
-        .from('enrolled_courses')
-        .select('*, batch:batches(*)')
-        .eq('student_id', STUDENT_ID);
-      if (enrolled) {
-        setCourses(enrolled.map((ec: any, idx: number) => ({
+      const result = await fetchStudentCourses();
+      if (result.courses) {
+        setCourses(result.courses.map((ec: any, idx: number) => ({
           id: idx + 1,
           title: ec.batch?.title || 'Course',
           code: ec.batch?.code || '',

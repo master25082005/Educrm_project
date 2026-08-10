@@ -10,7 +10,15 @@ export async function createSupabaseServerClient() {
     {
       cookies: {
         getAll() {
-          return cookieStore.getAll();
+          const allCookies = cookieStore.getAll();
+          console.log("[createSupabaseServerClient] --- COOKIE AUDIT ---");
+          console.log(`Total cookies found: ${allCookies.length}`);
+          allCookies.forEach(cookie => {
+            const isSb = cookie.name.startsWith("sb-");
+            console.log(`[Cookie] Name: "${cookie.name}", Length: ${cookie.value.length}${isSb ? " (Starts with sb-)" : ""}`);
+          });
+          console.log("-----------------------------------------");
+          return allCookies;
         },
         setAll(
           cookiesToSet: {

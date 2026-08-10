@@ -2,7 +2,8 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
-import { supabase, STUDENT_ID } from '@/lib/supabase';
+import { supabase } from '@/lib/supabase';
+import { fetchStudentSupportTickets, createSupportTicket, updateTicketStatus as updateTicketStatusAction } from '../actions';
 import { Loader2 } from 'lucide-react';
 import {
   MessageCircle,
@@ -45,8 +46,7 @@ const DEFAULT_TICKETS: SupportTicket[] = [
     status: 'Open',
     lastUpdated: new Date().toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' }),
     lastUpdatedTime: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    student_id: STUDENT_ID,
-    requester_name: 'Ramesh Sharma',
+    requester_name: 'Student',
     institute_name: 'Main Campus'
   },
   {
@@ -59,8 +59,7 @@ const DEFAULT_TICKETS: SupportTicket[] = [
     status: 'In Progress',
     lastUpdated: new Date(Date.now() - 86400000).toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' }),
     lastUpdatedTime: '02:15 PM',
-    student_id: STUDENT_ID,
-    requester_name: 'Ramesh Sharma',
+    requester_name: 'Student',
     institute_name: 'Main Campus'
   },
   {
@@ -73,8 +72,7 @@ const DEFAULT_TICKETS: SupportTicket[] = [
     status: 'Resolved',
     lastUpdated: new Date(Date.now() - 86400000 * 3).toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' }),
     lastUpdatedTime: '11:00 AM',
-    student_id: STUDENT_ID,
-    requester_name: 'Ramesh Sharma',
+    requester_name: 'Student',
     institute_name: 'Main Campus'
   }
 ];
@@ -129,11 +127,7 @@ export default function SupportTicketsPage() {
     setTickets(localList);
 
     try {
-      const { data, error } = await supabase
-        .from('support_tickets')
-        .select('*')
-        .or(`student_id.eq.${STUDENT_ID},student_id.is.null`)
-        .order('created_at', { ascending: false });
+      const { tickets: data, error } = await fetchStudentSupportTickets();
 
       if (!error && data && data.length > 0) {
         const mapped: SupportTicket[] = data.map((t: any) => ({
@@ -146,8 +140,8 @@ export default function SupportTicketsPage() {
           status: t.status || 'Open',
           lastUpdated: new Date(t.updated_at || t.created_at || Date.now()).toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' }),
           lastUpdatedTime: new Date(t.updated_at || t.created_at || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          student_id: t.student_id || STUDENT_ID,
-          requester_name: t.requester_name || t.requester || 'Ramesh Sharma',
+          student_id: t.student_id,
+          requester_name: t.requester_name || t.requester || 'Student',
           institute_name: t.institute_name || t.institute || 'Main Campus'
         }));
 
@@ -200,8 +194,7 @@ export default function SupportTicketsPage() {
       status: 'Open',
       lastUpdated: now.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' }),
       lastUpdatedTime: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      student_id: STUDENT_ID,
-      requester_name: 'Ramesh Sharma',
+      requester_name: 'Student',
       institute_name: 'Main Campus'
     };
 
@@ -212,17 +205,15 @@ export default function SupportTicketsPage() {
       return updated;
     });
 
-    // 2. Attempt background insert into Supabase
+    // 2. Server action insert for authenticated student
     try {
-      await supabase.from('support_tickets').insert({
-        student_id: STUDENT_ID,
+      await createSupportTicket({
         ticket_number: ticketNumber,
         subject: newSubject.trim(),
         description: newDescription.trim(),
         category: newCategory,
         priority: newPriority,
-        status: 'Open',
-        requester_name: 'Ramesh Sharma',
+        requester_name: 'Student',
         institute_name: 'Main Campus'
       });
     } catch (err) {
@@ -245,7 +236,7 @@ export default function SupportTicketsPage() {
     });
 
     try {
-      await supabase.from('support_tickets').update({ status: newStatus }).eq('ticket_number', ticketId);
+      await updateTicketStatusAction(ticketId, newStatus);
     } catch (err) {
       console.warn('Database update skipped:', err);
     }

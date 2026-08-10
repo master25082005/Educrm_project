@@ -32,7 +32,8 @@ import {
   Trash2,
   Loader2
 } from 'lucide-react';
-import { supabase, STUDENT_ID } from '@/lib/supabase';
+import { supabase } from '@/lib/supabase';
+import { fetchStudentDocuments, uploadStudentDocument, deleteStudentDocument } from '../actions';
 
 interface DocumentItem {
   id: string;
@@ -164,11 +165,7 @@ export default function DocumentsPage() {
     setDocuments(localDocs);
 
     try {
-      const { data, error } = await supabase
-        .from('student_documents')
-        .select('*')
-        .or(`student_id.eq.${STUDENT_ID},student_id.is.null`)
-        .order('created_at', { ascending: false });
+      const { documents: data, error } = await fetchStudentDocuments();
 
       if (!error && data && data.length > 0) {
         const mapped: DocumentItem[] = data.map((item: any) => ({
@@ -321,24 +318,23 @@ export default function DocumentsPage() {
       return updated;
     });
 
-    // 2. Attempt background insert to Supabase if database table exists
+    // 2. Server action insert for authenticated student
     try {
       const newDocRecord = {
         id: docId,
-        student_id: STUDENT_ID,
         name: uploadDocName.trim(),
         subtext: `${uploadCategory} Document`,
         category: uploadCategory,
         file_type: ext,
         academic_year: uploadAcademicYear,
-        uploaded_by: "Ramesh Sharma",
+        uploaded_by: "Student",
         uploaded_role: "You",
         avatar_color: "bg-indigo-100 text-indigo-700",
         size: fileSizeText,
         downloads_count: 0
       };
 
-      await supabase.from('student_documents').insert([newDocRecord]);
+      await uploadStudentDocument(newDocRecord);
     } catch (err) {
       console.warn('Database sync skipped, saved locally:', err);
     } finally {
@@ -367,7 +363,7 @@ export default function DocumentsPage() {
     });
 
     try {
-      await supabase.from('student_documents').delete().eq('id', id);
+      await deleteStudentDocument(id);
     } catch (err) {
       console.warn('Database delete skipped:', err);
     }

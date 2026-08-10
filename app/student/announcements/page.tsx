@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import type { Announcement } from '@/lib/supabase';
+import { fetchAnnouncements } from '../actions';
 
 export default function AnnouncementsPage() {
   const [activeTab, setActiveTab] = useState<'All' | 'Important' | 'General' | 'Academic' | 'Events' | 'Exams' | 'Placements'>('All');
@@ -18,10 +19,7 @@ export default function AnnouncementsPage() {
   useEffect(() => {
     const fetch = async () => {
       setLoading(true);
-      const { data } = await supabase
-        .from('announcements')
-        .select('*')
-        .order('created_at', { ascending: false });
+      const { announcements: data } = await fetchAnnouncements();
       setAnnouncements(data || []);
       setLoading(false);
     };

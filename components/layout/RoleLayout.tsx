@@ -68,69 +68,53 @@ function buildGrid(year: number, month: number): (number | null)[] {
   return cells;
 }
 
-export default function RoleLayout({ children }: { children: React.ReactNode }) {
+export default function RoleLayout({
+  children,
+  userProfile
+}: {
+  children: React.ReactNode;
+  userProfile?: {
+    name: string;
+    role: string;
+    avatarUrl?: string;
+  };
+}) {
   const pathname = usePathname();
   const router = useRouter();
   const setUser = useAuthStore((state) => state.setUser);
   const { sidebarOpen, toggleSidebar } = useUIStore();
-  const authUser = useAuthStore((state) => state.user);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [userSession, setUserSession] = useState<{
-    name?: string;
-    email?: string;
-    role?: string;
-    avatar?: string;
-  } | null>(null);
-
   const [isAuthVerified, setIsAuthVerified] = useState(() => {
     if (typeof window !== "undefined") {
-      return !!(localStorage.getItem("crm_user") || localStorage.getItem("telecaller_session"));
+      return !!(localStorage.getItem("crm_user_role") || localStorage.getItem("telecaller_session"));
     }
     return true;
   });
 
-  // Load user session from local storage or auth store
-  useEffect(() => {
-    const loadSession = () => {
-      if (typeof window !== "undefined") {
-        try {
-          const raw = localStorage.getItem("crm_user") || localStorage.getItem("educrm_auth_user") || localStorage.getItem("telecaller_session");
-          if (raw) {
-            const parsed = JSON.parse(raw);
-            if (parsed && (parsed.name || parsed.email)) {
-              setUserSession(parsed);
-              return;
-            }
-          }
-        } catch (e) {}
-        setUserSession(null);
-      }
-    };
-
-    loadSession();
-
-    const handleSync = () => loadSession();
-    window.addEventListener("storage", handleSync);
-    window.addEventListener("user_profile_updated", handleSync);
-
-    return () => {
-      window.removeEventListener("storage", handleSync);
-      window.removeEventListener("user_profile_updated", handleSync);
-    };
-  }, [pathname]);
-
   // Authentication protection check
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      const crmUser = localStorage.getItem("crm_user");
-      const tcSession = localStorage.getItem("telecaller_session");
-      if (!crmUser && !tcSession) {
-        setIsAuthVerified(false);
-        router.replace("/login");
-        return;
+    async function verifyAuth() {
+      if (typeof window !== "undefined") {
+        try {
+          const { data: { user } } = await supabase.auth.getUser();
+          if (!user) {
+            console.log("[RoleLayout] No Supabase user found. Clearing credentials and redirecting to login.");
+            localStorage.removeItem("crm_user_role");
+            localStorage.removeItem("crm_user");
+            localStorage.removeItem("educrm_auth_user");
+            setIsAuthVerified(false);
+            router.replace("/login");
+            return;
+          }
+          setIsAuthVerified(true);
+        } catch (e) {
+          console.error("[RoleLayout] Auth check failed:", e);
+          setIsAuthVerified(false);
+          router.replace("/login");
+        }
       }
-      setIsAuthVerified(true);
     }
+    verifyAuth();
   }, [pathname, router]);
 
   // States for Date Range Selector
@@ -186,6 +170,7 @@ export default function RoleLayout({ children }: { children: React.ReactNode }) 
 
   const handleLogout = async () => {
     if (typeof window !== "undefined") {
+      localStorage.removeItem("crm_user_role");
       localStorage.removeItem("crm_user");
       localStorage.removeItem("telecaller_session");
       localStorage.removeItem("student_id");
@@ -271,12 +256,21 @@ export default function RoleLayout({ children }: { children: React.ReactNode }) 
   const currentRole = matchedRole || (pathname.startsWith("/student") ? ROLES.ACADEMY_STUDENT : ROLES.ACCOUNTANT);
 
   const dashboardTitle = roleTitles[currentRole] || "Dashboard";
-  const defaultDetails = roleUsernames[currentRole] || { name: "User", shortName: "User", label: "Dashboard", initials: "US", overviewText: "portal" };
+  
+  const resolvedName = userProfile?.name || roleUsernames[currentRole]?.name || "User";
+  const resolvedRole = userProfile?.role || roleUsernames[currentRole]?.label || "Dashboard";
 
-  const displayName = userSession?.name || authUser?.name || authUser?.user_metadata?.full_name || defaultDetails.name;
-  const shortName = displayName.trim() ? displayName.trim().split(" ")[0] : defaultDetails.shortName;
-  const userRoleLabel = userSession?.role || authUser?.role || defaultDetails.label;
-  const avatarUrl = userSession?.avatar || authUser?.avatar || roleAvatars[currentRole] || "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150";
+  const userDetails = {
+    name: resolvedName,
+    shortName: userProfile?.name ? userProfile.name.split(" ")[0] : (roleUsernames[currentRole]?.shortName || "User"),
+    label: resolvedRole,
+    initials: userProfile?.name
+      ? userProfile.name.split(" ").filter(Boolean).map(n => n[0]).join("").substring(0, 2).toUpperCase()
+      : (roleUsernames[currentRole]?.initials || "US"),
+    overviewText: roleUsernames[currentRole]?.overviewText || "portal"
+  };
+
+  const avatarUrl = userProfile?.avatarUrl || roleAvatars[currentRole] || "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150";
 
   if (!isAuthVerified) {
     return (
@@ -339,7 +333,7 @@ export default function RoleLayout({ children }: { children: React.ReactNode }) 
             <div className="hidden sm:flex flex-col justify-center text-left">
               <h2 className="text-[16px] font-bold text-[#1e1b4b] tracking-tight leading-none">{dashboardTitle}</h2>
               <p className="text-[10px] text-slate-400 mt-1 font-medium leading-none font-sans">
-                Welcome back, {shortName}! Here&apos;s your {defaultDetails.overviewText} overview.
+                Welcome back, {userDetails.shortName}! Here&apos;s your {userDetails.overviewText} overview.
               </p>
             </div>
           </div>
@@ -466,13 +460,13 @@ export default function RoleLayout({ children }: { children: React.ReactNode }) 
                 <div className="w-8 h-8 rounded-full overflow-hidden border border-slate-200 flex-shrink-0 flex items-center justify-center bg-slate-50">
                   <img
                     src={avatarUrl}
-                    alt={displayName}
+                    alt={userDetails.name}
                     className="w-full h-full object-cover"
                   />
                 </div>
                 <div className="hidden xl:flex flex-col text-left leading-none justify-center">
-                  <span className="text-[11px] font-bold text-[#1e1b4b] leading-tight">{displayName}</span>
-                  <span className="text-[9px] text-slate-400 font-semibold mt-0.5">{userRoleLabel}</span>
+                  <span className="text-[11px] font-bold text-[#1e1b4b] leading-tight">{userDetails.name}</span>
+                  <span className="text-[9px] text-slate-400 font-semibold mt-0.5">{userDetails.label}</span>
                 </div>
                 <Icons.ChevronDown className={cn("w-3 h-3 text-[#1e1b4b] hidden xl:block flex-shrink-0 transition-transform duration-200", showUserDropdown && "rotate-180")} />
               </button>
@@ -481,8 +475,8 @@ export default function RoleLayout({ children }: { children: React.ReactNode }) 
               {showUserDropdown && (
                 <div className="absolute right-0 top-full mt-2 w-44 bg-white border border-slate-200 rounded-xl shadow-xl py-1.5 z-50 animate-in fade-in slide-in-from-top-2 duration-150">
                   <div className="px-3.5 py-2 border-b border-slate-100">
-                    <p className="text-xs font-bold text-[#1e1b4b] leading-tight">{displayName}</p>
-                    <p className="text-[10px] text-slate-400 font-medium mt-0.5">{userRoleLabel}</p>
+                    <p className="text-xs font-bold text-[#1e1b4b] leading-tight">{userDetails.name}</p>
+                    <p className="text-[10px] text-slate-400 font-medium mt-0.5">{userDetails.label}</p>
                   </div>
                   <button
                     onClick={() => {
