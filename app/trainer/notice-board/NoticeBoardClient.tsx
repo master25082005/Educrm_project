@@ -31,7 +31,10 @@ import Pagination from "@/components/ui/Pagination";
 import EmptyState from "@/components/ui/EmptyState";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import UniversalFilterCard from "@/components/ui/UniversalFilterCard";
 import TrainerPageLayout from "@/components/ui/TrainerPageLayout";
+import DataTable from "@/components/ui/DataTable";
 import ListCard from "@/components/ui/ListCard";
 
 interface NoticeBoardClientProps {
@@ -199,7 +202,7 @@ export default function NoticeBoardClient({
   };
 
   return (
-    <TrainerPageLayout scrollable={false}>
+    <TrainerPageLayout scrollable={true} className="pb-8 pr-2">
       {/* Header section */}
       <PageHeader
         title="Notice Board"
@@ -216,65 +219,95 @@ export default function NoticeBoardClient({
       />
 
       {/* Top KPI Cards row */}
-      <div className="grid grid-cols-1 min-[400px]:grid-cols-2 lg:grid-cols-4 min-[1440px]:grid-cols-5 gap-5 flex-shrink-0 mb-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 mb-6 w-full flex-shrink-0">
         <KpiCard title="Total Notices" value={kpis.total} icon={FileText} color="text-[#613AF5]" bgColor="bg-[#F5F2FF]" />
         <KpiCard title="Published" value={kpis.published} icon={Send} color="text-emerald-600" bgColor="bg-emerald-50" />
         <KpiCard title="Scheduled" value={kpis.scheduled} icon={Clock} color="text-[#F59E0B]" bgColor="bg-[#FFF4E5]" />
         <KpiCard title="Archived" value={kpis.archived} icon={Briefcase} color="text-rose-600" bgColor="bg-rose-50" />
       </div>
 
-      {/* Grid container */}
-      <div className="flex-1 min-h-0 flex flex-col bg-white border border-[#e2e8f0] rounded-2xl shadow-sm overflow-hidden transition-all duration-300 hover:border-[#613AF5] hover:shadow-md">
-        {/* Search Toolbar */}
-        <div className="p-4 border-b border-[#e2e8f0] flex flex-wrap items-center justify-between gap-3 bg-white">
-          <div className="relative flex-1 min-w-[200px] max-w-sm">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#94A3B8]" />
-            <input
-              type="text"
-              value={searchVal}
-              onChange={(e) => setSearchVal(e.target.value)}
-              placeholder="Search notices..."
-              className="w-full pl-9 pr-4 py-2 bg-[#F8FAFC] border border-[#e2e8f0] rounded-xl text-[11.5px] font-semibold text-[#1E1B4B] placeholder:text-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] transition-all h-10"
-            />
-          </div>
-        </div>
+      {/* ── Unified Filter Card ─────────────────────────────────────── */}
+      <UniversalFilterCard
+        tabs={[
+          { id: "All", label: "All Notices" },
+          { id: "Published", label: "Published" },
+          { id: "Scheduled", label: "Scheduled" },
+          { id: "Archived", label: "Archived" },
+        ]}
+        activeTab={activeTab}
+        onTabChange={(tab) => {
+          setActiveTab(tab as NoticeStatusFilter);
+          setCurrentPage(1);
+        }}
+        searchPlaceholder="Search notices..."
+        searchValue={searchVal}
+        onSearchChange={(val) => {
+          setSearchVal(val);
+          setCurrentPage(1);
+        }}
+        searchAriaLabel="Search notices"
+        count={totalCount}
+        countLabel="Notices"
+      />
+      {/* ── End Unified Filter Card ────────────────────────────────────── */}
 
-        {/* Tab Filters */}
-        <div className="px-6 border-b border-[#e2e8f0] overflow-x-auto no-scrollbar bg-slate-50/10 flex-shrink-0">
-          <div className="flex items-center gap-6 flex-nowrap w-max">
-            {[
-              { name: "All", key: "All" },
-              { name: "Published", key: "Published" },
-              { name: "Scheduled", key: "Scheduled" },
-              { name: "Archived", key: "Archived" },
-            ].map((tab) => (
-              <button
-                key={tab.key}
-                onClick={() => {
-                  setActiveTab(tab.key as NoticeStatusFilter);
-                  setCurrentPage(1);
-                }}
-                className={cn(
-                  "py-3.5 text-[11px] font-extrabold relative transition-colors cursor-pointer border-b-[3px] border-transparent",
-                  activeTab === tab.key ? "text-[#613AF5] border-[#613AF5]" : "text-[#64748B] hover:text-[#1E1B4B]"
-                )}
-              >
-                {tab.name}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Scrollable list container */}
-        <div className="flex-grow overflow-y-auto p-4 space-y-3 bg-[#FAFBFD] no-scrollbar relative min-h-[200px]">
-          {isLoading && (
-            <div className="absolute inset-0 bg-white/60 backdrop-blur-xs flex items-center justify-center z-40 transition-opacity duration-200">
-              <div className="w-7 h-7 border-3 border-[#613AF5]/20 border-t-[#613AF5] rounded-full animate-spin" />
+      {/* ── Table & Pagination Container Card ─────────────────────────── */}
+      <div className="bg-white rounded-2xl border border-[#e2e8f0] shadow-sm overflow-hidden flex flex-col">
+        <DataTable
+          isLoading={isLoading}
+          hasData={noticesList.length > 0}
+          className="flex-grow"
+          emptyState={
+            <div className="flex flex-col items-center justify-center py-6 text-center w-full min-h-[360px] select-none bg-slate-50/20">
+              <div className="bg-white border border-[#E2E8F0] rounded-2xl p-8 max-w-[460px] w-full shadow-sm flex flex-col items-center justify-center animate-in fade-in duration-350">
+                <div className="w-16 h-16 rounded-full bg-[#F5F2FF] border border-[#613AF5]/15 flex items-center justify-center mb-5">
+                  <Megaphone className="w-7 h-7 text-[#613AF5]" />
+                </div>
+                
+                <h3 className="text-[16px] font-black text-[#1E1B4B] mb-2 leading-none">
+                  No Notices Found
+                </h3>
+                
+                <p className="text-[11.5px] font-semibold text-[#64748B] leading-relaxed mb-6 max-w-[320px]">
+                  Write a notice to inform your students about course milestones or general updates.
+                </p>
+                
+                <Button
+                  variant="primary"
+                  onClick={() => router.push("/trainer/notice-board/create")}
+                  leftIcon={<Plus className="w-3.5 h-3.5" />}
+                  className="shadow-sm hover:shadow-md transition-all duration-200 h-10 px-5 rounded-xl text-[11px] font-bold"
+                >
+                  Create Notice
+                </Button>
+              </div>
             </div>
-          )}
-
-          {noticesList.length > 0 ? (
-            noticesList.map((item) => {
+          }
+        >
+          <thead>
+            <tr className="bg-[#F8FAFC] border-b border-[#e2e8f0] text-[10px] font-extrabold text-[#64748B] uppercase tracking-wider select-none">
+              <th className="px-5 py-3 font-extrabold select-none text-left align-middle" style={{ minWidth: "260px" }}>
+                Notice Details
+              </th>
+              <th className="px-5 py-3 font-extrabold select-none text-center align-middle" style={{ minWidth: "140px", width: "140px" }}>
+                Category
+              </th>
+              <th className="px-5 py-3 font-extrabold select-none text-left align-middle" style={{ minWidth: "180px", width: "180px" }}>
+                Target Audience
+              </th>
+              <th className="px-5 py-3 font-extrabold select-none text-left align-middle" style={{ minWidth: "160px", width: "160px" }}>
+                Published On
+              </th>
+              <th className="px-5 py-3 font-extrabold select-none text-center align-middle" style={{ minWidth: "120px", width: "120px" }}>
+                Status
+              </th>
+              <th className="px-5 py-3 font-extrabold select-none text-center align-middle" style={{ minWidth: "80px", width: "80px" }}>
+                Actions
+              </th>
+            </tr>
+          </thead>
+          <tbody className="text-[11px] font-bold text-slate-800 divide-y divide-[#F1F5F9]">
+            {noticesList.map((item) => {
               const categoryStyle = (item.category && CATEGORY_STYLES[item.category as keyof typeof CATEGORY_STYLES]) || DEFAULT_CATEGORY_STYLE;
 
               const actionItems = [
@@ -297,72 +330,69 @@ export default function NoticeBoardClient({
               ];
 
               return (
-                <ListCard
+                <tr
                   key={item.id}
                   onClick={() => openViewModal(item.id)}
-                  icon={
-                    <div className="w-8 h-8 rounded-lg bg-[#F5F2FF] flex items-center justify-center">
-                      <Megaphone className="w-4 h-4 text-[#613AF5]" />
+                  className="border-b border-[#f1f5f9] hover:bg-[#F8FAFC] transition-colors group cursor-pointer"
+                >
+                  <td className="px-5 py-4 align-middle text-left max-w-sm">
+                    <div className="flex items-center gap-3">
+                      <div className="w-8 h-8 rounded-lg bg-[#F5F2FF] border border-[#613AF5]/15 flex items-center justify-center flex-shrink-0">
+                        <Megaphone className="w-4 h-4 text-[#613AF5]" />
+                      </div>
+                      <div className="flex flex-col gap-0.5 leading-snug min-w-0">
+                        <span className="text-[12px] font-extrabold text-[#1E1B4B] truncate" title={item.title}>
+                          {item.title}
+                        </span>
+                        <span className="text-[9.5px] text-slate-400 font-bold truncate">
+                          {item.description ? item.description.replace(/<[^>]*>/g, "") : "No description provided"}
+                        </span>
+                      </div>
                     </div>
-                  }
-                  title={
-                    <h3 className="text-[13px] font-extrabold text-[#1E1B4B] tracking-tight leading-tight truncate">
-                      {item.title}
-                    </h3>
-                  }
-                  leftBadge={
+                  </td>
+
+                  <td className="px-5 py-4 align-middle text-center">
                     <span
                       className={cn(
-                        "inline-flex px-1.5 py-0.5 rounded text-[8px] font-extrabold leading-none border uppercase tracking-wider",
+                        "inline-flex px-2 py-0.5 rounded text-[8.5px] font-extrabold leading-none border uppercase tracking-wider",
                         categoryStyle.badgeClass || "bg-indigo-50 text-indigo-700 border-indigo-100"
                       )}
                     >
                       {item.category || "General"}
                     </span>
-                  }
-                  subtitle={item.description ? item.description.replace(/<[^>]*>/g, "") : ""}
-                  columns={[
-                    {
-                      label: "Target Audience",
-                      content: <span className="text-slate-600 font-bold">{item.audience}</span>,
-                      widthClass: "w-[160px]"
-                    },
-                    {
-                      label: "Date Published",
-                      content: (
-                        <div className="space-y-0.5 text-slate-700">
-                          <span className="flex items-center gap-1.5 whitespace-nowrap">
-                            <Calendar className="w-3.5 h-3.5 text-[#94A3B8]" />
-                            {item.date}
-                          </span>
-                          <span className="flex items-center gap-1.5 text-[9.5px] text-slate-400 font-semibold">
-                            <Clock className="w-3.5 h-3.5 text-[#94A3B8]" />
-                            {item.time}
-                          </span>
-                        </div>
-                      ),
-                      widthClass: "w-[160px]"
-                    },
-                    {
-                      label: "Status",
-                      content: <Badge variant={getBadgeVariant(item.status)}>{item.status}</Badge>,
-                      widthClass: "w-20"
-                    }
-                  ]}
-                  actions={<ActionMenu items={actionItems} align="end" side="bottom" />}
-                />
+                  </td>
+
+                  <td className="px-5 py-4 align-middle text-left">
+                    <span className="text-slate-700 font-extrabold text-[11px] truncate block max-w-[200px]" title={item.audience}>
+                      {item.audience}
+                    </span>
+                  </td>
+
+                  <td className="px-5 py-4 align-middle text-left whitespace-nowrap">
+                    <div className="space-y-0.5 text-slate-700">
+                      <span className="flex items-center gap-1.5 text-[11px] font-bold">
+                        <Calendar className="w-3.5 h-3.5 text-[#94A3B8]" />
+                        {item.date}
+                      </span>
+                      <span className="flex items-center gap-1.5 text-[9.5px] text-slate-400 font-semibold">
+                        <Clock className="w-3.5 h-3.5 text-[#94A3B8]" />
+                        {item.time}
+                      </span>
+                    </div>
+                  </td>
+
+                  <td className="px-5 py-4 align-middle text-center whitespace-nowrap">
+                    <Badge variant={getBadgeVariant(item.status)}>{item.status}</Badge>
+                  </td>
+
+                  <td className="px-5 py-4 align-middle text-center" onClick={(e) => e.stopPropagation()}>
+                    <ActionMenu items={actionItems} align="end" side="bottom" />
+                  </td>
+                </tr>
               );
-            })
-          ) : (
-            <EmptyState
-              title="No Notices Found"
-              description="Write a notice to inform your students about course milestones or general news updates."
-              icon={Megaphone}
-              actionLabel="Create Notice"
-              onActionClick={() => router.push("/trainer/notice-board/create")}
-            />
-          )}
-        </div>
+            })}
+          </tbody>
+        </DataTable>
 
         {/* Pagination Footer */}
         <Pagination

@@ -12,6 +12,7 @@ export class BatchMapper {
       attendanceTrendDirection: 'up' | 'down' | 'none';
       progress: number;
       courseName: string;
+      courseId?: string;
     }
   ): UIBatch {
     const { startDateStr, endDateStr } = parseDateRange(db.date_range);
@@ -30,6 +31,9 @@ export class BatchMapper {
       status = 'Live';
     }
 
+    const courseName = options.courseName || "No Course";
+    const courseId = options.courseId || courseName.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+
     return {
       id: db.id,
       title: db.title || "",
@@ -43,7 +47,8 @@ export class BatchMapper {
       theme: db.theme || "indigo",
       // UI expected properties
       name: db.title || "Unnamed Batch",
-      course: options.courseName || "No Course",
+      course: courseName,
+      courseId: courseId,
       branch: "Offline",
       startDate,
       endDate,

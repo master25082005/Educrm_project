@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useTransition, useCallback } from "react";
+import React, { useState, useEffect, useTransition, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import {
   FileText,
@@ -12,6 +12,8 @@ import {
   Calendar,
   Plus,
   Search,
+  Filter,
+  ChevronDown,
   Sparkles,
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
@@ -27,8 +29,10 @@ import Badge from "@/components/ui/badge";
 import Pagination from "@/components/ui/Pagination";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import UniversalFilterCard, { FilterDropdown } from "@/components/ui/UniversalFilterCard";
 import TrainerPageLayout from "@/components/ui/TrainerPageLayout";
-import ListCard from "@/components/ui/ListCard";
+import DataTable from "@/components/ui/DataTable";
 
 interface AssignmentsClientProps {
   initialRecords: AssignmentItem[];
@@ -37,26 +41,6 @@ interface AssignmentsClientProps {
   initialTotalCount: number;
   filtersList: DropdownFilters;
 }
-
-const AssignmentSkeleton = () => (
-  <div className="bg-white border border-[#E2E8F0] rounded-2xl p-5 space-y-3.5 animate-pulse relative">
-    <div className="absolute left-0 top-0 bottom-0 w-1.5 rounded-l-2xl bg-slate-200" />
-    <div className="flex justify-between items-center">
-      <div className="flex items-center gap-3">
-        <div className="w-8 h-8 bg-slate-100 rounded-lg animate-pulse" />
-        <div className="h-4.5 bg-slate-100 rounded w-[180px] animate-pulse" />
-      </div>
-      <div className="h-5 bg-slate-100 rounded w-16 animate-pulse" />
-    </div>
-    <div className="h-3.5 bg-slate-100 rounded w-2/3 ml-11 animate-pulse" />
-    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 pt-2 ml-11">
-      <div className="h-3 bg-slate-100 rounded w-28 animate-pulse" />
-      <div className="h-3 bg-slate-100 rounded w-20 animate-pulse" />
-      <div className="h-3 bg-slate-100 rounded w-16 animate-pulse" />
-      <div className="h-3 bg-slate-100 rounded w-14 animate-pulse" />
-    </div>
-  </div>
-);
 
 export default function AssignmentsClient({
   initialRecords,
@@ -70,8 +54,38 @@ export default function AssignmentsClient({
   const [searchQuery, setSearchQuery] = useState("");
   const [filterClass, setFilterClass] = useState("All Classes");
   const [filterBatch, setFilterBatch] = useState("All Batches");
+  const [isClassDropdownOpen, setIsClassDropdownOpen] = useState(false);
+  const [isBatchDropdownOpen, setIsBatchDropdownOpen] = useState(false);
+  const classDropdownRef = useRef<HTMLDivElement>(null);
+  const batchDropdownRef = useRef<HTMLDivElement>(null);
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(8);
+  const [pageSize] = useState(8);
+
+  // Click outside listener for dropdowns
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (classDropdownRef.current && !classDropdownRef.current.contains(e.target as Node)) {
+        setIsClassDropdownOpen(false);
+      }
+      if (batchDropdownRef.current && !batchDropdownRef.current.contains(e.target as Node)) {
+        setIsBatchDropdownOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  // Escape key handler
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setIsClassDropdownOpen(false);
+        setIsBatchDropdownOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
 
   const [records, setRecords] = useState<AssignmentItem[]>(initialRecords);
   const [stats, setStats] = useState<AssignmentKPIMetrics>(initialStats);
@@ -185,7 +199,7 @@ export default function AssignmentsClient({
       />
 
       {/* Overview stats */}
-      <div className="grid grid-cols-1 min-[400px]:grid-cols-2 lg:grid-cols-4 min-[1440px]:grid-cols-5 gap-5 mb-6 flex-shrink-0">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 mb-6 w-full flex-shrink-0">
         <KpiCard
           title="Total Assignments"
           value={stats.total}
@@ -216,101 +230,119 @@ export default function AssignmentsClient({
         />
       </div>
 
-      {/* Main Roster Grid Container */}
-      <div className="flex-1 min-h-0 flex flex-col bg-white border border-[#E2E8F0] rounded-2xl shadow-sm overflow-hidden transition-all duration-300 hover:border-[#613AF5]/40 hover:shadow-md">
-        {/* Toolbar controls */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 flex-shrink-0 p-4 border-b border-[#E2E8F0] bg-white">
-          <div className="relative w-full sm:max-w-xs select-none">
-            <input
-              type="text"
-              placeholder="Search assignments..."
-              aria-label="Search assignments"
-              className="w-full text-[11px] h-10 font-semibold border border-[#E2E8F0] rounded-xl pl-9 pr-3 py-2 placeholder:text-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] shadow-xs bg-white select-none transition"
-              value={searchQuery}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                setCurrentPage(1);
-              }}
-            />
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#94A3B8]" />
-          </div>
-
-          <div className="flex flex-col sm:flex-row items-center gap-2.5 w-full sm:w-auto">
-            <select
+      {/* ── Unified Filter Card ─────────────────────────────────────── */}
+      <UniversalFilterCard
+        tabs={STATUS_TABS.map((tab) => ({ id: tab, label: tab }))}
+        activeTab={activeTab}
+        onTabChange={(tab) => {
+          setActiveTab(tab);
+          setCurrentPage(1);
+        }}
+        searchPlaceholder="Search assignments..."
+        searchValue={searchQuery}
+        onSearchChange={(val) => {
+          setSearchQuery(val);
+          setCurrentPage(1);
+        }}
+        searchAriaLabel="Search assignments"
+        filters={
+          <>
+            {/* Class Dropdown */}
+            <FilterDropdown
+              label="All Classes"
               value={filterClass}
-              aria-label="Filter by class"
-              onChange={(e) => {
-                setFilterClass(e.target.value);
+              options={[
+                { id: "All Classes", label: "All Classes" },
+                ...filtersList.classes.map((c) => ({
+                  id: c.id,
+                  label: c.title,
+                })),
+              ]}
+              onChange={(id) => {
+                setFilterClass(id);
                 setCurrentPage(1);
               }}
-              className="text-[11px] h-10 w-full sm:w-[150px] font-semibold border border-[#E2E8F0] rounded-xl px-3 bg-white text-[#1E293B] focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] shadow-xs cursor-pointer transition"
-            >
-              <option value="All Classes">All Classes</option>
-              {filtersList.classes.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.title}
-                </option>
-              ))}
-            </select>
+              ariaLabel="Filter by class"
+            />
 
-            <select
+            {/* Batch Dropdown */}
+            <FilterDropdown
+              label="All Batches"
               value={filterBatch}
-              aria-label="Filter by batch"
-              onChange={(e) => {
-                setFilterBatch(e.target.value);
+              options={[
+                { id: "All Batches", label: "All Batches" },
+                ...filtersList.batches.map((b) => ({
+                  id: b.name,
+                  label: b.name,
+                })),
+              ]}
+              onChange={(name) => {
+                setFilterBatch(name);
                 setCurrentPage(1);
               }}
-              className="text-[11px] h-10 w-full sm:w-[150px] font-semibold border border-[#E2E8F0] rounded-xl px-3 bg-white text-[#1E293B] focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] shadow-xs cursor-pointer transition"
-            >
-              <option value="All Batches">All Batches</option>
-              {filtersList.batches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
+              ariaLabel="Filter by batch"
+            />
+          </>
+        }
+        count={totalCount}
+        countLabel="Assignments"
+      />
+      {/* ── End Unified Filter Card ────────────────────────────────────── */}
 
-        {/* Tab Filters */}
-        <div className="flex-shrink-0 flex items-center gap-5 border-b border-[#E2E8F0] px-6 pt-2.5 bg-slate-50/10 overflow-x-auto whitespace-nowrap no-scrollbar">
-          {STATUS_TABS.map((tab) => (
-            <button
-              key={tab}
-              onClick={() => {
-                setActiveTab(tab);
-                setCurrentPage(1);
-              }}
-              className={cn(
-                "text-[11px] font-extrabold pb-2.5 transition-colors border-b-[3px] relative cursor-pointer flex items-center gap-1.5",
-                activeTab === tab
-                  ? "text-[#613AF5] border-[#613AF5]"
-                  : "text-[#64748B] border-transparent hover:text-[#613AF5]"
-              )}
-            >
-              <span>{tab}</span>
-              <span className={cn(
-                "px-1.5 py-0.5 rounded-full text-[9px] font-black leading-none transition-colors",
-                activeTab === tab 
-                  ? "bg-indigo-50 text-[#613AF5]" 
-                  : "bg-slate-100 text-slate-500 hover:text-[#613AF5]"
-              )}>
-                {counts[tab] ?? 0}
-              </span>
-            </button>
-          ))}
-        </div>
-
-        {/* Scrollable list container */}
-        <div className="flex-grow overflow-y-auto p-4 space-y-3 bg-[#FAFBFD] no-scrollbar relative min-h-[220px]">
-          {showSkeleton ? (
-            <div className="space-y-3">
-              {Array.from({ length: pageSize }).map((_, idx) => (
-                <AssignmentSkeleton key={idx} />
-              ))}
+      {/* ── Table & Pagination Container Card ─────────────────────────── */}
+      <div className="bg-white rounded-2xl border border-[#e2e8f0] shadow-sm overflow-hidden flex flex-col">
+        <DataTable
+          isLoading={showSkeleton}
+          hasData={records.length > 0}
+          className="flex-grow"
+          emptyState={
+            <div className="flex flex-col items-center justify-center py-6 text-center w-full min-h-[360px] select-none bg-slate-50/20">
+              <div className="bg-white border border-[#E2E8F0] rounded-2xl p-8 max-w-[460px] w-full shadow-sm flex flex-col items-center justify-center animate-in fade-in duration-350">
+                <div className="w-16 h-16 rounded-full bg-[#F5F2FF] border border-[#613AF5]/15 flex items-center justify-center mb-5">
+                  <FileText className="w-7 h-7 text-[#613AF5]" />
+                </div>
+                <h3 className="text-[16px] font-black text-[#1E1B4B] mb-2 leading-none">
+                  No Assignments Found
+                </h3>
+                <p className="text-[11.5px] font-semibold text-[#64748B] leading-relaxed mb-6 max-w-[320px]">
+                  There are no assignments matching the selected filters.
+                </p>
+                <Button
+                  variant="primary"
+                  onClick={() => router.push("/trainer/assignments/create")}
+                  leftIcon={<Plus className="w-3.5 h-3.5" />}
+                  className="shadow-sm hover:shadow-md transition-all duration-200 h-10 px-5 rounded-xl text-[11px] font-bold"
+                >
+                  New Assignment
+                </Button>
+              </div>
             </div>
-          ) : records.length > 0 ? (
-            records.map((asn) => {
+          }
+        >
+          <thead>
+            <tr className="bg-[#F8FAFC] border-b border-[#e2e8f0] text-[10px] font-extrabold text-[#64748B] uppercase tracking-wider select-none">
+              <th className="px-5 py-3 font-extrabold select-none text-left align-middle" style={{ minWidth: "260px" }}>
+                Assignment / Session
+              </th>
+              <th className="px-5 py-3 font-extrabold select-none text-left align-middle" style={{ minWidth: "140px", width: "140px" }}>
+                Batch
+              </th>
+              <th className="px-5 py-3 font-extrabold select-none text-left align-middle" style={{ minWidth: "170px", width: "170px" }}>
+                Due Date
+              </th>
+              <th className="px-5 py-3 font-extrabold select-none text-left align-middle" style={{ minWidth: "110px", width: "110px" }}>
+                Submissions
+              </th>
+              <th className="px-5 py-3 font-extrabold select-none text-center align-middle" style={{ minWidth: "120px", width: "120px" }}>
+                Status
+              </th>
+              <th className="px-5 py-3 font-extrabold select-none text-center align-middle" style={{ minWidth: "80px", width: "80px" }}>
+                Actions
+              </th>
+            </tr>
+          </thead>
+          <tbody className="text-[11px] font-bold text-slate-800 divide-y divide-[#F1F5F9]">
+            {records.map((asn) => {
               const actionItems = [
                 {
                   label: "View Details",
@@ -326,94 +358,79 @@ export default function AssignmentsClient({
               ];
 
               return (
-                <ListCard
+                <tr
                   key={asn.id}
                   onClick={() => router.push(`/trainer/assignments/${asn.id}`)}
-                  className="hover:border-[#613AF5]/60 hover:shadow-md hover:-translate-y-0.5 hover:bg-white p-5 bg-white border border-[#E2E8F0] transition-all duration-300"
-                  icon={
-                    <div className="w-8 h-8 rounded-lg bg-[#F5F2FF] flex items-center justify-center">
-                      <FileText className="w-4 h-4 text-[#613AF5]" />
+                  className="border-b border-[#f1f5f9] hover:bg-[#F8FAFC] transition-colors group cursor-pointer"
+                >
+                  {/* Assignment / Session */}
+                  <td className="px-5 py-4 align-middle">
+                    <div className="flex items-center gap-3 min-w-0 pr-2">
+                      <div className="w-8 h-8 rounded-full border border-[#613AF5]/15 bg-[#F5F2FF] text-[#613AF5] flex items-center justify-center font-bold text-[10px] flex-shrink-0 select-none">
+                        <FileText className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0 text-left">
+                        <div className="text-[11.5px] font-extrabold text-[#1E1B4B] line-clamp-2 break-words leading-tight group-hover:text-[#613AF5] transition-colors">
+                          {asn.title}
+                        </div>
+                        <div className="flex items-center gap-1.5 mt-0.5">
+                          <span className="text-[9px] font-bold text-[#64748B]">Course: {asn.course}</span>
+                          <span className="px-1.5 py-0.5 rounded text-[8px] font-extrabold leading-none bg-indigo-50 text-indigo-700 border border-indigo-100 uppercase tracking-wider">
+                            {asn.type}
+                          </span>
+                        </div>
+                      </div>
                     </div>
-                  }
-                  title={
-                    <h3 className="text-[13px] font-extrabold text-[#1E1B4B] tracking-tight truncate leading-tight flex items-center gap-1.5">
-                      {asn.title}
-                    </h3>
-                  }
-                  leftBadge={
-                    <span className="px-1.5 py-0.5 rounded text-[8px] font-extrabold leading-none bg-indigo-50 text-indigo-700 border border-indigo-100 uppercase tracking-wider">
-                      {asn.type}
-                    </span>
-                  }
-                  subtitle={`Course: ${asn.course}`}
-                  columns={[
-                    {
-                      label: "Batch",
-                      content: <span className="text-[#613AF5] font-bold">{asn.batch}</span>,
-                      widthClass: "w-[150px]"
-                    },
-                    {
-                      label: "Due Date",
-                      content: (
-                        <div className="space-y-0.5 text-slate-700">
-                          <span className="flex items-center gap-1.5 whitespace-nowrap">
-                            <Calendar className="w-3.5 h-3.5 text-[#94A3B8]" />
-                            {asn.dueDate}
-                          </span>
-                          <span className="flex items-center gap-1.5 text-[9.5px] text-slate-400 font-semibold">
-                            <Clock className="w-3.5 h-3.5 text-[#94A3B8]" />
-                            {asn.dueTime || "11:59 PM"}
-                          </span>
-                        </div>
-                      ),
-                      widthClass: "w-[160px]"
-                    },
-                    {
-                      label: "Submissions",
-                      content: (
-                        <div className="flex flex-col justify-center leading-tight">
-                          <span className="text-[11.5px] font-extrabold text-[#1E1B4B] mb-0.5">
-                            {asn.submissions} / {asn.totalStudents}
-                          </span>
-                          <span className="text-[9.5px] text-slate-400 font-bold">{asn.subPct}%</span>
-                        </div>
-                      ),
-                      widthClass: "w-24"
-                    },
-                    {
-                      label: "Status",
-                      content: <Badge variant={getBadgeVariant(asn.status)}>{asn.status}</Badge>,
-                      widthClass: "w-20"
-                    }
-                  ]}
-                  actions={<ActionMenu items={actionItems} align="end" side="bottom" />}
-                />
-              );
-            })
-          ) : (
-            <div className="flex flex-col items-center justify-center p-12 text-center bg-white border border-[#E2E8F0] rounded-2xl w-full h-[400px] shadow-sm select-none">
-              <div className="w-16 h-16 rounded-full bg-slate-50 border border-slate-100 flex items-center justify-center mb-6">
-                <FileText className="w-8 h-8 text-slate-400 stroke-[1.5]" />
-              </div>
-              <h3 className="text-[15px] font-extrabold text-[#1E1B4B] mb-1.5 leading-none">
-                No Assignments Found
-              </h3>
-              <p className="text-xs font-semibold text-slate-400 max-w-xs leading-relaxed mb-6">
-                There are no assignments matching the selected filters.
-              </p>
-              <Button
-                variant="primary"
-                onClick={() => router.push("/trainer/assignments/create")}
-                leftIcon={<Plus className="w-3.5 h-3.5" />}
-                className="shadow-sm hover:shadow-md transition-all duration-200"
-              >
-                New Assignment
-              </Button>
-            </div>
-          )}
-        </div>
+                  </td>
 
-        {/* Table Pagination */}
+                  {/* Batch */}
+                  <td className="px-5 py-4 align-middle text-left whitespace-nowrap">
+                    <span className="text-[#613AF5] font-bold text-[10.5px]">{asn.batch}</span>
+                  </td>
+
+                  {/* Due Date */}
+                  <td className="px-5 py-4 align-middle text-left">
+                    <div className="space-y-0.5 text-slate-700">
+                      <span className="flex items-center gap-1.5 text-[10.5px] font-bold whitespace-nowrap">
+                        <Calendar className="w-3.5 h-3.5 text-[#94A3B8]" />
+                        {asn.dueDate}
+                      </span>
+                      <span className="flex items-center gap-1.5 text-[9.5px] text-slate-400 font-semibold">
+                        <Clock className="w-3.5 h-3.5 text-[#94A3B8]" />
+                        {asn.dueTime || "11:59 PM"}
+                      </span>
+                    </div>
+                  </td>
+
+                  {/* Submissions */}
+                  <td className="px-5 py-4 align-middle text-left whitespace-nowrap">
+                    <div className="flex flex-col justify-center leading-tight">
+                      <span className="text-[11.5px] font-extrabold text-[#1E1B4B]">
+                        {asn.submissions} / {asn.totalStudents}
+                      </span>
+                      <span className="text-[9.5px] text-slate-400 font-bold">{asn.subPct}%</span>
+                    </div>
+                  </td>
+
+                  {/* Status */}
+                  <td className="px-5 py-4 align-middle text-center whitespace-nowrap">
+                    <Badge variant={getBadgeVariant(asn.status)}>{asn.status}</Badge>
+                  </td>
+
+                  {/* Actions */}
+                  <td
+                    className="px-5 py-4 align-middle text-center"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <ActionMenu items={actionItems} align="end" side="bottom" />
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </DataTable>
+
+        {/* Pagination Footer */}
         <Pagination
           currentPage={currentPage}
           totalCount={totalCount}
@@ -438,7 +455,7 @@ export default function AssignmentsClient({
 
       {/* Toast Alert */}
       {toastMessage && (
-        <div 
+        <div
           className="fixed bottom-6 right-6 z-50 flex items-center gap-2 px-4.5 py-3 bg-[#0F172A] text-white rounded-xl shadow-xl text-xs font-bold animate-in fade-in slide-in-from-bottom-5 duration-200"
           role="status"
           aria-live="polite"

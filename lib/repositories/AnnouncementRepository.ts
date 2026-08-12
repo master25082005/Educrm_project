@@ -22,7 +22,18 @@ export class AnnouncementRepository {
           query = query.or(`target_audience.eq.${filters.targetAudience},target_audience.eq.All Students`);
         }
         if (filters.status) {
-          query = query.eq("status", filters.status);
+          const s = filters.status.toLowerCase();
+          if (s.startsWith("draft")) {
+            query = query.or("status.eq.Draft,status.eq.draft,status.eq.Drafts");
+          } else if (s.startsWith("publish")) {
+            query = query.or("status.eq.Published,status.eq.published");
+          } else if (s.startsWith("schedule")) {
+            query = query.or("status.eq.Scheduled,status.eq.scheduled");
+          } else if (s.startsWith("expire")) {
+            query = query.or("status.eq.Expired,status.eq.expired");
+          } else {
+            query = query.eq("status", filters.status);
+          }
         }
         if (filters.type) {
           query = query.eq("type", filters.type);

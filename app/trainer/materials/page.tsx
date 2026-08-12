@@ -1,4 +1,4 @@
-import React from "react";
+import React, { Suspense } from "react";
 import MaterialsClient from "./MaterialsClient";
 import { getTrainerMaterials, getTrainerMaterialsFilters } from "./actions";
 
@@ -10,11 +10,13 @@ export default async function Page() {
   const filterResult = await getTrainerMaterialsFilters();
 
   return (
-    <MaterialsClient
-      initialMaterials={listResult.materials}
-      initialCount={listResult.totalCount}
-      classes={filterResult.classes}
-      types={filterResult.types}
-    />
+    <Suspense>
+      <MaterialsClient
+        initialMaterials={listResult.materials}
+        initialCount={listResult.totalCount}
+        classes={filterResult.classes}
+        types={filterResult.types}
+      />
+    </Suspense>
   );
 }

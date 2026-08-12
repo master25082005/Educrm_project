@@ -4,6 +4,7 @@ import type { AssignmentService } from "./AssignmentService";
 import type { AnnouncementService } from "./AnnouncementService";
 import type { FeedbackService } from "./FeedbackService";
 import type { PerformanceService } from "./PerformanceService";
+import type { ClassService } from "./ClassService";
 import type { StudentRepository } from "../repositories/StudentRepository";
 import type { BatchRepository } from "../repositories/BatchRepository";
 import { normalizeName } from "../utils/string";
@@ -64,7 +65,8 @@ export class DashboardService {
     private feedbackService: FeedbackService,
     private performanceService: PerformanceService,
     private studentRepo: StudentRepository,
-    private batchRepo: BatchRepository
+    private batchRepo: BatchRepository,
+    private classService?: ClassService
   ) {}
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -90,13 +92,15 @@ export class DashboardService {
       announcementsResult,
       feedbackPageResult,
       perfRawResult,
+      classesResult,
     ] = await Promise.allSettled([
       this.batchService.getTrainerBatches(trainerName),
       this.attendanceService.getAttendanceStatistics(trainerName),
       this.assignmentService.getTrainerAssignments(trainerName),
-      this.announcementService.getAnnouncements(),
+      this.announcementService.getAnnouncements({ sender: trainerName }),
       this.feedbackService.getFeedbackPageData(trainerName),
       this.performanceService.fetchTrainerData(trainerName),
+      this.classService ? this.classService.getTrainerClasses(trainerName) : Promise.resolve([]),
     ]);
 
     // 2. Unwrap raw inputs with safe fallbacks
@@ -108,6 +112,7 @@ export class DashboardService {
     const announcements = announcementsResult.status === "fulfilled" ? announcementsResult.value : [];
     const feedbackPage  = feedbackPageResult.status === "fulfilled"  ? feedbackPageResult.value   : null;
     const perfRaw       = perfRawResult.status === "fulfilled"       ? perfRawResult.value        : null;
+    const trainerClasses = classesResult.status === "fulfilled"      ? classesResult.value        : [];
 
     // Trainer-scoped student list (one extra query to enrich Top Students)
     let trainerStudents: any[] = [];
@@ -136,8 +141,8 @@ export class DashboardService {
       recentFeedbackWidget,
     ] = await Promise.all([
       this.getKPIs(uiBatches, attStats, perfRaw),
-      this.getSchedule(uiBatches, normalizedTrainer),
-      this.getUpcomingClasses(uiBatches, normalizedTrainer),
+      this.getSchedule(trainerClasses, uiBatches, normalizedTrainer),
+      this.getUpcomingClasses(trainerClasses, uiBatches, normalizedTrainer),
       this.getAnnouncements(announcements),
       this.getTopStudents(trainerStudents, perfRaw),
       this.getRecentAssignments(assignments),
@@ -218,13 +223,61 @@ export class DashboardService {
 
   /**
    * Standardized widget fetcher for Today's Schedule.
+   * Filters specifically for today's sessions, ordered strictly by start time ascending.
    */
   async getSchedule(
+    trainerClasses: any[],
     uiBatches: any[],
     normalizedTrainer: string
   ): Promise<DashboardWidgetResult<DashboardClass[]>> {
     try {
-      const mapped = uiBatches.map((b: any) => ({
+      const today = new Date();
+      const todayDateStr = today.toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric"
+      });
+
+      // Filter classes for today
+      const todayClasses = (trainerClasses || []).filter(c => {
+        if (c.date === todayDateStr) return true;
+        if (c.status === "Live") return true;
+        if (c.startsAt) {
+          const d = new Date(c.startsAt);
+          return (
+            d.getFullYear() === today.getFullYear() &&
+            d.getMonth() === today.getMonth() &&
+            d.getDate() === today.getDate()
+          );
+        }
+        return false;
+      });
+
+      // Sort strictly chronologically by start time ascending (e.g. 09:00 AM, 10:00 AM, 02:00 PM)
+      todayClasses.sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime());
+
+      if (todayClasses.length > 0) {
+        const mapped = todayClasses.map(c => ({
+          id:             String(c.id),
+          title:          c.batch || c.course || "Class Session",
+          batchCode:      c.batch || "BATCH",
+          courseName:     c.course || "General Course",
+          scheduleDays:   c.date || "Today",
+          scheduleTime:   c.time || "—",
+          scheduledDate:  c.date,
+          startsAt:       c.startsAt,
+          instructorName: c.instructor || normalizedTrainer,
+          duration:       c.time || "—",
+          dateRange:      c.date || "Today",
+          status:         c.status || "Live",
+          theme:          "indigo",
+        }));
+
+        return { success: true, data: mapped };
+      }
+
+      // Fallback: If no discrete session generated, map active batches
+      const mapped = (uiBatches || []).map((b: any) => ({
         id:            String(b.id ?? b.code ?? Math.random()),
         title:         b.title ?? "Untitled Batch",
         batchCode:     b.code  ?? "BATCH",
@@ -253,34 +306,95 @@ export class DashboardService {
 
   /**
    * Standardized widget fetcher for Upcoming Classes.
+   * Returns future sessions sorted strictly chronologically (soonest upcoming first).
    */
   async getUpcomingClasses(
+    trainerClasses: any[],
     uiBatches: any[],
     normalizedTrainer: string
   ): Promise<DashboardWidgetResult<DashboardClass[]>> {
-    const scheduleResult = await this.getSchedule(uiBatches, normalizedTrainer);
-    return {
-      success: scheduleResult.success,
-      warning: scheduleResult.warning,
-      data: scheduleResult.data.slice(0, 5),
-    };
+    try {
+      const now = new Date();
+      now.setHours(0, 0, 0, 0);
+
+      // Find future / upcoming classes
+      const upcoming = (trainerClasses || []).filter(c => {
+        if (c.status === "Completed" || c.status === "Cancelled") return false;
+        if (c.startsAt) {
+          const d = new Date(c.startsAt);
+          return d.getTime() >= now.getTime();
+        }
+        return c.status === "Upcoming" || c.status === "Live";
+      });
+
+      // Sort strictly chronologically by start date + time ascending (soonest upcoming first)
+      upcoming.sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime());
+
+      if (upcoming.length > 0) {
+        const mapped = upcoming.slice(0, 5).map(c => ({
+          id:             String(c.id),
+          title:          c.batch || c.course || "Upcoming Session",
+          batchCode:      c.batch || "BATCH",
+          courseName:     c.course || "General Course",
+          scheduleDays:   c.date || "Upcoming",
+          scheduleTime:   c.time || "—",
+          scheduledDate:  c.date,
+          startsAt:       c.startsAt,
+          instructorName: c.instructor || normalizedTrainer,
+          duration:       c.time || "—",
+          dateRange:      c.date || "Upcoming",
+          status:         c.status || "Upcoming",
+          theme:          "indigo",
+        }));
+
+        return { success: true, data: mapped };
+      }
+
+      // Fallback
+      const scheduleResult = await this.getSchedule(trainerClasses, uiBatches, normalizedTrainer);
+      return {
+        success: scheduleResult.success,
+        warning: scheduleResult.warning,
+        data: scheduleResult.data.slice(0, 5),
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        warning: err?.message || "Failed to project upcoming classes.",
+        data: [],
+      };
+    }
   }
 
   /**
    * Standardized widget fetcher for announcements.
+   * Filters out Notice Board records and sorts chronologically: newest published announcement first.
    */
   async getAnnouncements(
     announcements: any[]
   ): Promise<DashboardWidgetResult<DashboardAnnouncement[]>> {
     try {
-      const mapped = announcements.slice(0, 8).map((a: any) => ({
+      // Exclude Notice Board records (Notice, Circular, Alert, Holiday)
+      const filtered = (announcements || []).filter((a: any) => {
+        const t = (a.type || "").toLowerCase();
+        return !t.includes("notice") && !t.includes("circular") && !t.includes("alert") && !t.includes("holiday");
+      });
+
+      // Sort chronologically by newest publication timestamp first
+      filtered.sort((a: any, b: any) => {
+        const timeA = new Date(a.publishDateTime || a.publish_date || a.createdAt || a.created_at || (a.date && a.date !== "—" ? `${a.date} ${a.time || ""}` : 0)).getTime();
+        const timeB = new Date(b.publishDateTime || b.publish_date || b.createdAt || b.created_at || (b.date && b.date !== "—" ? `${b.date} ${b.time || ""}` : 0)).getTime();
+        return timeB - timeA;
+      });
+
+      const mapped = filtered.slice(0, 8).map((a: any) => ({
         id:             String(a.id),
         title:          a.title   ?? "Announcement",
         content:        a.content ?? "",
-        publishedAt:    formatDateLabel(a.publishDateTime ?? a.publish_date ?? a.createdAt ?? a.created_at),
+        publishedAt:    formatDateLabel(a.publishDateTime ?? a.publish_date ?? a.createdAt ?? a.created_at ?? a.date),
         type:           a.type          ?? "General",
         targetAudience: a.targetAudience ?? a.target_audience ?? "All Students",
-        authorName:     a.sender        ?? "Admin",
+        authorName:     a.sender        ?? a.authorName ?? "Admin",
         priority:       a.priority      ?? "Standard",
       }));
 

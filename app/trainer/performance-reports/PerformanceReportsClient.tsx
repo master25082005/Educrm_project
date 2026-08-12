@@ -399,7 +399,8 @@ export default function PerformanceReportsClient({ response }: PerformanceReport
         }
       />
 
-      <div className="grid grid-cols-1 min-[400px]:grid-cols-2 lg:grid-cols-4 min-[1440px]:grid-cols-5 gap-5 mb-6 flex-shrink-0">
+      {/* 5 KPI cards with responsive reflow */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4 sm:gap-5 mb-6 w-full flex-shrink-0">
         {(dashboard.summary ?? []).map((kpi, index) => {
           const Icon = iconMap[kpi.icon];
           return (
@@ -415,25 +416,14 @@ export default function PerformanceReportsClient({ response }: PerformanceReport
         })}
       </div>
 
-      <div className="hidden lg:grid min-[1441px]:hidden grid-cols-2 gap-4 mb-4">
-        <div className="col-span-2">{performanceOverviewCard}</div>
-        <div className="col-span-1">{performanceByBatchCard}</div>
-        <div className="col-span-1">{topPerformersCard}</div>
-        <div className="col-span-1">{subjectWiseCard}</div>
-        <div className="col-span-1">{weakStudentsCard}</div>
-      </div>
-
-      <div className="flex flex-col lg:hidden min-[1441px]:flex min-[1441px]:flex-row gap-4 mb-4">
+      {/* Row 1: Charts */}
+      <div className="flex flex-col lg:flex-row gap-4 mb-4">
         <div className="flex-1 min-w-0">{performanceOverviewCard}</div>
-        <div className="w-full lg:w-[420px] min-[1441px]:w-[480px] flex-shrink-0">{performanceByBatchCard}</div>
+        <div className="w-full lg:w-[380px] xl:w-[440px] flex-shrink-0">{performanceByBatchCard}</div>
       </div>
 
-      <div className={cn(
-        "grid grid-cols-1 lg:hidden min-[1441px]:grid gap-4 mb-4 flex-shrink-0",
-        sidebarOpen 
-          ? "min-[1441px]:grid-cols-[1fr_1fr_1.2fr]" 
-          : "min-[1441px]:grid-cols-[1.15fr_1fr_0.85fr]"
-      )}>
+      {/* Row 2: Performance Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mb-4 flex-shrink-0">
         {topPerformersCard}
         {subjectWiseCard}
         {weakStudentsCard}

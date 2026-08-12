@@ -161,7 +161,7 @@ export default function StudentsPage({
     try {
       const res = await createStudent(payload);
       if (res.success) {
-        showToast(`Student ${addName} added successfully!`);
+        showToast("Student added successfully.");
         setIsAddStudentModalOpen(false);
 
         // Reset form states
@@ -451,7 +451,7 @@ export default function StudentsPage({
     setSubmitError(null);
 
     const originalStudent = students.find((s) => s.id === editStudentData.id);
-    const originalEmail = originalStudent?.email || "";
+    const originalEmail = editStudentData.originalEmail || originalStudent?.email || "";
 
     const payload = {
       name: editStudentData.name,
@@ -461,6 +461,8 @@ export default function StudentsPage({
       courseId: editStudentData.courseId,
       batchId: editStudentData.batchId,
       status: editStudentData.status,
+      rollNumber: editStudentData.rollNumber,
+      admissionNumber: editStudentData.admissionNumber,
       guardianName: editStudentData.guardianName || "",
       gender: editStudentData.gender || "",
       dateOfBirth: editStudentData.dateOfBirth || "",
@@ -490,7 +492,7 @@ export default function StudentsPage({
     try {
       const res = await updateStudent(editStudentData.id.toString(), payload);
       if (res.success) {
-        showToast(`Updated details for ${editStudentData.name}`);
+        showToast("Student updated successfully.");
         setEditStudentData(null);
         router.refresh();
       } else {
@@ -505,6 +507,68 @@ export default function StudentsPage({
     } catch (err) {
       console.error("Client error updating student:", err);
       setSubmitError("An unexpected error occurred. Please try again.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleEditClick = async (student: Student) => {
+    setValidationErrors({});
+    setSubmitError(null);
+    setIsSubmitting(true);
+    try {
+      const res = await getStudentDetails(student.id.toString());
+      const d = res.success && res.data ? res.data : null;
+
+      const currentCourseName = d?.courseName || student.course || "";
+      const currentBatchName = d?.batchName || student.batch || "";
+      const currentBatchId = d?.batchId || student.batchId || "";
+
+      // Match with available batches
+      const matchingBatch = batches.find(
+        (b) =>
+          b.id === currentBatchId ||
+          b.name.toLowerCase() === currentBatchName.toLowerCase() ||
+          b.id === currentBatchName
+      );
+      const resolvedBatchId = matchingBatch ? matchingBatch.id : (currentBatchId || currentBatchName);
+
+      setEditStudentData({
+        id: student.id,
+        name: d?.name || student.name || "",
+        email: d?.email || student.email || "",
+        originalEmail: d?.email || student.email || "",
+        phone: d?.phone || student.phone || "",
+        rollNumber: d?.rollNumber || student.roll || "",
+        admissionNumber: d?.admissionNumber || student.roll || "",
+        courseId: currentCourseName,
+        batchId: resolvedBatchId,
+        status: d?.status || student.status || "Active",
+        guardianName: d?.guardianName || "",
+        guardianPhone: d?.guardianPhone || student.guardianPhone || "",
+        gender: d?.gender && d.gender !== "Not Specified" ? d.gender.toLowerCase() : (student.gender ? student.gender.toLowerCase() : ""),
+        dateOfBirth: d?.dateOfBirth || student.dateOfBirth || "",
+        admissionDate: d?.admissionDate || student.admissionDate || student.enrollmentDate || "",
+      });
+    } catch (err) {
+      console.error("Error loading student for edit:", err);
+      setEditStudentData({
+        id: student.id,
+        name: student.name || "",
+        email: student.email || "",
+        originalEmail: student.email || "",
+        phone: student.phone || "",
+        rollNumber: student.roll || "",
+        admissionNumber: student.roll || "",
+        courseId: student.course || "",
+        batchId: student.batchId || student.batch || "",
+        status: student.status || "Active",
+        guardianName: "",
+        guardianPhone: student.guardianPhone || "",
+        gender: student.gender ? student.gender.toLowerCase() : "",
+        dateOfBirth: student.dateOfBirth || "",
+        admissionDate: student.admissionDate || student.enrollmentDate || "",
+      });
     } finally {
       setIsSubmitting(false);
     }
@@ -622,7 +686,7 @@ export default function StudentsPage({
           toggleStudentSelection={toggleStudentSelection}
           toggleAllVisibleSelection={toggleAllVisibleSelection}
           onViewDetails={handleViewDetails}
-          onEdit={setEditStudentData}
+          onEdit={handleEditClick}
           onDelete={(student) => setDeleteStudentData({ id: student.id, name: student.name })}
           onAddClick={() => {
             setIsAddStudentModalOpen(true);
@@ -726,9 +790,9 @@ export default function StudentsPage({
           setDetailsError(null);
         }}
         onEditClick={(student) => {
-          setEditStudentData(student);
           setViewStudentData(null);
           setSelectedStudentDetails(null);
+          handleEditClick(student);
         }}
       />
     </TrainerPageLayout>

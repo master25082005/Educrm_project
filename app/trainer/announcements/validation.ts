@@ -28,7 +28,18 @@ export function validateAnnouncementsFilters(options: any): AnnouncementsFilterO
 }
 
 export function validateAnnouncementId(id: any): boolean {
-  return validateUuid(id);
+  if (id === null || id === undefined) return false;
+  const str = String(id).trim();
+  if (!str) return false;
+
+  // Accept positive integer/numeric IDs (e.g., "1", "4", "1000")
+  if (/^\d+$/.test(str)) {
+    const num = Number(str);
+    return Number.isSafeInteger(num) && num > 0;
+  }
+
+  // Also accept UUID strings if UUIDs are used
+  return validateUuid(str);
 }
 
 interface CreateAnnouncementInput {

@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getTrainerOrThrow } from "@/lib/auth/trainerAuth";
 import {
@@ -204,12 +205,23 @@ export async function getNoticeFormOptions(): Promise<NoticeFormOptionsResult> {
       fetchAllCoursesQuery(supabase)
     ]);
 
-    if (batchesRes.error) throw batchesRes.error;
-    if (coursesRes.error) throw coursesRes.error;
+    if (batchesRes.error) {
+      logStructuredError("Batches query error in getNoticeFormOptions", batchesRes.error);
+    }
+    if (coursesRes.error) {
+      logStructuredError("Courses query error in getNoticeFormOptions", coursesRes.error);
+    }
 
-    const batches = (batchesRes.data ?? []).map(b => ({
+    const trainerBatches = (batchesRes.data ?? []).filter(
+      (b) =>
+        !b.instructor_name ||
+        b.instructor_name.toLowerCase().includes(trainer.name.toLowerCase()) ||
+        trainer.name.toLowerCase().includes((b.instructor_name || "").toLowerCase())
+    );
+
+    const batches = (trainerBatches.length > 0 ? trainerBatches : batchesRes.data ?? []).map(b => ({
       id: b.title || b.id,
-      title: b.title || "Unnamed Batch"
+      title: b.title || b.code || "Unnamed Batch"
     }));
 
     const courses = (coursesRes.data ?? []).map(c => ({
@@ -218,8 +230,13 @@ export async function getNoticeFormOptions(): Promise<NoticeFormOptionsResult> {
     }));
 
     return { success: true, batches, courses };
-  } catch (err) {
-    logStructuredError("Error in getNoticeFormOptions Server Action", err);
+  } catch (err: any) {
+    logStructuredError("Error in getNoticeFormOptions Server Action", {
+      message: err?.message || String(err),
+      details: err?.details || null,
+      hint: err?.hint || null,
+      code: err?.code || null
+    });
     return { success: false, batches: [], courses: [] };
   }
 }
@@ -231,7 +248,9 @@ export async function createNotice(
   const supabase = await createSupabaseServerClient();
 
   try {
+    console.log("[Notice Publish] started");
     const trainer = await getTrainerOrThrow(supabase);
+    console.log("[Notice Publish] trainer verified");
 
     // 2. Extract and validate form inputs
     const title = formData.get("title") as string;
@@ -249,6 +268,8 @@ export async function createNotice(
       audienceIds = [];
     }
 
+    console.log("[Notice Publish] form parsed");
+
     const { errors, sanitized } = validateCreateNoticeInput({
       title,
       content,
@@ -260,8 +281,11 @@ export async function createNotice(
     });
 
     if (Object.keys(errors).length > 0) {
+      console.log("[Notice Publish] validation failed", errors);
       return { success: false, validationErrors: errors, message: "Validation failed." };
     }
+
+    console.log("[Notice Publish] validation completed");
 
     // 3. Validate file attachments
     const files = formData.getAll("files") as File[];
@@ -335,11 +359,11 @@ export async function createNotice(
       uploadedPaths.push(filePath);
     }
 
-    // 7. Insert announcement row
+    // 7. Insert announcement row with type "Notice"
     const { data: inserted, error: insertErr } = await insertNotice(supabase, {
       title: sanitized!.title,
       content: sanitized!.content,
-      type: "General",
+      type: "Notice",
       target_audience: targetAudience,
       status: dbStatus,
       publish_date: sanitized!.publishDate ? sanitized!.publishDate.split("T")[0] : new Date().toISOString().split("T")[0],
@@ -357,6 +381,10 @@ export async function createNotice(
       }
       return { success: false, message: "Failed to save notice: " + translateNoticeError(insertErr) };
     }
+
+    console.log("[Notice Publish] notice inserted (id: " + inserted.id + ")");
+    revalidatePath("/trainer/notice-board");
+    console.log("[Notice Publish] completed");
 
     return {
       success: true,
@@ -532,6 +560,7 @@ export async function updateNotice(
       newlyUploadedPaths.push(filePath);
     }
 
+    revalidatePath("/trainer/notice-board");
     return {
       success: true,
       noticeId: id,
@@ -597,6 +626,7 @@ export async function deleteNotice(noticeId: string): Promise<DeleteNoticeResult
       };
     }
 
+    revalidatePath("/trainer/notice-board");
     return {
       success: true,
       redirectTo: "/trainer/notice-board"

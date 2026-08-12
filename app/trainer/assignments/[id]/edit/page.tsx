@@ -42,7 +42,7 @@ export default async function Page({ params }: PageProps) {
             href="/trainer/assignments"
             className="mt-6 px-4 py-2 bg-rose-600 text-white rounded-lg text-[11px] font-bold hover:bg-rose-700 transition-colors cursor-pointer"
           >
-            Back to Register
+            Back to Assignments
           </Link>
         </div>
       </div>

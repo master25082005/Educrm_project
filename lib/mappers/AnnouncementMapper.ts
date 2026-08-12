@@ -86,7 +86,7 @@ export class AnnouncementMapper {
     }
 
     return {
-      id: db.id,
+      id: String(db.id),
       title: db.title || "Untitled Announcement",
       content: db.content || "",
       type,
@@ -159,7 +159,7 @@ export class AnnouncementMapper {
     }
 
     return {
-      id: db.id,
+      id: String(db.id),
       title: db.title || "Untitled Announcement",
       content: db.content || "",
       type,

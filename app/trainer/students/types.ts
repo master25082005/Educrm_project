@@ -45,6 +45,7 @@ export interface Student {
   enrollmentDate: string | null;
   gender?: string;
   dateOfBirth?: string;
+  guardianName?: string;
   guardianPhone?: string;
   admissionDate?: string;
 }
@@ -58,6 +59,7 @@ export interface BatchOption {
   id: string;
   name: string;
   course_id: string;
+  code?: string;
 }
 
 export interface StudentStats {
@@ -109,6 +111,8 @@ export interface UpdateStudentPayload {
   courseId: string;
   batchId: string;
   status: string;
+  rollNumber?: string;
+  admissionNumber?: string;
   guardianName?: string;
   gender?: string;
   dateOfBirth?: string;
@@ -176,6 +180,7 @@ export interface StudentDetails {
   dateOfBirth: string;
   admissionDate: string;
   phone: string;
+  email?: string;
   courseName: string;
   courseId: string;
   batchName: string;

@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { createAssignment, updateAssignment } from "../actions";
+import EduSelect from "@/components/ui/EduSelect";
 
 interface ClassOption {
   id: string;
@@ -321,30 +322,18 @@ export default function AssignmentForm({
             {/* Class and Marks */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label htmlFor="assignment-class" className="block text-[10px] text-slate-400 font-bold uppercase tracking-wider mb-1.5">
-                  Target Class
-                </label>
-                <select
-                  id="assignment-class"
+                <EduSelect
+                  label="Target Class"
+                  placeholder="Select a completed class..."
                   value={classId}
-                  onChange={(e) => setClassId(e.target.value)}
-                  className={cn(
-                    "block w-full h-10 px-3 border rounded-xl text-[11px] font-semibold text-[#1E293B] bg-white focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] cursor-pointer transition",
-                    validationErrors.classId 
-                      ? "border-rose-300 focus:border-rose-500 focus:ring-rose-500/20" 
-                      : "border-[#E2E8F0]"
-                  )}
-                >
-                  <option value="">Select a class...</option>
-                  {classes.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.title}
-                    </option>
-                  ))}
-                </select>
-                {validationErrors.classId && (
-                  <span className="text-[9.5px] font-bold text-rose-500 mt-1.5 block leading-none">{validationErrors.classId}</span>
-                )}
+                  onChange={setClassId}
+                  options={classes.map(c => ({ value: c.id, label: c.title }))}
+                  required
+                  searchable
+                  error={validationErrors.classId}
+                  emptyMessage="No completed classes available"
+                  helperText={classes.length === 0 ? "Please ensure you have completed classes in your batches first." : undefined}
+                />
               </div>
 
               <div>

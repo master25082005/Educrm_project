@@ -68,12 +68,33 @@ export class BatchService {
         progress = 45; // default active progress
       }
 
-      // Resolve course name from student records linked to this batch name
-      let courseName = "Fullstack Web Development"; // default fallback
+      // Resolve course name from student records linked to this batch or batch title
+      let courseName = "";
       const studentWithCourse = studentRows.find((row: any) => row.students?.course);
       if (studentWithCourse && studentWithCourse.students.course) {
         courseName = studentWithCourse.students.course;
+      } else {
+        const studentsByBatch = await this.studentRepo.findMany({ batch: b.title });
+        if (studentsByBatch.data && studentsByBatch.data.length > 0) {
+          const matched = studentsByBatch.data.find((s) => s.course);
+          if (matched && matched.course) {
+            courseName = matched.course;
+          }
+        }
       }
+
+      // If still not found, derive from batch title prefix (e.g. "Data Science - Weekend" -> "Data Science")
+      if (!courseName) {
+        if (b.title && b.title.includes(" - ")) {
+          courseName = b.title.split(" - ")[0].trim();
+        } else if (b.title) {
+          courseName = b.title;
+        } else {
+          courseName = "Fullstack Web Development";
+        }
+      }
+
+      const courseId = courseName.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 
       const uiBatch = BatchMapper.toUIBatch(b, {
         studentsEnrolled: enrolledCount,
@@ -81,7 +102,8 @@ export class BatchService {
         attendanceTrend,
         attendanceTrendDirection: trendDirection as 'up' | 'down' | 'none',
         progress,
-        courseName
+        courseName,
+        courseId,
       });
 
       uiBatches.push(uiBatch);

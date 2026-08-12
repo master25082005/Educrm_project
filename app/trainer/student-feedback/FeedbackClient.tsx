@@ -167,7 +167,7 @@ export default function FeedbackClient({ initialData }: FeedbackClientProps) {
       />
 
       {/* KPI Overview Cards */}
-      <div className="grid grid-cols-1 min-[400px]:grid-cols-2 lg:grid-cols-4 min-[1440px]:grid-cols-5 gap-5 mb-6 flex-shrink-0">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5 mb-6 w-full max-w-2xl flex-shrink-0">
         <KpiCard
           title="Average Rating"
           value={`${averageRating} / 5.0`}

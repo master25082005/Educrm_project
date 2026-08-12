@@ -141,22 +141,44 @@ export async function getMaterialDetails(
 export async function createMaterial(
   formData: FormData
 ): Promise<CreateMaterialResult> {
+  const requestId = formData.get("requestId")?.toString() || "no-id";
+  const t0 = Date.now();
+  console.log(`[Material Perf] requestId=${requestId} server action started`);
+
   try {
     const supabase = await createSupabaseServerClient();
+
+    const tAuth = Date.now();
     const user = await getTrainerOrThrow(supabase);
-    
+    console.log(`[Material Perf] requestId=${requestId} trainer verified: ${Date.now() - tAuth}ms`);
+
+    if (!user.name || user.name.trim() === "") {
+      return { success: false, message: "Authenticated trainer profile is missing a valid name." };
+    }
+
     const { materialService, batchRepo } = getServices(supabase);
 
     const title = formData.get("title")?.toString() || "";
     const description = formData.get("description")?.toString() || "";
     const batchName = formData.get("classId")?.toString() || "";
+    const sourceType = formData.get("sourceType")?.toString() || "file";
+    const externalUrl = formData.get("externalUrl")?.toString() || "";
+    const isDownloadable = formData.get("isDownloadable")?.toString() === "true";
     const file = formData.get("file") as File | null;
+    console.log(`[Material Perf] requestId=${requestId} form parsed: ${Date.now() - t0}ms (sourceType=${sourceType}, fileSize=${file ? Math.round(file.size / 1024) + 'KB' : 'none'})`);
 
     if (!title) return { success: false, message: "Title is required." };
     if (!batchName) return { success: false, message: "Batch is required." };
-    if (!file) return { success: false, message: "File attachment is required." };
+    
+    if (sourceType === "file" && !file) {
+      return { success: false, message: "File attachment is required." };
+    }
+    if (sourceType === "url" && !externalUrl) {
+      return { success: false, message: "External URL is required." };
+    }
 
-    // Resolve course from batch safely via generic mapping
+    // Resolve course from batch
+    const tBatch = Date.now();
     const batchesRes = await batchRepo.findMany({ title: batchName });
     let courseName = "General";
     if (!batchesRes.error && batchesRes.data && batchesRes.data.length > 0) {
@@ -166,19 +188,29 @@ export async function createMaterial(
          courseName = b.courses[0]?.name || "General";
       }
     }
+    console.log(`[Material Perf] requestId=${requestId} batch lookup: ${Date.now() - tBatch}ms`);
 
+    const tUpload = Date.now();
     const res = await materialService.uploadMaterial(file, {
       title,
       subject: description,
       batch: batchName,
       course: courseName,
-      uploadedBy: user.name
+      uploadedBy: user.name,
+      sourceType,
+      externalUrl,
+      isDownloadable,
+      materialType: formData.get("materialType")?.toString() || "document"
     });
+    console.log(`[Material Perf] requestId=${requestId} upload+insert total: ${Date.now() - tUpload}ms`);
 
     if (res.error) {
-      return { success: false, message: res.error.message };
+      const rawMsg = res.error.message;
+      console.error("[createMaterial] Upload/insert error:", rawMsg);
+      return { success: false, message: rawMsg };
     }
 
+    console.log(`[Material Perf] requestId=${requestId} action completed: ${Date.now() - t0}ms (materialId=${res.data?.id})`);
     return { 
       success: true, 
       message: "Material uploaded successfully.",
@@ -186,10 +218,11 @@ export async function createMaterial(
       redirectTo: "/trainer/materials"
     };
   } catch (error: any) {
-    console.error("Material upload error:", error);
+    console.error(`[Material Perf] requestId=${requestId} action failed: ${Date.now() - t0}ms`, error.message);
     return { success: false, message: error.message || "Failed to upload material." };
   }
 }
+
 
 export async function updateMaterial(
   materialId: string,

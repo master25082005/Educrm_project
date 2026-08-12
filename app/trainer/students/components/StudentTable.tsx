@@ -121,6 +121,19 @@ export default function StudentTable({
             },
           ];
 
+          const avatarUrl =
+            typeof student.avatar === "string" && student.avatar.trim()
+              ? student.avatar.trim()
+              : null;
+
+          const getInitials = (name?: string) => {
+            if (!name) return "S";
+            const parts = name.trim().split(/\s+/);
+            if (parts.length === 1) return parts[0].substring(0, 2).toUpperCase();
+            return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+          };
+          const initials = getInitials(student.name);
+
           return (
             <tr
               key={student.id}
@@ -140,11 +153,17 @@ export default function StudentTable({
               </td>
               <td className="px-5 py-4 align-middle">
                 <div className="flex items-center gap-3 min-w-0 pr-2">
-                  <img
-                    src={student.avatar}
-                    alt={student.name}
-                    className="w-8 h-8 rounded-full border border-[#e2e8f0] object-cover flex-shrink-0"
-                  />
+                  {avatarUrl ? (
+                    <img
+                      src={avatarUrl}
+                      alt={student.name}
+                      className="w-8 h-8 rounded-full border border-[#e2e8f0] object-cover flex-shrink-0"
+                    />
+                  ) : (
+                    <div className="w-8 h-8 rounded-full border border-[#613AF5]/15 bg-[#F5F2FF] text-[#613AF5] flex items-center justify-center font-bold text-[10px] flex-shrink-0 select-none">
+                      {initials}
+                    </div>
+                  )}
                   <div className="min-w-0 text-left">
                     <div className="text-[11.5px] font-extrabold text-[#1E1B4B] line-clamp-2 break-words leading-tight group-hover:text-[#613AF5] transition-colors">
                       {student.name}

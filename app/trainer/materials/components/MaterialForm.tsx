@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { 
   ArrowLeft, 
@@ -69,6 +69,7 @@ export default function MaterialForm({
 
   // Submission processing states
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const isSubmittingRef = useRef(false); // Hard guard: prevents double-click races before React re-render
   const [validationErrors, setValidationErrors] = useState<Record<string, string>>({});
   const [generalError, setGeneralError] = useState<string | null>(null);
 
@@ -129,9 +130,18 @@ export default function MaterialForm({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    // Hard duplicate-submission guard (ref-based, immune to React batching)
+    if (isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
     setIsSubmitting(true);
     setValidationErrors({});
     setGeneralError(null);
+
+    // Unique request ID for correlating client + server perf logs
+    const requestId = Math.random().toString(36).slice(2, 9);
+    const t0 = performance.now();
+    console.log(`[Material Perf] requestId=${requestId} submission started`);
 
     // Client-side fields checking
     const errors: Record<string, string> = {};
@@ -160,10 +170,12 @@ export default function MaterialForm({
     if (Object.keys(errors).length > 0) {
       setValidationErrors(errors);
       setIsSubmitting(false);
+      isSubmittingRef.current = false;
       return;
     }
 
     const formData = new FormData();
+    formData.append("requestId", requestId); // server-side log correlation
     formData.append("title", title.trim());
     formData.append("description", description.trim());
     formData.append("classId", classId);
@@ -184,10 +196,16 @@ export default function MaterialForm({
       }
     }
 
+    console.log(`[Material Perf] requestId=${requestId} form data built: ${Math.round(performance.now() - t0)}ms`);
+
+    let navigating = false;
     try {
       const result = mode === "create" 
         ? await createMaterial(formData)
         : await updateMaterial(initialValues?.id!, formData);
+
+      const tActionDone = Math.round(performance.now() - t0);
+      console.log(`[Material Perf] requestId=${requestId} server action completed: ${tActionDone}ms (success=${result.success})`);
 
       if (!result.success) {
         if (result.validationErrors) {
@@ -196,14 +214,26 @@ export default function MaterialForm({
           setGeneralError(result.message || `Failed to ${mode} material.`);
         }
       } else {
-        router.push(result.redirectTo || "/trainer/materials");
-        router.refresh();
+        // On success: push with ?created=1 so MaterialsClient shows the toast.
+        // Do NOT call router.refresh() — the destination page already fetches fresh
+        // data on the server during its own render.
+        navigating = true;
+        const destination = mode === "create"
+          ? "/trainer/materials?created=1"
+          : (result.redirectTo || "/trainer/materials");
+        console.log(`[Material Perf] requestId=${requestId} navigating: ${destination}`);
+        router.push(destination);
       }
     } catch (err) {
       console.error("Submission error:", err);
       setGeneralError("An unexpected system error occurred during submission.");
     } finally {
-      setIsSubmitting(false);
+      // Only re-enable submission if we are NOT navigating away.
+      // If navigating, the component will unmount — no state update needed.
+      if (!navigating) {
+        setIsSubmitting(false);
+        isSubmittingRef.current = false;
+      }
     }
   };
 

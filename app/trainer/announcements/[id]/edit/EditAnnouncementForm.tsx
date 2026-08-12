@@ -39,6 +39,31 @@ interface EditAnnouncementFormProps {
   announcement: AnnouncementDetails;
 }
 
+function toSafeInputDateTime(val?: string | null): string {
+  if (!val) return "";
+  const str = String(val).trim();
+  if (!str) return "";
+
+  // Direct match for format "YYYY-MM-DD HH:mm" or "YYYY-MM-DDTHH:mm"
+  const directMatch = str.match(/^(\d{4}-\d{2}-\d{2})[T\s](\d{2}:\d{2})/);
+  if (directMatch) {
+    return `${directMatch[1]}T${directMatch[2]}`;
+  }
+  const dateOnlyMatch = str.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (dateOnlyMatch) {
+    return `${dateOnlyMatch[1]}T00:00`;
+  }
+
+  try {
+    const d = new Date(str);
+    if (isNaN(d.getTime())) return "";
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  } catch {
+    return "";
+  }
+}
+
 export default function EditAnnouncementForm({
   announcement,
 }: EditAnnouncementFormProps) {
@@ -52,16 +77,8 @@ export default function EditAnnouncementForm({
   const [title, setTitle] = useState(announcement.title);
   const [announcementType, setAnnouncementType] = useState<AnnouncementType>(announcement.type);
   const [status, setStatus] = useState(initialStatus);
-  const [publishDate, setPublishDate] = useState(
-    announcement.publishedAt
-      ? new Date(announcement.publishedAt).toISOString().substring(0, 16)
-      : ""
-  );
-  const [expiryDate, setExpiryDate] = useState(
-    announcement.expiresAt
-      ? new Date(announcement.expiresAt).toISOString().substring(0, 16)
-      : ""
-  );
+  const [publishDate, setPublishDate] = useState(toSafeInputDateTime(announcement.publishedAt));
+  const [expiryDate, setExpiryDate] = useState(toSafeInputDateTime(announcement.expiresAt));
 
   // Rich text editor
   const [selectedFormat, setSelectedFormat] = useState("Paragraph");
@@ -169,10 +186,20 @@ export default function EditAnnouncementForm({
     formData.append("content", textContent);
     formData.append("type", announcementType);
     formData.append("status", status);
-    if (publishDate)
-      formData.append("publishDate", new Date(publishDate).toISOString());
-    if (expiryDate)
-      formData.append("expiryDate", new Date(expiryDate).toISOString());
+    if (publishDate) {
+      try {
+        formData.append("publishDate", new Date(publishDate).toISOString());
+      } catch {
+        formData.append("publishDate", publishDate);
+      }
+    }
+    if (expiryDate) {
+      try {
+        formData.append("expiryDate", new Date(expiryDate).toISOString());
+      } catch {
+        formData.append("expiryDate", expiryDate);
+      }
+    }
 
     // Preserve the existing audience — pass through unchanged
     formData.append("audienceType", announcement.audienceType);
@@ -198,8 +225,7 @@ export default function EditAnnouncementForm({
           setGeneralError(result.message || "Failed to update announcement.");
         }
       } else {
-        router.push(result.redirectTo || `/trainer/announcements/${announcement.id}`);
-        router.refresh();
+        router.push(result.redirectTo || "/trainer/announcements");
       }
     } catch (err) {
       console.error("Submission failed:", err);

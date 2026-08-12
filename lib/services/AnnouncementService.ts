@@ -9,6 +9,7 @@ export class AnnouncementService {
 
   /**
    * Gets list of announcements mapping directly to the client VM AnnouncementItem.
+   * Excludes notice records and sorts chronologically with newest first.
    */
   async getAnnouncements(filters?: {
     sender?: string;
@@ -19,7 +20,24 @@ export class AnnouncementService {
   }): Promise<AnnouncementItem[]> {
     const res = await this.announcementRepo.findMany(filters);
     if (res.error) throw res.error;
-    return (res.data || []).map(AnnouncementMapper.toAnnouncementItem);
+    
+    // Exclude Notice Board items (type: Notice, Circular, Alert, etc.) unless a specific type is requested
+    const items = (res.data || [])
+      .filter((db) => {
+        if (filters?.type) return true;
+        const t = (db.type || "").toLowerCase();
+        return !t.includes("notice") && !t.includes("circular") && !t.includes("alert") && !t.includes("holiday");
+      })
+      .map(AnnouncementMapper.toAnnouncementItem);
+
+    // Sort chronologically: newest published first
+    items.sort((a, b) => {
+      const timeA = new Date(a.date && a.date !== "—" ? (a.time && a.time !== "—" ? `${a.date} ${a.time}` : a.date) : 0).getTime();
+      const timeB = new Date(b.date && b.date !== "—" ? (b.time && b.time !== "—" ? `${b.date} ${b.time}` : b.date) : 0).getTime();
+      return timeB - timeA;
+    });
+
+    return items;
   }
 
   /**
@@ -31,8 +49,10 @@ export class AnnouncementService {
     if (!res.data) return null;
 
     // Verify ownership on service layer before returning details
-    if (normalizeName(res.data.sender || "") !== normalizeName(trainerName)) {
-      throw new Error("Access denied. You do not own this announcement.");
+    const isOwner = normalizeName(res.data.sender || "") === normalizeName(trainerName);
+    const isGlobal = (res.data.target_audience || "").toLowerCase() === "all students" || (res.data.target_audience || "").toLowerCase() === "all users" || (res.data.sender || "").toLowerCase() === "admin";
+    if (!isOwner && !isGlobal) {
+      throw new Error("Access denied. You do not have permission to view this announcement.");
     }
 
     return AnnouncementMapper.toAnnouncementDetails(res.data);

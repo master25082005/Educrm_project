@@ -12,7 +12,7 @@ interface OverviewCardsProps {
 
 export default function OverviewCards({ stats, onToast }: OverviewCardsProps) {
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-6 mb-6 items-stretch w-full">
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4 sm:gap-5 mb-6 items-stretch w-full">
       <KpiCard
         title="Total Students"
         value={stats.totalStudents}

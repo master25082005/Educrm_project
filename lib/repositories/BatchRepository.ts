@@ -106,6 +106,7 @@ export class BatchRepository {
             id,
             name,
             username,
+            course,
             attendance_records (
               status,
               date,

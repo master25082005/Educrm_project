@@ -128,15 +128,58 @@ export class AssignmentService {
   }
 
   /**
+   * Resolves assignment ID (UUID or composite format) to title and batchName, checking trainer ownership.
+   */
+  async resolveAssignmentParams(assignmentId: string, trainerName: string): Promise<{ title: string; batchName: string }> {
+    let title = "";
+    let batchName = "";
+
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(assignmentId);
+    if (isUuid) {
+      const recordRes = await this.assignmentRepo.findById(assignmentId);
+      if (recordRes.error || !recordRes.data) {
+        throw new Error("Assignment not found");
+      }
+      title = recordRes.data.title;
+      batchName = recordRes.data.batch || "";
+    } else {
+      // Legacy composite ID lookup
+      const decodedId = decodeURIComponent(assignmentId);
+      if (decodedId.includes('|')) {
+        const parts = decodedId.split('|');
+        title = parts[0];
+        batchName = parts.slice(1).join('|');
+      } else {
+        const separatorIdx = decodedId.lastIndexOf('-');
+        if (separatorIdx === -1) throw new Error("Invalid assignment ID format.");
+        title = decodedId.substring(0, separatorIdx);
+        batchName = decodedId.substring(separatorIdx + 1);
+      }
+    }
+
+    // Verify ownership
+    const batchRes = await this.batchRepo.findMany({ title: batchName });
+    if (batchRes.error) throw batchRes.error;
+    const batchObj = batchRes.data?.[0];
+    if (!batchObj || normalizeName(batchObj.instructor_name || "") !== normalizeName(trainerName)) {
+      throw new Error("Unauthorized access to this assignment's batch.");
+    }
+
+    return { title, batchName };
+  }
+
+  /**
    * Fetches details and student submissions for a specific assignment.
    */
-  async getAssignmentDetails(title: string, batchName: string): Promise<AssignmentDetailsResult> {
+  async getAssignmentDetails(assignmentId: string, trainerName: string): Promise<AssignmentDetailsResult> {
+    const { title, batchName } = await this.resolveAssignmentParams(assignmentId, trainerName);
+
     const recordsResult = await this.assignmentRepo.findMany({ title, batch: batchName });
     if (recordsResult.error) throw recordsResult.error;
     const records = recordsResult.data || [];
     
     if (records.length === 0) {
-      throw new Error(`Assignment not found: ${title} for ${batchName}`);
+      throw new Error("Assignment not found");
     }
 
     const details = AssignmentMapper.toAssignmentDetails(title, batchName, records);
@@ -195,7 +238,7 @@ export class AssignmentService {
     courseName: string, 
     title: string, 
     payload: Partial<DBAssignment>
-  ): Promise<void> {
+  ): Promise<string> {
     // 1. Verify batch exists
     const batchRes = await this.batchRepo.findMany({ title: batchName });
     if (batchRes.error || !batchRes.data || batchRes.data.length === 0) {
@@ -221,13 +264,19 @@ export class AssignmentService {
         batch: batchName,
         course: courseName,
         student_id: s.username, // the student's unique username (ROLL-XXX)
-        status: payload.status || 'draft'
+        status: payload.status || 'Pending'
       });
     });
 
     // 4. Bulk insert safely
     const insertRes = await this.assignmentRepo.insertMany(toInsert);
     if (insertRes.error) throw insertRes.error;
+
+    const insertedRecords = insertRes.data || [];
+    if (insertedRecords.length === 0) {
+      throw new Error("Failed to insert assignment records.");
+    }
+    return insertedRecords[0].id;
   }
 
   /**
@@ -255,7 +304,7 @@ export class AssignmentService {
     const updateRes = await this.assignmentRepo.update(recordToUpdate.id, {
       obtained_marks: obtainedMarks,
       feedback: feedback || null,
-      status: 'closed' // or similar mapped status
+      status: 'Graded'
     });
     
     if (updateRes.error) throw updateRes.error;

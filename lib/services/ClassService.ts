@@ -69,13 +69,18 @@ export class ClassService {
       // 3. Parse schedule days of week
       const daysIndices: number[] = [];
       const daysStr = (b.schedule_days || "").toLowerCase();
-      if (daysStr.includes("mon")) daysIndices.push(1);
-      if (daysStr.includes("tue")) daysIndices.push(2);
-      if (daysStr.includes("wed")) daysIndices.push(3);
-      if (daysStr.includes("thu")) daysIndices.push(4);
-      if (daysStr.includes("fri")) daysIndices.push(5);
-      if (daysStr.includes("sat")) daysIndices.push(6);
-      if (daysStr.includes("sun")) daysIndices.push(0);
+      
+      if (daysStr.includes("mon-fri") || daysStr.includes("weekday")) {
+        daysIndices.push(1, 2, 3, 4, 5);
+      } else {
+        if (daysStr.includes("mon")) daysIndices.push(1);
+        if (daysStr.includes("tue")) daysIndices.push(2);
+        if (daysStr.includes("wed")) daysIndices.push(3);
+        if (daysStr.includes("thu")) daysIndices.push(4);
+        if (daysStr.includes("fri")) daysIndices.push(5);
+        if (daysStr.includes("sat")) daysIndices.push(6);
+        if (daysStr.includes("sun")) daysIndices.push(0);
+      }
 
       if (daysIndices.length === 0) {
         // fallback standard

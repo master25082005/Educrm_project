@@ -147,6 +147,7 @@ export default function NoticeForm({ mode, batches, courses, initialValues }: No
   // Form submit
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return; // Prevent duplicate clicks
     setIsSubmitting(true);
     setValidationErrors({});
     setGeneralError(null);
@@ -156,8 +157,25 @@ export default function NoticeForm({ mode, batches, courses, initialValues }: No
     fd.append("title", title);
     fd.append("content", content);
     fd.append("status", status);
-    if (publishDate) fd.append("publishDate", new Date(publishDate).toISOString());
-    if (expiresAt) fd.append("expiresAt", new Date(expiresAt).toISOString());
+    
+    if (publishDate) {
+      try {
+        const d = new Date(publishDate);
+        if (!isNaN(d.getTime())) {
+          fd.append("publishDate", d.toISOString());
+        }
+      } catch {}
+    }
+    
+    if (expiresAt) {
+      try {
+        const d = new Date(expiresAt);
+        if (!isNaN(d.getTime())) {
+          fd.append("expiresAt", d.toISOString());
+        }
+      } catch {}
+    }
+
     attachments.forEach(file => fd.append("files", file));
 
     if (isEdit) {
@@ -179,14 +197,13 @@ export default function NoticeForm({ mode, batches, courses, initialValues }: No
         } else {
           setGeneralError(result.message || `Failed to ${isEdit ? "update" : "create"} notice.`);
         }
+        setIsSubmitting(false);
       } else {
         router.push(result.redirectTo || "/trainer/notice-board");
-        router.refresh();
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error("Submission failed:", err);
-      setGeneralError("An unexpected error occurred during submission.");
-    } finally {
+      setGeneralError(err?.message || "An unexpected error occurred during submission.");
       setIsSubmitting(false);
     }
   };

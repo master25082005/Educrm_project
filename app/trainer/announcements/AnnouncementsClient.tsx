@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   Megaphone,
   Send,
@@ -11,6 +11,8 @@ import {
   Plus,
   Eye,
   Trash,
+  Check,
+  X,
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { AnnouncementItem, AnnouncementKPIs, AnnouncementStatusFilter } from "./types";
@@ -41,10 +43,22 @@ export default function AnnouncementsClient({
   initialKPIs,
 }: AnnouncementsClientProps) {
   const router = useRouter();
+  const searchParams = useSearchParams();
 
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>(initialData);
   const [totalCount, setTotalCount] = useState(initialTotal);
   const [kpi, setKpi] = useState<AnnouncementKPIs>(initialKPIs);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+
+  // Show success toast when arriving from announcement creation (?new=1 or ?created=1)
+  useEffect(() => {
+    if (searchParams.get("new") === "1" || searchParams.get("created") === "1") {
+      setSuccessMessage("Announcement created successfully.");
+      router.replace("/trainer/announcements");
+      const timer = setTimeout(() => setSuccessMessage(null), 4000);
+      return () => clearTimeout(timer);
+    }
+  }, [searchParams, router]);
 
   const [activeTab, setActiveTab] = useState<AnnouncementStatusFilter>("All");
   const [searchVal, setSearchVal] = useState("");
@@ -138,6 +152,24 @@ export default function AnnouncementsClient({
 
   return (
     <TrainerPageLayout scrollable={true} className="pb-8 pr-2">
+      {/* Success Alert Banner */}
+      {successMessage && (
+        <div className="mb-4 bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-3 rounded-xl flex items-center justify-between shadow-sm animate-in slide-in-from-top duration-300">
+          <div className="flex items-center gap-2.5">
+            <div className="w-6 h-6 rounded-full bg-emerald-100 flex items-center justify-center flex-shrink-0">
+              <Check className="w-3.5 h-3.5 text-emerald-600" />
+            </div>
+            <span className="text-[13px] font-bold">{successMessage}</span>
+          </div>
+          <button
+            onClick={() => setSuccessMessage(null)}
+            className="text-emerald-500 hover:text-emerald-700 p-1 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {/* Page Header */}
       <PageHeader
         title="Announcements"
@@ -154,7 +186,7 @@ export default function AnnouncementsClient({
       />
 
       {/* Overview Cards */}
-      <div className="grid grid-cols-1 min-[400px]:grid-cols-2 lg:grid-cols-4 min-[1440px]:grid-cols-5 gap-5 mb-6 flex-shrink-0">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 mb-6 w-full flex-shrink-0">
         <KpiCard
           title="Total Announcements"
           value={kpi.total}
@@ -233,36 +265,53 @@ export default function AnnouncementsClient({
           isLoading={isLoading}
           hasData={announcements.length > 0}
           emptyState={
-            <EmptyState
-              title="No Announcements"
-              description="Write an announcement to notify your students of schedule revisions, events or updates."
-              icon={Megaphone}
-              actionLabel="Create Announcement"
-              onActionClick={() => router.push("/trainer/announcements/new")}
-            />
+            <div className="flex flex-col items-center justify-center py-6 text-center w-full min-h-[360px] select-none bg-slate-50/20">
+              <div className="bg-white border border-[#E2E8F0] rounded-2xl p-8 max-w-[460px] w-full shadow-sm flex flex-col items-center justify-center animate-in fade-in duration-350">
+                <div className="w-16 h-16 rounded-full bg-[#F5F2FF] border border-[#613AF5]/15 flex items-center justify-center mb-5">
+                  <Megaphone className="w-7 h-7 text-[#613AF5]" />
+                </div>
+                
+                <h3 className="text-[16px] font-black text-[#1E1B4B] mb-2 leading-none">
+                  No Announcements Found
+                </h3>
+                
+                <p className="text-[11.5px] font-semibold text-[#64748B] leading-relaxed mb-6 max-w-[320px]">
+                  Write an announcement to notify your students of schedule revisions, events or updates.
+                </p>
+                
+                <Button
+                  variant="primary"
+                  onClick={() => router.push("/trainer/announcements/new")}
+                  leftIcon={<Plus className="w-3.5 h-3.5" />}
+                  className="shadow-sm hover:shadow-md transition-all duration-200 h-10 px-5 rounded-xl text-[11px] font-bold"
+                >
+                  Create Announcement
+                </Button>
+              </div>
+            </div>
           }
         >
           <thead>
-            <tr className="bg-[#F8FAFC] border-b border-[#e2e8f0] text-[9.5px] font-extrabold text-[#64748B] uppercase tracking-wider select-none">
-              <th scope="col" className="px-5 py-3 text-left align-middle font-inter">
-                Announcement
+            <tr className="bg-[#F8FAFC] border-b border-[#e2e8f0] text-[10px] font-extrabold text-[#64748B] uppercase tracking-wider select-none">
+              <th scope="col" className="px-5 py-3 text-left align-middle font-inter" style={{ minWidth: "260px" }}>
+                Announcement Details
               </th>
-              <th scope="col" className="px-5 py-3 text-center align-middle font-inter">
-                Type
+              <th scope="col" className="px-5 py-3 text-center align-middle font-inter" style={{ minWidth: "130px", width: "130px" }}>
+                Category
               </th>
-              <th scope="col" className="px-5 py-3 text-left align-middle font-inter">
-                Audience
+              <th scope="col" className="px-5 py-3 text-left align-middle font-inter" style={{ minWidth: "180px", width: "180px" }}>
+                Target Audience
               </th>
-              <th scope="col" className="px-5 py-3 text-left align-middle font-inter">
-                Status
-              </th>
-              <th scope="col" className="px-5 py-3 text-left align-middle font-inter">
+              <th scope="col" className="px-5 py-3 text-left align-middle font-inter" style={{ minWidth: "160px", width: "160px" }}>
                 Published On
               </th>
-              <th scope="col" className="px-5 py-3 text-left align-middle font-inter">
+              <th scope="col" className="px-5 py-3 text-center align-middle font-inter" style={{ minWidth: "120px", width: "120px" }}>
+                Status
+              </th>
+              <th scope="col" className="px-5 py-3 text-center align-middle font-inter" style={{ minWidth: "80px", width: "80px" }}>
                 Views
               </th>
-              <th scope="col" className="px-5 py-3 text-center align-middle font-inter">
+              <th scope="col" className="px-5 py-3 text-center align-middle font-inter" style={{ minWidth: "80px", width: "80px" }}>
                 Actions
               </th>
             </tr>
@@ -279,6 +328,11 @@ export default function AnnouncementsClient({
                   onClick: () => router.push(`/trainer/announcements/${item.id}`),
                 },
                 {
+                  label: "Edit",
+                  icon: FileEdit,
+                  onClick: () => router.push(`/trainer/announcements/${item.id}/edit`),
+                },
+                {
                   label: "Delete",
                   icon: Trash,
                   onClick: () => setDeleteTarget({ id: item.id, title: item.title }),
@@ -290,16 +344,21 @@ export default function AnnouncementsClient({
                 <tr
                   key={item.id}
                   onClick={() => router.push(`/trainer/announcements/${item.id}`)}
-                  className="hover:bg-slate-50/40 transition-colors cursor-pointer"
+                  className="border-b border-[#f1f5f9] hover:bg-[#F8FAFC] transition-colors group cursor-pointer"
                 >
                   <td className="px-5 py-4 align-middle text-left max-w-sm">
-                    <div className="flex flex-col gap-0.5 leading-snug">
-                      <span className="text-[12px] font-extrabold text-[#1E1B4B] truncate" title={item.title}>
-                        {item.title}
-                      </span>
-                      <span className="text-[9.5px] text-slate-400 font-bold truncate">
-                        {item.content ? item.content.replace(/<[^>]*>/g, "") : ""}
-                      </span>
+                    <div className="flex items-center gap-3">
+                      <div className="w-8 h-8 rounded-lg bg-[#F5F2FF] border border-[#613AF5]/15 flex items-center justify-center flex-shrink-0">
+                        <Megaphone className="w-4 h-4 text-[#613AF5]" />
+                      </div>
+                      <div className="flex flex-col gap-0.5 leading-snug min-w-0">
+                        <span className="text-[12px] font-extrabold text-[#1E1B4B] truncate" title={item.title}>
+                          {item.title}
+                        </span>
+                        <span className="text-[9.5px] text-slate-400 font-bold truncate">
+                          {item.content ? item.content.replace(/<[^>]*>/g, "") : "No content"}
+                        </span>
+                      </div>
                     </div>
                   </td>
 
@@ -316,23 +375,28 @@ export default function AnnouncementsClient({
                   </td>
 
                   <td className="px-5 py-4 align-middle text-left">
-                    <div className="text-[10px] text-slate-500 font-semibold max-w-[150px] truncate" title={item.audience}>
+                    <span className="text-slate-700 font-extrabold text-[11px] truncate block max-w-[200px]" title={item.audience}>
                       {item.audience}
-                    </div>
-                  </td>
-
-                  <td className="px-5 py-4 align-middle text-left">
-                    <Badge variant={getBadgeVariant(item.status)}>{item.status}</Badge>
+                    </span>
                   </td>
 
                   <td className="px-5 py-4 align-middle text-left whitespace-nowrap">
-                    <div className="flex flex-col">
-                      <span className="text-slate-700">{item.date}</span>
-                      <span className="text-[9.5px] text-slate-400 font-semibold">{item.time}</span>
+                    <div className="space-y-0.5 text-slate-700">
+                      <span className="flex items-center gap-1.5 text-[11px] font-bold">
+                        <Clock className="w-3.5 h-3.5 text-[#94A3B8]" />
+                        {item.date}
+                      </span>
+                      <span className="text-[9.5px] text-slate-400 font-semibold block pl-5">
+                        {item.time}
+                      </span>
                     </div>
                   </td>
 
-                  <td className="px-5 py-4 align-middle text-left text-slate-500 font-bold">
+                  <td className="px-5 py-4 align-middle text-center whitespace-nowrap">
+                    <Badge variant={getBadgeVariant(item.status)}>{item.status}</Badge>
+                  </td>
+
+                  <td className="px-5 py-4 align-middle text-center text-slate-500 font-extrabold">
                     {item.views}
                   </td>
 

@@ -4,14 +4,18 @@ import type { MaterialItem, MaterialDetails } from "../../app/trainer/materials/
 
 export class MaterialMapper {
   static toMaterialItem(record: DBStudyMaterial & { url?: string }): MaterialItem {
-    const ext = record.file_name ? StorageMetadataService.getExtension(record.file_name) : "other";
-    const typeLabel = record.type || ext.toUpperCase();
+    const ext = record.file_name ? StorageMetadataService.getExtension(record.file_name) : (record.external_url ? "link" : "other");
+    let typeLabel = record.type || ext.toUpperCase();
+    if (record.external_url) typeLabel = "URL";
     
     // Assign UI colors based on file type
     let iconColor = "text-slate-500";
     let bgColor = "bg-slate-100";
     
-    if (ext === "pdf") {
+    if (record.external_url) {
+      iconColor = "text-amber-500";
+      bgColor = "bg-amber-55";
+    } else if (ext === "pdf") {
       iconColor = "text-rose-600";
       bgColor = "bg-rose-100";
     } else if (ext === "doc" || ext === "docx") {
@@ -38,7 +42,7 @@ export class MaterialMapper {
     return {
       id: record.id.toString(),
       name: record.title || "Untitled Material",
-      size: StorageMetadataService.formatFileSize(record.size || 0),
+      size: record.external_url ? "Link" : StorageMetadataService.formatFileSize(record.size || 0),
       course: record.course || "General",
       batch: record.batch || "All Batches",
       type: typeLabel,
@@ -46,7 +50,7 @@ export class MaterialMapper {
       downloads: 0, // In real scenario, tie to an analytics/download table
       iconColor,
       bgColor,
-      filePath: record.url || null
+      filePath: record.external_url || record.url || null
     };
   }
 
@@ -61,15 +65,15 @@ export class MaterialMapper {
       materialType: record.type || "Document",
       fileName: record.file_name || null,
       filePath: record.path || null,
-      fileSizeStr: StorageMetadataService.formatFileSize(record.size || 0),
-      externalUrl: null, // Fully deprecated via Storage abstraction
-      isDownloadable: true,
+      fileSizeStr: record.external_url ? "Link" : StorageMetadataService.formatFileSize(record.size || 0),
+      externalUrl: record.external_url || null,
+      isDownloadable: record.is_downloadable ?? true,
       createdAt: record.created_at,
       courseName: record.course || "General",
       batchName: record.batch || "All Batches",
       className,
       downloadsCount: 0,
-      signedUrl: record.url || null
+      signedUrl: record.external_url || record.url || null
     };
   }
 }

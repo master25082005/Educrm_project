@@ -239,7 +239,23 @@ export default function StudentDialogs({
     setBulkActionToRun
   ]);
 
-  const availableBatches = batches.filter((b) => b.course_id === addCourseId);
+  const availableBatches = useMemo(() => {
+    if (!addCourseId) return [];
+    return batches.filter(
+      (b) =>
+        b.course_id.toLowerCase() === addCourseId.toLowerCase() ||
+        b.name.toLowerCase().includes(addCourseId.toLowerCase())
+    );
+  }, [batches, addCourseId]);
+
+  const editAvailableBatches = useMemo(() => {
+    if (!editStudentData?.courseId) return [];
+    return batches.filter(
+      (b) =>
+        b.course_id.toLowerCase() === editStudentData.courseId.toLowerCase() ||
+        b.name.toLowerCase().includes(editStudentData.courseId.toLowerCase())
+    );
+  }, [batches, editStudentData?.courseId]);
 
   return (
     <>
@@ -345,14 +361,18 @@ export default function StudentDialogs({
                       id="add-student-batch"
                       value={addBatchId}
                       onChange={(e) => setAddBatchId(e.target.value)}
-                      disabled={isSubmitting || !addCourseId}
+                      disabled={isSubmitting || !addCourseId || availableBatches.length === 0}
                       className={cn(
                         "w-full px-4 py-2.5 bg-white border border-[#e2e8f0] rounded-xl text-[12px] font-semibold text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] disabled:opacity-60 disabled:cursor-not-allowed",
                         validationErrors.batchId && "border-rose-300 focus:ring-rose-500/20 focus:border-rose-500"
                       )}
                     >
                       <option value="">
-                        {addCourseId ? "Select Batch" : "Choose Course First"}
+                        {!addCourseId
+                          ? "Choose Course First"
+                          : availableBatches.length === 0
+                          ? "No batches available"
+                          : "Select Batch"}
                       </option>
                       {availableBatches.map((b) => (
                         <option key={b.id} value={b.id}>
@@ -507,6 +527,29 @@ export default function StudentDialogs({
                 </FormSection>
 
                 <FormSection title="ACADEMIC DETAILS">
+                  <FormField label="Roll Number" required error={validationErrors.rollNumber} htmlFor="edit-student-roll">
+                    <Input
+                      id="edit-student-roll"
+                      type="text"
+                      value={editStudentData.rollNumber || ""}
+                      onChange={(e) => setEditStudentData({ ...editStudentData, rollNumber: e.target.value })}
+                      disabled={isSubmitting}
+                      placeholder="e.g. CS25A010"
+                      error={validationErrors.rollNumber}
+                    />
+                  </FormField>
+
+                  <FormField label="Admission Number" htmlFor="edit-student-adm">
+                    <Input
+                      id="edit-student-adm"
+                      type="text"
+                      value={editStudentData.admissionNumber || ""}
+                      onChange={(e) => setEditStudentData({ ...editStudentData, admissionNumber: e.target.value })}
+                      disabled={isSubmitting}
+                      placeholder="e.g. ADM1024"
+                    />
+                  </FormField>
+
                   <FormField label="Course" required error={validationErrors.courseId} htmlFor="edit-student-course">
                     <select
                       id="edit-student-course"
@@ -535,19 +578,21 @@ export default function StudentDialogs({
                       id="edit-student-batch"
                       value={editStudentData.batchId || ""}
                       onChange={(e) => setEditStudentData({ ...editStudentData, batchId: e.target.value })}
-                      disabled={isSubmitting || !editStudentData.courseId}
+                      disabled={isSubmitting || !editStudentData.courseId || editAvailableBatches.length === 0}
                       className="w-full px-4 py-2.5 bg-white border border-[#e2e8f0] rounded-xl text-[12px] font-semibold text-[#1E1B4B] focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] disabled:opacity-60 disabled:cursor-not-allowed"
                     >
                       <option value="">
-                        {editStudentData.courseId ? "Select Batch" : "Choose Course First"}
+                        {!editStudentData.courseId
+                          ? "Choose Course First"
+                          : editAvailableBatches.length === 0
+                          ? "No batches available"
+                          : "Select Batch"}
                       </option>
-                      {batches
-                        .filter((b) => b.course_id === editStudentData.courseId)
-                        .map((b) => (
-                          <option key={b.id} value={b.id}>
-                            {b.name}
-                          </option>
-                        ))}
+                      {editAvailableBatches.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.name}
+                        </option>
+                      ))}
                     </select>
                   </FormField>
 
@@ -561,7 +606,7 @@ export default function StudentDialogs({
                     >
                       <option value="Active">Active</option>
                       <option value="Inactive">Inactive</option>
-                      <option value="Completed">Completed</option>
+                      <option value="Suspended">Suspended</option>
                     </select>
                   </FormField>
                 </FormSection>

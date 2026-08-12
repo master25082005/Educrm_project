@@ -1,3 +1,5 @@
+export const dynamic = "force-dynamic";
+
 import React from "react";
 import "./trainer.css";
 import RoleLayout from "@/components/layout/RoleLayout";

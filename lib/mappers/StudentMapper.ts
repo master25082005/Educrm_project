@@ -15,8 +15,21 @@ export class StudentMapper {
         batchName = activeEnrollment.batches.title || batchName;
         batchId = activeEnrollment.batches.id || batchId;
       }
-      courseId = activeEnrollment.course_id || courseId;
-      courseName = activeEnrollment.course_id || courseName;
+      courseId = db.course || activeEnrollment.course_id || courseId;
+      courseName = db.course || activeEnrollment.course_id || courseName;
+    }
+
+    // Extract guardian name/phone from notes if stored as "Guardian: Name | Phone: xxx" or plain notes
+    let guardianName = "";
+    let guardianPhone = "";
+    if (db.notes) {
+      const gMatch = db.notes.match(/Guardian:\s*([^|]+)/i);
+      if (gMatch) guardianName = gMatch[1].trim();
+      const pMatch = db.notes.match(/Phone:\s*([^\s|]+)/i);
+      if (pMatch) guardianPhone = pMatch[1].trim();
+      if (!guardianName && !guardianPhone && db.notes.trim()) {
+        guardianName = db.notes.replace(/^Guardian:\s*/i, "").trim();
+      }
     }
 
     return {
@@ -31,13 +44,14 @@ export class StudentMapper {
       phone: db.phone || "",
       email: db.email || "",
       date: db.admission_date || "—",
-      status: db.status || "Inactive",
+      status: db.status || "Active",
       avatar: db.avatar_url || "",
       enrollmentDate: db.admission_date || null,
-      gender: db.gender || null as any,
-      dateOfBirth: db.dob || null as any,
-      guardianPhone: db.notes ? db.notes.substring(0, 15) : null as any,
-      admissionDate: db.admission_date || null as any
+      gender: db.gender || "",
+      dateOfBirth: db.dob || "",
+      guardianName: guardianName,
+      guardianPhone: guardianPhone,
+      admissionDate: db.admission_date || null
     };
   }
 
@@ -53,8 +67,20 @@ export class StudentMapper {
         batchName = activeEnrollment.batches.title || batchName;
         batchId = activeEnrollment.batches.id || batchId;
       }
-      courseId = activeEnrollment.course_id || courseId;
-      courseName = activeEnrollment.course_id || courseName;
+      courseId = db.course || activeEnrollment.course_id || courseId;
+      courseName = db.course || activeEnrollment.course_id || courseName;
+    }
+
+    let guardianName = "";
+    let guardianPhone = "";
+    if (db.notes) {
+      const gMatch = db.notes.match(/Guardian:\s*([^|]+)/i);
+      if (gMatch) guardianName = gMatch[1].trim();
+      const pMatch = db.notes.match(/Phone:\s*([^\s|]+)/i);
+      if (pMatch) guardianPhone = pMatch[1].trim();
+      if (!guardianName && !guardianPhone && db.notes.trim()) {
+        guardianName = db.notes.replace(/^Guardian:\s*/i, "").trim();
+      }
     }
 
     return {
@@ -63,18 +89,19 @@ export class StudentMapper {
       avatar: db.avatar_url || "",
       rollNumber: db.username || "—",
       admissionNumber: db.username || "—",
-      guardianName: "Parent of " + (db.name || "Student"),
-      guardianPhone: "",
+      guardianName: guardianName,
+      guardianPhone: guardianPhone,
       gender: db.gender || "Not Specified",
       dateOfBirth: db.dob || "",
       admissionDate: db.admission_date || "",
       phone: db.phone || "",
+      email: db.email || "",
       courseName: courseName,
       courseId: courseId,
       batchName: batchName,
       batchId: batchId,
       enrollmentDate: db.admission_date || "",
-      status: db.status || "Inactive",
+      status: db.status || "Active",
       branchName: db.city || "Main Campus",
       createdAt: db.created_at || "",
       updatedAt: db.created_at || ""
@@ -92,6 +119,7 @@ export class StudentMapper {
     if (ui.status !== undefined) db.status = ui.status;
     if (ui.avatar !== undefined) db.avatar_url = ui.avatar;
     if (ui.enrollmentDate !== undefined) db.admission_date = ui.enrollmentDate;
+    if (ui.admissionDate !== undefined) db.admission_date = ui.admissionDate;
     if (ui.gender !== undefined) db.gender = ui.gender;
     if (ui.dateOfBirth !== undefined) db.dob = ui.dateOfBirth;
     return db;

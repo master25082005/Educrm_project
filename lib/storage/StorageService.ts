@@ -5,9 +5,10 @@ export class StorageService {
   constructor(private supabase: SupabaseClient) {}
 
   /**
-   * Generates a signed or public URL for a file in the specified bucket.
+   * Generates a public URL for a file in the specified bucket.
+   * Synchronous — Supabase SDK's getPublicUrl does not make a network request.
    */
-  async getPublicUrl(bucket: string, path: string): Promise<string> {
+  getPublicUrl(bucket: string, path: string): string {
     const { data } = this.supabase.storage.from(bucket).getPublicUrl(path);
     return data.publicUrl;
   }
