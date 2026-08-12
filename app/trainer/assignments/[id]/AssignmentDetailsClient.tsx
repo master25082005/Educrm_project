@@ -267,7 +267,7 @@ export default function AssignmentDetailsClient({
       </div>
 
       {/* KPI statistics cards row */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-5 mt-5 mb-5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 mt-5 mb-5 w-full">
         <KpiCard title="Total Students" value={summary.totalStudents} icon={BookOpen} color="text-indigo-600" bgColor="bg-indigo-50" />
         <KpiCard title="Submitted" value={summary.submitted} icon={CheckCircle2} color="text-emerald-600" bgColor="bg-emerald-50" />
         <KpiCard title="Pending" value={summary.pending} icon={UserMinus} color="text-rose-500" bgColor="bg-rose-50" />

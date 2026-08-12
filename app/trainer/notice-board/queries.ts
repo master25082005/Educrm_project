@@ -1,5 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+// ─── Phase 1: List & KPIs ───────────────────────────────────────────────────
+
 export function buildNoticesListQuery(supabase: SupabaseClient, trainerName: string) {
   return supabase
     .from("announcements")
@@ -19,14 +21,16 @@ export function buildNoticesListQuery(supabase: SupabaseClient, trainerName: str
       created_at
     `, { count: "exact" })
     .eq("sender", trainerName)
+    .or("type.ilike.%notice%,type.ilike.%circular%,type.ilike.%alert%,type.ilike.%exam%,type.ilike.%holiday%")
     .order("created_at", { ascending: false });
 }
 
 export function buildNoticeKPIsQuery(supabase: SupabaseClient, trainerName: string) {
   return supabase
     .from("announcements")
-    .select("status, publish_date, publish_time")
-    .eq("sender", trainerName);
+    .select("status, publish_date, publish_time, type")
+    .eq("sender", trainerName)
+    .or("type.ilike.%notice%,type.ilike.%circular%,type.ilike.%alert%,type.ilike.%exam%,type.ilike.%holiday%");
 }
 
 // ─── Phase 2: Notice Details ─────────────────────────────────────────────────
@@ -50,7 +54,7 @@ export function buildNoticeDetailsQuery(supabase: SupabaseClient, noticeId: stri
       created_at
     `);
 
-  // Allow integer ID matching
+  // Allow integer/numeric or UUID ID matching
   if (/^\d+$/.test(noticeId)) {
     return query.eq("id", parseInt(noticeId, 10)).single();
   }
@@ -58,9 +62,6 @@ export function buildNoticeDetailsQuery(supabase: SupabaseClient, noticeId: stri
 }
 
 export function buildNoticeAudienceQuery(supabase: SupabaseClient, noticeId: string) {
-  // announcements table doesn't have a separate audience join table.
-  // We resolve the audience directly in the mapper from the target_audience column.
-  // Return a resolved promise to avoid DB schema errors.
   return Promise.resolve({ data: [] as any[], error: null });
 }
 
@@ -81,28 +82,51 @@ export function insertNotice(supabase: SupabaseClient, noticeRow: {
 }) {
   return supabase
     .from("announcements")
-    .insert(noticeRow)
+    .insert({
+      ...noticeRow,
+      type: noticeRow.type || "Notice"
+    })
     .select("id")
     .single();
 }
 
 export function insertNoticeAudience(supabase: SupabaseClient, rows: any[]) {
-  // No-op since audience table doesn't exist
   return Promise.resolve({ data: null, error: null });
 }
 
 export function buildNoticeFormOptionsQuery(supabase: SupabaseClient, trainerName: string) {
-  // Fetch the trainer's batches to populate selection options
   return supabase
     .from("batches")
-    .select("id, title")
-    .eq("instructor_name", trainerName);
+    .select("id, title, code, instructor_name");
 }
 
-export function fetchAllCoursesQuery(supabase: SupabaseClient) {
-  return supabase
-    .from("courses")
-    .select("id, name");
+export async function fetchAllCoursesQuery(supabase: SupabaseClient) {
+  try {
+    const { data: students, error } = await supabase
+      .from("students")
+      .select("course");
+
+    if (error) {
+      return { data: [], error: null };
+    }
+
+    const uniqueCourses = Array.from(
+      new Set(
+        (students || [])
+          .map((s) => s.course)
+          .filter(Boolean)
+      )
+    );
+
+    const courses = uniqueCourses.map((c) => ({
+      id: c,
+      name: c
+    }));
+
+    return { data: courses, error: null };
+  } catch (err: any) {
+    return { data: [], error: null };
+  }
 }
 
 // ─── Phase 4: Edit Notice ─────────────────────────────────────────────────────
@@ -138,17 +162,19 @@ export function updateNoticeQuery(
   updates: {
     title: string;
     content: string;
-    status: string;
-    publish_date: string | null;
-    publish_time: string | null;
+    type?: string;
     target_audience?: string;
+    status?: string;
+    publish_date?: string | null;
+    publish_time?: string | null;
+    priority?: string;
   }
 ) {
-  const query = supabase.from("announcements").update(updates);
+  const query = supabase.from("announcements");
   if (/^\d+$/.test(noticeId)) {
-    return query.eq("id", parseInt(noticeId, 10)).select("id").single();
+    return query.update(updates).eq("id", parseInt(noticeId, 10));
   }
-  return query.eq("id", noticeId).select("id").single();
+  return query.update(updates).eq("id", noticeId);
 }
 
 // ─── Phase 5: Delete Notice ───────────────────────────────────────────────────
@@ -156,7 +182,7 @@ export function updateNoticeQuery(
 export function getNoticeForDelete(supabase: SupabaseClient, noticeId: string) {
   const query = supabase
     .from("announcements")
-    .select("id, sender, title, status");
+    .select("id, sender, title");
 
   if (/^\d+$/.test(noticeId)) {
     return query.eq("id", parseInt(noticeId, 10)).single();
@@ -173,19 +199,17 @@ export function getNoticeAudienceMappings(supabase: SupabaseClient, noticeId: st
 }
 
 export function deleteNoticeAttachments(supabase: SupabaseClient, noticeId: string) {
-  return Promise.resolve({ error: null });
+  return Promise.resolve({ data: null, error: null });
 }
 
 export function deleteNoticeAudienceMappings(supabase: SupabaseClient, noticeId: string) {
-  return Promise.resolve({ error: null });
+  return Promise.resolve({ data: null, error: null });
 }
 
 export function softDeleteNotice(supabase: SupabaseClient, noticeId: string) {
-  // Announcements doesn't support soft delete (no deleted_at column).
-  // We perform a hard delete instead.
-  const query = supabase.from("announcements").delete();
+  const query = supabase.from("announcements");
   if (/^\d+$/.test(noticeId)) {
-    return query.eq("id", parseInt(noticeId, 10)).select("id").single();
+    return query.delete().eq("id", parseInt(noticeId, 10));
   }
-  return query.eq("id", noticeId).select("id").single();
+  return query.delete().eq("id", noticeId);
 }

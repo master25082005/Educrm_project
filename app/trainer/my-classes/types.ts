@@ -21,4 +21,9 @@ export interface ClassItem {
 export interface MyClassesPageData {
   classes: ClassItem[];
   batches: { id: string; name: string; code: string; maxStudents: number; courseName: string }[];
+  totalCount?: number;
+  page?: number;
+  pageSize?: number;
+  totalPages?: number;
+  tabCounts?: { All: number; Live: number; Upcoming: number; Completed: number; Cancelled: number };
 }

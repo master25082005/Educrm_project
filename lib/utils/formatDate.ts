@@ -10,7 +10,8 @@ export function parseDateRange(dateRange: string | null | undefined): { startDat
   if (!dateRange) return fallback;
 
   try {
-    const parts = dateRange.split(/[\-\–]|\bto\b/i);
+    // Split on space-hyphen-space, space-en-dash-space, or 'to' to avoid splitting YYYY-MM-DD
+    const parts = dateRange.split(/\s+[\-\–\u2013\u2014]\s+|\s*\bto\b\s*/i);
     const startDateStr = parts[0]?.trim() || dateRange;
     const endDateStr = parts[1]?.trim() || dateRange;
     return { startDateStr, endDateStr };

@@ -59,7 +59,7 @@ export class AssignmentMapper {
     }
 
     return {
-      id: `${title}-${batch}`,
+      id: firstRecord.id || "",
       title,
       type,
       course,

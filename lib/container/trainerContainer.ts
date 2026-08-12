@@ -99,7 +99,8 @@ export function createTrainerContainer(supabase: SupabaseClient): TrainerContain
     feedbackService,
     performanceService,
     studentRepo,
-    batchRepo
+    batchRepo,
+    classService
   );
 
   return {

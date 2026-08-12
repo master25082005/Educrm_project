@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getTrainerOrThrow } from "@/lib/auth/trainerAuth";
 import { createTrainerContainer } from "@/lib/container/trainerContainer";
@@ -164,36 +165,56 @@ export async function getTrainerAnnouncementsFormOptions() {
     const supabase = await createSupabaseServerClient();
     const trainer = await getTrainerOrThrow(supabase);
 
-    // Fetch batches taught by this trainer
+    // Fetch batches from database
     const { data: batches } = await supabase
       .from("batches")
-      .select("id, name")
-      .ilike("instructor_name", `%${trainer.name}%`);
+      .select("id, title, code, instructor_name");
 
-    // Fetch courses from database for selection (Task 6)
-    const { data: courses } = await supabase
-      .from("enrolled_courses")
-      .select(`
-        course_id,
-        courses ( id, name )
-      `);
+    const trainerBatches = (batches || []).filter(
+      (b) =>
+        !b.instructor_name ||
+        b.instructor_name.toLowerCase().includes(trainer.name.toLowerCase()) ||
+        trainer.name.toLowerCase().includes((b.instructor_name || "").toLowerCase())
+    );
 
-    const coursesMap = new Map();
-    (courses || []).forEach((c: any) => {
-      if (c.courses) {
-        coursesMap.set(c.courses.id, { id: c.courses.id, title: c.courses.name });
-      }
-    });
+    // Fetch students for individual targets and courses
+    const { data: students } = await supabase
+      .from("students")
+      .select("id, name, username, course, batch")
+      .order("name", { ascending: true });
 
-    const formattedBatches = (batches || []).map(b => ({ id: b.id, title: b.name }));
+    // Fetch unique courses
+    const uniqueCourses = Array.from(
+      new Set(
+        (students || [])
+          .map((s) => s.course)
+          .filter(Boolean)
+      )
+    );
+
+    const formattedBatches = (trainerBatches.length > 0 ? trainerBatches : batches || []).map((b) => ({
+      id: b.id,
+      title: b.title || b.code || b.id,
+    }));
+
+    const formattedClasses = uniqueCourses.map((c) => ({
+      id: c,
+      title: c,
+    }));
+
+    const formattedStudents = (students || []).map((s) => ({
+      id: s.username || String(s.id),
+      title: `${s.name} (${s.username || s.course || "Student"})`,
+    }));
 
     return {
       batches: formattedBatches,
-      classes: Array.from(coursesMap.values())
+      classes: formattedClasses,
+      students: formattedStudents,
     };
   } catch (err) {
     console.error("Failed to load trainer form options:", err);
-    return { classes: [], batches: [] };
+    return { classes: [], batches: [], students: [] };
   }
 }
 
@@ -289,15 +310,20 @@ export async function createAnnouncement(
     // Resolve target audience label string
     let targetAudience = "All Students";
     if (sanitized!.audienceType === "batches" && audienceIds.length > 0) {
-      const { data: batches } = await supabase.from("batches").select("name").in("id", audienceIds);
+      const { data: batches } = await supabase.from("batches").select("id, title, code").in("id", audienceIds);
       if (batches && batches.length > 0) {
-        targetAudience = batches.map(b => b.name).join(", ");
+        targetAudience = batches.map(b => b.title || b.code || b.id).join(", ");
+      } else {
+        targetAudience = audienceIds.join(", ");
       }
     } else if (sanitized!.audienceType === "classes" && audienceIds.length > 0) {
-      const { data: courses } = await supabase.from("courses").select("name").in("id", audienceIds);
-      if (courses && courses.length > 0) {
-        targetAudience = courses.map(c => c.name).join(", ");
-      }
+      targetAudience = audienceIds.join(", ");
+    } else if (sanitized!.audienceType === "staff" && audienceIds.length > 0) {
+      targetAudience = audienceIds.join(", ");
+    } else if (sanitized!.audienceType === "individual" && audienceIds.length > 0) {
+      targetAudience = audienceIds.join(", ");
+    } else if (sanitized!.audienceType === "all") {
+      targetAudience = "All Students";
     }
 
     // Create record using Service layer
@@ -314,17 +340,18 @@ export async function createAnnouncement(
         status: sanitized!.status
       });
     } catch (dbErr: any) {
-      // Compensating Transaction rollback of uploaded storage files (Task 4/Storage guidelines)
+      // Compensating Transaction rollback of uploaded storage files
       if (uploadedPaths.length > 0) {
         await supabase.storage.from("announcement-files").remove(uploadedPaths);
       }
       throw dbErr;
     }
 
+    revalidatePath("/trainer/announcements");
     return {
       success: true,
       announcementId,
-      redirectTo: "/trainer/announcements"
+      redirectTo: "/trainer/announcements?new=1"
     };
 
   } catch (err: any) {

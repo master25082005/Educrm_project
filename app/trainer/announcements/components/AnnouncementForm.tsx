@@ -224,8 +224,7 @@ export default function AnnouncementForm({
           setGeneralError(result.message || `Failed to ${mode} announcement.`);
         }
       } else {
-        router.push(result.redirectTo || "/trainer/announcements");
-        router.refresh();
+        router.push(result.redirectTo || "/trainer/announcements?new=1");
       }
     } catch (err) {
       console.error("Submission failed:", err);

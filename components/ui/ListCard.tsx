@@ -30,7 +30,7 @@ export default function ListCard({
   actions,
   onClick,
   className,
-  leftBorderColor = "bg-[#613AF5]",
+  leftBorderColor = "",
 }: ListCardProps) {
   return (
     <div

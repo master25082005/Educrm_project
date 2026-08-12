@@ -29,8 +29,9 @@ export interface UIStudent {
   enrollmentDate: string | null;
   gender?: string;
   dateOfBirth?: string;
+  guardianName?: string;
   guardianPhone?: string;
-  admissionDate?: string;
+  admissionDate?: string | null;
 }
 
 export interface UIStudentDetails {
@@ -45,6 +46,7 @@ export interface UIStudentDetails {
   dateOfBirth: string;
   admissionDate: string;
   phone: string;
+  email?: string;
   courseName: string;
   courseId: string;
   batchName: string;
@@ -70,6 +72,7 @@ export interface UIBatch {
   // UI decoupled properties
   name: string;
   course: string;
+  courseId: string;
   branch: string;
   startDate: string;
   endDate: string;

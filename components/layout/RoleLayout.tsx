@@ -121,6 +121,17 @@ export default function RoleLayout({
   const [startDate, setStartDate] = useState<Date>(new Date(2025, 4, 16)); // May 16, 2025
   const [endDate, setEndDate] = useState<Date | null>(new Date(2025, 4, 22)); // May 22, 2025
   const [showDateDropdown, setShowDateDropdown] = useState(false);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      sessionStorage.setItem("role_layout_start_date", startDate.toISOString());
+      if (endDate) {
+        sessionStorage.setItem("role_layout_end_date", endDate.toISOString());
+      } else {
+        sessionStorage.removeItem("role_layout_end_date");
+      }
+    }
+  }, [startDate, endDate]);
   
   // Navigation for calendar grid month/year
   const [dispMonth, setDispMonth] = useState(4); // May
@@ -296,14 +307,14 @@ export default function RoleLayout({
       {/* Mobile Sidebar Overlay */}
       {mobileMenuOpen && (
         <div 
-          className="lg:hidden fixed inset-0 z-30 bg-indigo-950/60 backdrop-blur-sm transition-opacity duration-300"
+          className="lg:hidden fixed inset-0 z-40 bg-indigo-950/60 backdrop-blur-sm transition-opacity duration-300"
           onClick={() => setMobileMenuOpen(false)}
         />
       )}
 
       {/* Mobile Sidebar */}
       <aside className={cn(
-        "lg:hidden fixed inset-y-0 left-0 z-40 w-64 transform transition-transform duration-300 ease-in-out",
+        "lg:hidden fixed inset-y-0 left-0 z-50 w-64 transform transition-transform duration-300 ease-in-out",
         mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
       )}>
         <Sidebar onLinkClick={() => setMobileMenuOpen(false)} />

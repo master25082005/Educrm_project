@@ -109,6 +109,8 @@ export interface DBStudyMaterial {
   file_name: string | null;
   mime_type: string | null;
   size: number | null;
+  external_url: string | null;
+  is_downloadable: boolean | null;
   created_at: string;
 }
 

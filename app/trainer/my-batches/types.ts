@@ -10,6 +10,7 @@ export interface Batch {
   name: string;
   code: string;
   course: string;
+  courseId?: string;
   branch: string;
   startDate: string;
   endDate: string;

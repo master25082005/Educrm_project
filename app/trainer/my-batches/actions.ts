@@ -21,9 +21,16 @@ export async function fetchBatchesPageData(): Promise<BatchesPageData> {
     // Fetch trainer's batches (instructor name matches trainer.name)
     const uiBatches = await batchService.getTrainerBatches(trainer.name);
 
-    // Fetch unique courses list dynamically derived from students
+    // Fetch unique courses list dynamically derived from students and batches
     const uniqueCourses = await studentService.getUniqueCourses();
-    const courses = uniqueCourses.map(c => ({ id: c, name: c }));
+    const batchCourses = uiBatches.map((b) => b.course).filter((c): c is string => typeof c === "string" && c.trim().length > 0 && c !== "No Course");
+    const allCoursesSet = new Set([...batchCourses, ...uniqueCourses]);
+    const courses = Array.from(allCoursesSet)
+      .sort((a, b) => a.localeCompare(b))
+      .map((c) => ({
+        id: c.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+        name: c,
+      }));
 
     return { 
       batches: uiBatches as unknown as any[], 

@@ -6,6 +6,8 @@ import { AssignmentRepository } from "@/lib/repositories/AssignmentRepository";
 import { StudentRepository } from "@/lib/repositories/StudentRepository";
 import { BatchRepository } from "@/lib/repositories/BatchRepository";
 import { AssignmentService } from "@/lib/services/AssignmentService";
+import { ClassRepository } from "@/lib/repositories/ClassRepository";
+import { ClassService } from "@/lib/services/ClassService";
 import type { 
   AssignmentFilterOptions, 
   AssignmentListResult, 
@@ -24,6 +26,7 @@ function getServices(supabase: any) {
   const assignmentService = new AssignmentService(assignmentRepo, studentRepo, batchRepo);
   return { assignmentService, batchRepo };
 }
+
 
 export async function getTrainerAssignments(
   options: AssignmentFilterOptions = {}
@@ -92,21 +95,30 @@ export async function getTrainerAssignmentFilters(): Promise<DropdownFilters> {
     const { batchRepo } = getServices(supabase);
     const batchesRes = await batchRepo.findTrainerBatches(user.name);
     
-    const classesMap = new Map<string, string>();
-    const batchesMap = new Map<string, string>();
+    const classRepo = new ClassRepository(supabase);
+    const studentRepo = new StudentRepository(supabase);
+    const classService = new ClassService(classRepo, studentRepo);
+    const uiClasses = await classService.getTrainerClasses(user.name);
 
+    // Only allow completed classes for assignment creation
+    const completedClasses = uiClasses.filter((c) => c.status === "Completed");
+
+    const classesList = completedClasses.map((c) => ({
+      id: c.id,
+      title: `${c.topic} - Batch: ${c.batchName} (${c.batchCode}) - ${c.date} · ${c.time}`
+    }));
+
+    const batchesMap = new Map<string, string>();
     (batchesRes.data || []).forEach(b => {
       batchesMap.set(b.id, b.title);
-      // In the flat schema, courses are associated with students or assignments directly.
-      // For now, trainer classes filter can just show standard courses if needed, 
-      // or we can fetch unique courses from their assignments.
     });
 
     return {
-      classes: Array.from(classesMap.entries()).map(([id, title]) => ({ id, title })),
+      classes: classesList,
       batches: Array.from(batchesMap.entries()).map(([id, name]) => ({ id, name }))
     };
   } catch (error) {
+    console.error("Error getTrainerAssignmentFilters:", error);
     return { classes: [], batches: [] };
   }
 }
@@ -120,13 +132,7 @@ export async function getAssignmentDetails(
     
     const { assignmentService } = getServices(supabase);
 
-    // ID is composed of `${title}-${batch}`
-    const separatorIdx = assignmentId.lastIndexOf('-');
-    if (separatorIdx === -1) throw new Error("Invalid assignment ID format.");
-    const title = assignmentId.substring(0, separatorIdx);
-    const batchName = assignmentId.substring(separatorIdx + 1);
-
-    const detailsResult = await assignmentService.getAssignmentDetails(title, batchName);
+    const detailsResult = await assignmentService.getAssignmentDetails(assignmentId, user.name);
 
     return { success: true, data: detailsResult };
   } catch (error: any) {
@@ -147,13 +153,41 @@ export async function createAssignment(
     const title = formData.get("title")?.toString() || "";
     const description = formData.get("description")?.toString() || "";
     const classId = formData.get("classId")?.toString() || "";
-    const batchName = formData.get("batchId")?.toString() || ""; // Assume UI passes batch name instead of UUID based on our filters
     const dueAt = formData.get("dueAt")?.toString() || "";
     const totalMarks = formData.get("totalMarks")?.toString();
     const isDraftStr = formData.get("isDraft")?.toString() === "true";
 
+    if (!classId) {
+      return { success: false, message: "Target Class is required." };
+    }
+
+    // Resolve class details securely on the server
+    const classRepo = new ClassRepository(supabase);
+    const studentRepo = new StudentRepository(supabase);
+    const classService = new ClassService(classRepo, studentRepo);
+    const uiClasses = await classService.getTrainerClasses(user.name);
+
+    const matchedClass = uiClasses.find((c) => c.id === classId);
+    if (!matchedClass) {
+      return { success: false, message: "Unauthorized or invalid class selection." };
+    }
+
+    if (matchedClass.status !== "Completed") {
+      return { success: false, message: "Only completed classes can be selected for assignments." };
+    }
+
+    const batchName = matchedClass.batchName;
+    const courseName = matchedClass.courseName || "Default Course";
+
     // Reconstruct fields for validation
-    const fields = { title, description, classId, batchId: batchName, dueAt, totalMarks: totalMarks ? Number(totalMarks) : null };
+    const fields = { 
+      title, 
+      description, 
+      classId, 
+      batchId: batchName, 
+      dueAt, 
+      totalMarks: totalMarks ? Number(totalMarks) : null 
+    };
     const validationErrors = validateCreateAssignmentFields(fields);
     if (Object.keys(validationErrors).length > 0) {
       return { success: false, validationErrors, message: "Please fix the validation errors." };
@@ -162,18 +196,22 @@ export async function createAssignment(
     const payload = {
       title,
       description,
-      status: isDraftStr ? 'draft' : 'published',
+      status: 'Pending',
       due_date: dueAt ? dueAt.split("T")[0] : null,
       due_time: dueAt && dueAt.includes("T") ? dueAt.split("T")[1] : null,
       max_marks: totalMarks ? Number(totalMarks) : 0
     };
 
-    await assignmentService.createAssignmentForBatch(batchName, classId, title, payload);
+    const createdId = await assignmentService.createAssignmentForBatch(batchName, courseName, title, payload);
 
-    return { success: true, assignmentId: `${title}-${batchName}`, message: "Assignment created successfully." };
+    return { success: true, assignmentId: createdId, message: "Assignment created successfully." };
   } catch (error: any) {
     console.error("Assignment creation error:", error);
-    return { success: false, message: error.message || "Failed to create assignment." };
+    let message = error.message || "Failed to create assignment.";
+    if (message.includes("violates check constraint") || message.includes("check constraint")) {
+      message = "Unable to publish assignment. Please try again.";
+    }
+    return { success: false, message };
   }
 }
 
@@ -183,13 +221,10 @@ export async function updateAssignment(
 ): Promise<UpdateAssignmentResult> {
   try {
     const supabase = await createSupabaseServerClient();
-    await getTrainerOrThrow(supabase);
+    const user = await getTrainerOrThrow(supabase);
     const { assignmentService } = getServices(supabase);
 
-    const separatorIdx = assignmentId.lastIndexOf('-');
-    if (separatorIdx === -1) throw new Error("Invalid assignment ID format.");
-    const titleOriginal = assignmentId.substring(0, separatorIdx);
-    const batchName = assignmentId.substring(separatorIdx + 1);
+    const { title: titleOriginal, batchName } = await assignmentService.resolveAssignmentParams(assignmentId, user.name);
 
     const title = formData.get("title")?.toString() || "";
     const description = formData.get("description")?.toString() || "";
@@ -209,7 +244,11 @@ export async function updateAssignment(
     return { success: true, message: "Assignment updated successfully." };
   } catch (error: any) {
     console.error("Assignment update error:", error);
-    return { success: false, message: error.message || "Failed to update assignment." };
+    let message = error.message || "Failed to update assignment.";
+    if (message.includes("violates check constraint") || message.includes("check constraint")) {
+      message = "Unable to update assignment. Please try again.";
+    }
+    return { success: false, message };
   }
 }
 
@@ -218,13 +257,10 @@ export async function deleteAssignment(
 ): Promise<DeleteAssignmentResult> {
   try {
     const supabase = await createSupabaseServerClient();
-    await getTrainerOrThrow(supabase);
+    const user = await getTrainerOrThrow(supabase);
     const { assignmentService } = getServices(supabase);
 
-    const separatorIdx = assignmentId.lastIndexOf('-');
-    if (separatorIdx === -1) throw new Error("Invalid assignment ID format.");
-    const title = assignmentId.substring(0, separatorIdx);
-    const batchName = assignmentId.substring(separatorIdx + 1);
+    const { title, batchName } = await assignmentService.resolveAssignmentParams(assignmentId, user.name);
 
     await assignmentService.deleteAssignment(title, batchName);
 
@@ -242,13 +278,10 @@ export async function gradeSubmissionAction(
 ): Promise<{ success: boolean; message: string }> {
   try {
     const supabase = await createSupabaseServerClient();
-    await getTrainerOrThrow(supabase);
+    const user = await getTrainerOrThrow(supabase);
     const { assignmentService } = getServices(supabase);
 
-    const separatorIdx = assignmentId.lastIndexOf('-');
-    if (separatorIdx === -1) throw new Error("Invalid assignment ID format.");
-    const title = assignmentId.substring(0, separatorIdx);
-    const batchName = assignmentId.substring(separatorIdx + 1);
+    const { title, batchName } = await assignmentService.resolveAssignmentParams(assignmentId, user.name);
 
     await assignmentService.gradeSubmission(title, batchName, studentId, marks, feedback);
 

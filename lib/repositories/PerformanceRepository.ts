@@ -106,4 +106,44 @@ export class PerformanceRepository {
       return { data: null, error: err instanceof Error ? err : new Error(String(err)) };
     }
   }
+
+  // ── Enrolled Courses ─────────────────────────────────────────────────────────
+
+  /**
+   * Fetches enrolled_courses rows containing module progress and scores.
+   */
+  async getRawEnrolledCourses(filters?: {
+    batchIds?: string[];
+    studentIds?: string[];
+  }): Promise<RepositoryResult<Array<{
+    id: string;
+    student_id: string;
+    course_id: string;
+    batch_id: string;
+    progress_percent: number;
+    modules_completed: number;
+    total_modules: number;
+    created_at: string;
+  }>>> {
+    try {
+      let query = this.supabase
+        .from("enrolled_courses")
+        .select("id, student_id, course_id, batch_id, progress_percent, modules_completed, total_modules, created_at");
+
+      if (filters) {
+        if (filters.batchIds && filters.batchIds.length > 0) {
+          query = query.in("batch_id", filters.batchIds);
+        }
+        if (filters.studentIds && filters.studentIds.length > 0) {
+          query = query.in("student_id", filters.studentIds);
+        }
+      }
+
+      const { data, error } = await query;
+      if (error) return { data: null, error: new Error(error.message) };
+      return { data: (data || []) as any, error: null };
+    } catch (err: any) {
+      return { data: null, error: err instanceof Error ? err : new Error(String(err)) };
+    }
+  }
 }

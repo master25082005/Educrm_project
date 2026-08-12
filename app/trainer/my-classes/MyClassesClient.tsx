@@ -1,10 +1,12 @@
 "use client";
 
-import React, { useState, useMemo, useEffect, useTransition, useCallback } from "react";
+import React, { useState, useEffect, useTransition, useCallback, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import {
   Plus,
   Search,
+  Filter,
+  ChevronDown,
   Calendar,
   Clock,
   MapPin,
@@ -14,23 +16,34 @@ import {
   Eye,
   Edit2,
   Trash2,
-  Sparkles
+  XCircle,
+  Sparkles,
 } from "lucide-react";
 import { ClassItem, MyClassesPageData } from "./types";
-import { createClassAction, updateClassAction, deleteClassAction } from "./actions";
+import {
+  fetchClassesPageData,
+  createClassAction,
+  updateClassAction,
+  cancelClassAction,
+} from "./actions";
+import { formatTimeRange, calculateDuration } from "./mapper";
 
 // Design System Components
 import PageHeader from "@/components/ui/PageHeader";
-import Card from "@/components/ui/card";
+import DataTable from "@/components/ui/DataTable";
+import Pagination from "@/components/ui/Pagination";
 import Badge from "@/components/ui/badge";
 import ActionMenu from "@/components/ui/ActionMenu";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import UniversalFilterCard, { FilterDropdown } from "@/components/ui/UniversalFilterCard";
 import { cn } from "@/lib/utils/cn";
 import TrainerPageLayout from "@/components/ui/TrainerPageLayout";
 
-// Custom Premium SVG Icons for Classes
+// Custom Topic Icon generator
 const PythonIcon = () => (
-  <svg className="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
     <path
       d="M12 2C8.75 2 8.35 2.15 7.15 3.35C5.95 4.55 5.95 5.2 5.95 7.7H10.1V8.35H4.4C2.9 8.35 2.15 9.1 2.15 10.6C2.15 12.4 2.15 13.4 2.15 14.6C2.15 15.9 3.15 16.9 4.4 16.9H5.9V15.15C5.9 12.85 7.8 10.95 10.1 10.95H14.25V7.6C14.25 5.05 13.85 4.65 12.35 3.35C11.1 2.1 10.75 2 12 2Z"
       fill="#3572A5"
@@ -45,7 +58,7 @@ const PythonIcon = () => (
 );
 
 const GreenCylinderIcon = () => (
-  <svg className="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
     <path
       d="M4 6C4 4.34315 7.58172 3 12 3C16.4183 3 20 4.34315 20 6M4 6C4 7.65685 7.58172 9 12 9C16.4183 9 20 7.65685 20 6M4 6V11C4 12.6569 7.58172 14 12 14C16.4183 14 20 12.6569 20 11V6M4 11V16C4 17.6569 7.58172 19 12 19C16.4183 19 20 17.6569 20 16V11"
       stroke="#10B981"
@@ -57,7 +70,7 @@ const GreenCylinderIcon = () => (
 );
 
 const ControlFlowIcon = () => (
-  <svg className="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
     <path
       d="M9 12H15M9 12C9 13.6569 7.65685 15 6 15C4.34315 15 3 13.6569 3 12C3 10.3431 4.34315 9 6 9C7.65685 9 9 10.3431 9 12ZM15 12C15 13.6569 16.3431 15 18 15C19.6569 15 21 13.6569 21 12C21 10.3431 19.6569 9 18 9C16.3431 9 15 10.3431 15 12Z"
       stroke="#2563EB"
@@ -69,13 +82,13 @@ const ControlFlowIcon = () => (
 );
 
 const FunctionsIcon = () => (
-  <div className="w-4.5 h-4.5 font-serif font-black text-amber-600 text-[11px] flex items-center justify-center italic">
+  <div className="w-4 h-4 font-serif font-black text-amber-600 text-[11px] flex items-center justify-center italic">
     f(x)
   </div>
 );
 
 const FileHandlingIcon = () => (
-  <svg className="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
     <path
       d="M14 2H6C5.44772 2 5 2.44772 5 3V21C5 21.5523 5.44772 22 6 22H18C18.5523 22 19 21.5523 19 21V7L14 2Z"
       stroke="#7C3AED"
@@ -98,27 +111,6 @@ const getTopicIcon = (topic: string) => {
   return <GreenCylinderIcon />;
 };
 
-// Skeleton Loader component to prevent layout shifts
-const ClassSkeleton = () => (
-  <div className="bg-white border border-[#E2E8F0] rounded-2xl p-5 space-y-3.5 animate-pulse relative">
-    <div className="absolute left-0 top-0 bottom-0 w-1.5 rounded-l-2xl bg-slate-200" />
-    <div className="flex justify-between items-center">
-      <div className="flex items-center gap-3">
-        <div className="w-4.5 h-4.5 bg-slate-100 rounded-full" />
-        <div className="h-4.5 bg-slate-100 rounded w-[180px]" />
-      </div>
-      <div className="h-5 bg-slate-100 rounded w-16" />
-    </div>
-    <div className="h-3.5 bg-slate-100 rounded w-2/3 ml-7" />
-    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 pt-2 ml-7">
-      <div className="h-3 bg-slate-100 rounded w-28" />
-      <div className="h-3 bg-slate-100 rounded w-20" />
-      <div className="h-3 bg-slate-100 rounded w-16" />
-      <div className="h-3 bg-slate-100 rounded w-14" />
-    </div>
-  </div>
-);
-
 interface MyClassesClientProps {
   initialData: MyClassesPageData;
 }
@@ -133,6 +125,8 @@ export default function MyClassesClient({ initialData }: MyClassesClientProps) {
   const [activeTab, setActiveTab] = useState<"All" | "Live" | "Upcoming" | "Completed" | "Cancelled">("All");
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedBatch, setSelectedBatch] = useState("All Batches");
+  const [isBatchDropdownOpen, setIsBatchDropdownOpen] = useState(false);
+  const batchDropdownRef = useRef<HTMLDivElement>(null);
 
   // Modal States
   const [viewingClass, setViewingClass] = useState<ClassItem | null>(null);
@@ -155,18 +149,115 @@ export default function MyClassesClient({ initialData }: MyClassesClientProps) {
     status: "Upcoming" as ClassItem["status"],
   });
 
-  // Load classes/batches from props updates
+  const [customClasses, setCustomClasses] = useState<ClassItem[]>([]);
+  const [cancelledClassIds, setCancelledClassIds] = useState<string[]>([]);
+  const [cancellingClass, setCancellingClass] = useState<ClassItem | null>(null);
+  const [isCancelling, setIsCancelling] = useState(false);
+
+  // Load custom classes and cancelled IDs from localStorage on mount
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const saved = localStorage.getItem("trainer_custom_classes");
+      if (saved) {
+        try {
+          setCustomClasses(JSON.parse(saved));
+        } catch (e) {
+          console.error("[MyClassesClient] Error parsing custom classes:", e);
+        }
+      }
+      const savedCancelled = localStorage.getItem("trainer_cancelled_classes");
+      if (savedCancelled) {
+        try {
+          setCancelledClassIds(JSON.parse(savedCancelled));
+        } catch (e) {
+          console.error("[MyClassesClient] Error parsing cancelled classes:", e);
+        }
+      }
+    }
+  }, []);
+
+  const [page, setPage] = useState(1);
+  const [totalCount, setTotalCount] = useState(initialData.totalCount || 0);
+  const [, setTotalPages] = useState(initialData.totalPages || 1);
+
+  // Sync classes and batches from server component props
   useEffect(() => {
     setClasses(initialData.classes);
-    setBatches(initialData.batches);
+    if (initialData.batches && initialData.batches.length > 0) {
+      setBatches(initialData.batches);
+    }
+    if (initialData.totalCount !== undefined) setTotalCount(initialData.totalCount);
+    if (initialData.totalPages !== undefined) setTotalPages(initialData.totalPages);
   }, [initialData]);
 
-  // Escape key handler to close modals
+  // Reset pagination to page 1 on filter changes
+  useEffect(() => {
+    setPage(1);
+  }, [activeTab, searchTerm, selectedBatch]);
+
+  // Click outside listener for custom batch dropdown
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (batchDropdownRef.current && !batchDropdownRef.current.contains(e.target as Node)) {
+        setIsBatchDropdownOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  // Listen to topbar layout date range change to reset page to 1
+  const [layoutStart, setLayoutStart] = useState("");
+  useEffect(() => {
+    const checkDateRange = () => {
+      if (typeof window !== "undefined") {
+        const start = sessionStorage.getItem("role_layout_start_date") || "";
+        if (start !== layoutStart) {
+          setLayoutStart(start);
+          setPage(1);
+        }
+      }
+    };
+    const interval = setInterval(checkDateRange, 1000);
+    return () => clearInterval(interval);
+  }, [layoutStart]);
+
+  // Fetch paginated data from the server action
+  const loadData = useCallback(() => {
+    startTransition(async () => {
+      const res = await fetchClassesPageData({
+        page,
+        pageSize: 10,
+        activeTab,
+        searchTerm,
+        selectedBatch,
+        customClasses,
+        cancelledClassIds,
+      });
+      setClasses(res.classes);
+      if (res.batches && res.batches.length > 0) {
+        setBatches(res.batches);
+      }
+      setTotalCount(res.totalCount || 0);
+      const computedTotalPages = res.totalPages || 1;
+      setTotalPages(computedTotalPages);
+      if (page > computedTotalPages && computedTotalPages > 0) {
+        setPage(computedTotalPages);
+      }
+    });
+  }, [page, activeTab, searchTerm, selectedBatch, customClasses, cancelledClassIds]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  // Escape key handler to close modals and dropdowns
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setIsFormOpen(false);
         setViewingClass(null);
+        setIsBatchDropdownOpen(false);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -177,41 +268,6 @@ export default function MyClassesClient({ initialData }: MyClassesClientProps) {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 4000);
   }, []);
-
-  // Compute stats counts dynamically from the classes data fetched from Supabase
-  const counts = useMemo(() => {
-    return {
-      All: classes.length,
-      Live: classes.filter((c) => c.status === "Live").length,
-      Upcoming: classes.filter((c) => c.status === "Upcoming").length,
-      Completed: classes.filter((c) => c.status === "Completed").length,
-      Cancelled: classes.filter((c) => c.status === "Cancelled").length,
-    };
-  }, [classes]);
-
-  // Filter logic
-  const filteredClasses = useMemo(() => {
-    return classes.filter((c) => {
-      if (activeTab === "Live" && c.status !== "Live") return false;
-      if (activeTab === "Upcoming" && c.status !== "Upcoming") return false;
-      if (activeTab === "Completed" && c.status !== "Completed") return false;
-      if (activeTab === "Cancelled" && c.status !== "Cancelled") return false;
-
-      if (searchTerm) {
-        const q = searchTerm.toLowerCase();
-        if (
-          !c.topic.toLowerCase().includes(q) &&
-          !c.description.toLowerCase().includes(q) &&
-          !c.batchCode.toLowerCase().includes(q)
-        )
-          return false;
-      }
-
-      if (selectedBatch !== "All Batches" && c.batchId !== selectedBatch) return false;
-
-      return true;
-    });
-  }, [classes, activeTab, searchTerm, selectedBatch]);
 
   // Helper date conversions for forms
   const handleOpenAddForm = () => {
@@ -245,7 +301,8 @@ export default function MyClassesClient({ initialData }: MyClassesClientProps) {
     const e = new Date(item.endsAt);
 
     const pad = (n: number) => String(n).padStart(2, "0");
-    const getLocalDateStr = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const getLocalDateStr = (d: Date) =>
+      `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
     const getLocalTimeStr = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
     setFormData({
@@ -341,24 +398,128 @@ export default function MyClassesClient({ initialData }: MyClassesClientProps) {
       if (res && !res.success) {
         setErrorMessage(res.error || "Save failed.");
       } else {
+        if (!editingClassId) {
+          // Add custom class to localStorage
+          const newClass: ClassItem = {
+            id: `custom-${Date.now()}`,
+            topic: payload.topic,
+            description: payload.description,
+            batchId: payload.batchId,
+            batchName: batches.find((b) => b.id === payload.batchId)?.name || "Batch",
+            batchCode: batches.find((b) => b.id === payload.batchId)?.code || "CODE",
+            courseName: batches.find((b) => b.id === payload.batchId)?.courseName || "Course",
+            date: new Date(payload.startsAt).toLocaleDateString("en-US", {
+              month: "short",
+              day: "numeric",
+              year: "numeric",
+            }),
+            time: formatTimeRange(payload.startsAt, payload.endsAt),
+            duration: calculateDuration(payload.startsAt, payload.endsAt),
+            studentsEnrolled: 0,
+            studentsCapacity: 30,
+            status: payload.status as any,
+            startsAt: payload.startsAt,
+            endsAt: payload.endsAt,
+            mode: payload.mode,
+            meetingUrl: payload.meetingUrl,
+          };
+          const updated = [...customClasses, newClass];
+          setCustomClasses(updated);
+          localStorage.setItem("trainer_custom_classes", JSON.stringify(updated));
+        } else {
+          // Update custom class in localStorage
+          const updated = customClasses.map((c) =>
+            c.id === editingClassId
+              ? {
+                  ...c,
+                  topic: payload.topic,
+                  description: payload.description,
+                  batchId: payload.batchId,
+                  batchName: batches.find((b) => b.id === payload.batchId)?.name || c.batchName,
+                  batchCode: batches.find((b) => b.id === payload.batchId)?.code || c.batchCode,
+                  courseName: batches.find((b) => b.id === payload.batchId)?.courseName || c.courseName,
+                  date: new Date(payload.startsAt).toLocaleDateString("en-US", {
+                    month: "short",
+                    day: "numeric",
+                    year: "numeric",
+                  }),
+                  time: formatTimeRange(payload.startsAt, payload.endsAt),
+                  duration: calculateDuration(payload.startsAt, payload.endsAt),
+                  status: payload.status as any,
+                  startsAt: payload.startsAt,
+                  endsAt: payload.endsAt,
+                  mode: payload.mode,
+                  meetingUrl: payload.meetingUrl,
+                }
+              : c
+          );
+          setCustomClasses(updated);
+          localStorage.setItem("trainer_custom_classes", JSON.stringify(updated));
+        }
+
+        // Check if class falls outside the layout's header date range
+        let outsideRange = false;
+        if (typeof window !== "undefined") {
+          const layoutStartStr = sessionStorage.getItem("role_layout_start_date");
+          const layoutEndStr = sessionStorage.getItem("role_layout_end_date");
+          if (layoutStartStr) {
+            const lStart = new Date(layoutStartStr);
+            const lEnd = layoutEndStr ? new Date(layoutEndStr) : null;
+            const classDate = new Date(payload.startsAt);
+            if (classDate < lStart || (lEnd && classDate > lEnd)) {
+              outsideRange = true;
+            }
+          }
+        }
+
         setIsFormOpen(false);
-        showToast(editingClassId ? "Class details updated successfully." : "New class scheduled successfully.");
+        setPage(1);
+        if (outsideRange) {
+          showToast("New class scheduled successfully! Note: It is outside the current topbar date range.");
+        } else {
+          showToast(editingClassId ? "Class details updated successfully." : "New class scheduled successfully.");
+        }
         router.refresh();
       }
     });
   };
 
-  const handleDeleteClass = (id: string, name: string) => {
-    if (window.confirm(`Are you sure you want to cancel/delete class "${name}"?`)) {
-      startTransition(async () => {
-        const res = await deleteClassAction(id);
-        if (res && !res.success) {
-          showToast(`Delete failed: ${res.error}`);
-        } else {
-          showToast("Class cancelled successfully.");
-          router.refresh();
+  const handleConfirmCancelClass = async () => {
+    if (!cancellingClass || isCancelling) return;
+    setIsCancelling(true);
+    try {
+      const res = await cancelClassAction(cancellingClass.id);
+      if (res && !res.success) {
+        showToast(`Cancel failed: ${res.error}`);
+      } else {
+        const newCancelledIds = Array.from(new Set([...cancelledClassIds, cancellingClass.id]));
+        setCancelledClassIds(newCancelledIds);
+        if (typeof window !== "undefined") {
+          localStorage.setItem("trainer_cancelled_classes", JSON.stringify(newCancelledIds));
         }
-      });
+
+        if (cancellingClass.id.startsWith("custom-")) {
+          const updated = customClasses.map((c) =>
+            c.id === cancellingClass.id ? { ...c, status: "Cancelled" as const } : c
+          );
+          setCustomClasses(updated);
+          if (typeof window !== "undefined") {
+            localStorage.setItem("trainer_custom_classes", JSON.stringify(updated));
+          }
+        }
+
+        setClasses((prev) =>
+          prev.map((c) => (c.id === cancellingClass.id ? { ...c, status: "Cancelled" as const } : c))
+        );
+        showToast("Class cancelled successfully.");
+        setCancellingClass(null);
+        router.refresh();
+        loadData();
+      }
+    } catch (err: any) {
+      showToast(err.message || "An unexpected error occurred.");
+    } finally {
+      setIsCancelling(false);
     }
   };
 
@@ -377,29 +538,46 @@ export default function MyClassesClient({ initialData }: MyClassesClientProps) {
     }
   };
 
+  // Derive all unique batches available to this trainer from server batches and classes
+  const availableBatches: { id: string; name: string; code: string }[] = useMemo(() => {
+    const map = new Map<string, { id: string; name: string; code: string }>();
+    batches.forEach((b: { id: string; name?: string; code?: string }) => {
+      if (b.id) map.set(b.id, { id: b.id, name: b.name || "Unnamed Batch", code: b.code || "NO-CODE" });
+    });
+    classes.forEach((c: ClassItem) => {
+      if (c.batchId && !map.has(c.batchId)) {
+        map.set(c.batchId, { id: c.batchId, name: c.batchName || "Unnamed Batch", code: c.batchCode || "NO-CODE" });
+      }
+    });
+    return Array.from(map.values());
+  }, [batches, classes]);
+
+  const selectedBatchObj = availableBatches.find((b: { id: string; name: string; code: string }) => b.id === selectedBatch);
+  const selectedBatchLabel = selectedBatch === "All Batches" ? "Batch" : (selectedBatchObj ? `${selectedBatchObj.name} (${selectedBatchObj.code})` : selectedBatch);
+
   return (
-    <TrainerPageLayout scrollable={false}>
-      {/* Toast Alert popup banner */}
+    <TrainerPageLayout scrollable={true} className="pb-8 pr-2">
+      {/* Toast Alert banner */}
       {toastMessage && (
-        <div 
-          className="fixed bottom-6 right-6 z-50 flex items-center gap-2 px-4.5 py-3 bg-[#0F172A] text-white rounded-xl shadow-xl text-xs font-bold animate-in fade-in slide-in-from-bottom-5 duration-200"
+        <div
+          className="fixed bottom-6 right-6 z-50 flex items-center gap-2 px-4 py-3 bg-[#07104d] text-white rounded-xl shadow-xl text-xs font-semibold animate-in fade-in slide-in-from-bottom-5"
           role="status"
           aria-live="polite"
         >
-          <Sparkles className="w-4 h-4 text-indigo-400 animate-pulse" />
+          <Sparkles className="w-4 h-4 text-amber-400 animate-pulse" />
           <span>{toastMessage}</span>
         </div>
       )}
 
-      {/* Header Section */}
+      {/* Page Header */}
       <PageHeader
         title="My Classes"
         description="Schedule and manage lecture, lab, and doubt sessions."
         actions={
-          <Button 
-            variant="primary" 
-            onClick={handleOpenAddForm} 
-            leftIcon={<Plus className="w-3.5 h-3.5" />}
+          <Button
+            variant="primary"
+            onClick={handleOpenAddForm}
+            leftIcon={<Plus className="w-4 h-4" />}
             className="shadow-sm hover:shadow-md transition-all duration-200"
           >
             Schedule Class
@@ -407,82 +585,127 @@ export default function MyClassesClient({ initialData }: MyClassesClientProps) {
         }
       />
 
-      {/* Main Container */}
-      <div className="flex-1 min-h-0 flex flex-col bg-white border border-[#E2E8F0] rounded-2xl shadow-xs overflow-hidden transition-all duration-300">
-        {/* Tabs Row */}
-        <div className="border-b border-[#E2E8F0] flex-shrink-0 select-none px-6 pt-3.5 bg-slate-50/10 overflow-x-auto no-scrollbar">
-          <div className="flex gap-6 flex-nowrap min-w-max pb-1">
-            {(["All", "Live", "Upcoming", "Completed", "Cancelled"] as const).map((tab) => {
-              const label = tab === "All" ? "All Classes" : tab;
-              const isActive = activeTab === tab;
-              const count = counts[tab];
-              return (
-                <button
-                  key={tab}
-                  onClick={() => setActiveTab(tab)}
-                  className={cn(
-                    "pb-3.5 text-[11.5px] font-extrabold transition-all relative border-b-2 -mb-[1px] cursor-pointer whitespace-nowrap flex items-center gap-2 outline-none focus-visible:ring-2 focus-visible:ring-[#613AF5]/20 focus-visible:ring-offset-1 rounded-sm",
-                    isActive ? "text-[#613AF5] border-[#613AF5]" : "text-[#64748B] border-transparent hover:text-[#1E1B4B] hover:border-slate-300"
-                  )}
+      {/* ── Unified Filter Card ─────────────────────────────────────────── */}
+      <UniversalFilterCard
+        tabs={[
+          { id: "All", label: "All Classes" },
+          { id: "Live", label: "Live" },
+          { id: "Upcoming", label: "Upcoming" },
+          { id: "Completed", label: "Completed" },
+          { id: "Cancelled", label: "Cancelled" },
+        ]}
+        activeTab={activeTab}
+        onTabChange={(tab) => setActiveTab(tab as any)}
+        searchPlaceholder="Search classes..."
+        searchValue={searchTerm}
+        onSearchChange={setSearchTerm}
+        searchAriaLabel="Search classes"
+        filters={
+          <FilterDropdown
+            label="All Batches"
+            value={selectedBatch}
+            options={[
+              { id: "All Batches", label: "All Batches" },
+              ...availableBatches.map((b) => ({
+                id: b.id,
+                label: b.name,
+                sublabel: b.code,
+              })),
+            ]}
+            onChange={setSelectedBatch}
+            ariaLabel="Filter by batch"
+          />
+        }
+        count={totalCount}
+        countLabel="Classes"
+      />
+      {/* ── End Unified Filter Card ──────────────────────────────────────── */}
+
+
+      {/* Classes Data Table & Pagination Section */}
+      <div className="flex flex-col flex-grow w-full">
+        <DataTable
+          isLoading={isPending}
+          hasData={classes.length > 0}
+          emptyState={
+            <div className="flex flex-col items-center justify-center py-6 text-center w-full min-h-[360px] select-none bg-slate-50/20">
+              <div className="bg-white border border-[#E2E8F0] rounded-2xl p-8 max-w-[460px] w-full shadow-sm flex flex-col items-center justify-center animate-in fade-in duration-350">
+                <div className="w-16 h-16 rounded-full bg-[#F5F2FF] border border-[#613AF5]/15 flex items-center justify-center mb-5">
+                  <span className="text-[32px] leading-none">📅</span>
+                </div>
+
+                <h3 className="text-[16px] font-black text-[#1E1B4B] mb-2 leading-none">
+                  No Classes Found
+                </h3>
+
+                <p className="text-[11.5px] font-semibold text-[#64748B] leading-relaxed mb-6 max-w-[320px]">
+                  There are currently no classes matching your selected filters.<br />
+                  Click &quot;Schedule Class&quot; to create your first class.
+                </p>
+
+                <Button
+                  variant="primary"
+                  onClick={handleOpenAddForm}
+                  leftIcon={<Plus className="w-3.5 h-3.5" />}
+                  className="shadow-sm hover:shadow-md transition-all duration-200 h-10 px-5 rounded-xl text-[11px] font-bold"
                 >
-                  <span>{label}</span>
-                  <span className={cn(
-                    "px-2 py-0.5 rounded-full text-[9px] font-black tracking-wide transition-all",
-                    isActive ? "bg-[#613AF5]/10 text-[#613AF5]" : "bg-slate-100 text-slate-500"
-                  )}>
-                    {count}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Filter and Search Bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 flex-shrink-0 p-4 border-b border-[#E2E8F0] bg-white">
-          <div className="relative w-full sm:max-w-xs select-none">
-            <input
-              type="text"
-              placeholder="Search classes..."
-              aria-label="Search classes"
-              className="w-full text-[11px] h-10 font-semibold border border-[#E2E8F0] rounded-xl pl-9 pr-3 py-2 placeholder:text-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] shadow-xs bg-white select-none transition"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-            />
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#94A3B8]" />
-          </div>
-
-          <div className="flex items-center gap-2.5 w-full sm:w-auto">
-            <span className="text-[11px] font-extrabold text-[#64748B] whitespace-nowrap">Batch:</span>
-            <select
-              value={selectedBatch}
-              aria-label="Filter by batch"
-              onChange={(e) => setSelectedBatch(e.target.value)}
-              className="text-[11px] h-10 w-full sm:w-[180px] font-semibold border border-[#E2E8F0] rounded-xl px-3 bg-white text-[#1E293B] focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] shadow-xs cursor-pointer transition"
-            >
-              <option value="All Batches">All Batches</option>
-              {batches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name} ({b.code})
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {/* Classes List */}
-        <div className="flex-grow overflow-y-auto p-4 space-y-3.5 bg-[#FAFBFD] no-scrollbar">
-          {isPending ? (
-            <div className="space-y-3.5">
-              <ClassSkeleton />
-              <ClassSkeleton />
-              <ClassSkeleton />
+                  Schedule Class
+                </Button>
+              </div>
             </div>
-          ) : filteredClasses.length > 0 ? (
-            filteredClasses.map((item) => {
+          }
+        >
+          <thead>
+            <tr className="bg-[#F8FAFC] border-b border-[#e2e8f0] text-[10px] font-extrabold text-[#64748B] select-none">
+              <th
+                className="px-5 py-3 font-extrabold select-none text-left align-middle"
+                style={{ minWidth: "260px" }}
+              >
+                Class / Session
+              </th>
+              <th
+                className="px-5 py-3 font-extrabold select-none text-left align-middle"
+                style={{ minWidth: "130px", width: "130px" }}
+              >
+                Date
+              </th>
+              <th
+                className="px-5 py-3 font-extrabold select-none text-left align-middle"
+                style={{ minWidth: "160px", width: "160px" }}
+              >
+                Time
+              </th>
+              <th
+                className="px-5 py-3 font-extrabold select-none text-left align-middle"
+                style={{ minWidth: "110px", width: "110px" }}
+              >
+                Mode
+              </th>
+              <th
+                className="px-5 py-3 font-extrabold select-none text-left align-middle"
+                style={{ minWidth: "110px", width: "110px" }}
+              >
+                Students
+              </th>
+              <th
+                className="px-5 py-3 font-extrabold select-none text-center align-middle"
+                style={{ minWidth: "120px", width: "120px" }}
+              >
+                Status
+              </th>
+              <th
+                className="px-5 py-3 font-extrabold select-none text-center align-middle"
+                style={{ minWidth: "80px", width: "80px" }}
+              >
+                Actions
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {classes.map((item) => {
               const actionItems = [
                 {
-                  label: "View details",
+                  label: "View Details",
                   icon: Eye,
                   onClick: () => setViewingClass(item),
                 },
@@ -491,116 +714,100 @@ export default function MyClassesClient({ initialData }: MyClassesClientProps) {
                   icon: Edit2,
                   onClick: () => handleOpenEditForm(item),
                 },
-                {
-                  label: "Delete",
-                  icon: Trash2,
-                  onClick: () => handleDeleteClass(item.id, item.topic),
-                  variant: "danger" as const,
-                },
+                ...(item.status !== "Cancelled"
+                  ? [
+                      {
+                        label: "Cancel Class",
+                        icon: XCircle,
+                        onClick: () => setCancellingClass(item),
+                        variant: "danger" as const,
+                      },
+                    ]
+                  : []),
               ];
 
               return (
-                <div
+                <tr
                   key={item.id}
+                  className="border-b border-[#f1f5f9] hover:bg-[#F8FAFC] transition-colors group cursor-pointer"
                   onClick={() => setViewingClass(item)}
-                  className="relative bg-white border border-[#E2E8F0] hover:border-[#613AF5] rounded-2xl p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between shadow-xs transition-all duration-300 gap-3.5 lg:gap-0 cursor-pointer hover:shadow-md hover:-translate-y-0.5"
                 >
-                  <div className="absolute left-0 top-0 bottom-0 w-1.5 rounded-l-2xl bg-[#613AF5]" />
-
-                  {/* Left Identity: Topic & Details */}
-                  <div className="flex items-start lg:items-center w-full lg:w-[320px] xl:w-[380px] lg:flex-shrink-0 pr-3 relative text-left">
-                    <div className="flex-shrink-0 mt-0.5 lg:mt-0">{getTopicIcon(item.topic)}</div>
-
-                    <div className="ml-3.5 min-w-0 space-y-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="text-[13px] font-extrabold text-[#1E1B4B] tracking-tight">{item.topic}</h3>
-                        <span className="px-1.5 py-0.5 rounded text-[8px] font-extrabold leading-none bg-indigo-50/80 text-indigo-700 border border-indigo-100">
-                          Class
-                        </span>
+                  <td className="px-5 py-4 align-middle">
+                    <div className="flex items-center gap-3 min-w-0 pr-2">
+                      <div className="w-8 h-8 rounded-full border border-[#613AF5]/15 bg-[#F5F2FF] text-[#613AF5] flex items-center justify-center font-bold text-[10px] flex-shrink-0 select-none">
+                        {getTopicIcon(item.topic)}
                       </div>
-
-                      <p className="text-[10.5px] font-semibold text-[#64748B] line-clamp-1">
-                        {item.description || "No description provided."}
-                      </p>
-
-                      <p className="text-[9.5px] font-bold text-slate-500">
-                        Batch: <span className="text-[#613AF5] font-semibold">{item.batchName} ({item.batchCode})</span>
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Center Stats columns */}
-                  <div className="flex-1 flex flex-wrap lg:flex-nowrap items-center justify-between text-left lg:pl-6 gap-4">
-                    {/* Date & Time */}
-                    <div className="w-[180px]">
-                      <span className="text-[9.5px] font-extrabold text-[#64748B] block mb-1">Schedule</span>
-                      <div className="space-y-0.5 text-[10.5px] font-bold text-[#1E1B4B]">
-                        <span className="flex items-center gap-1.5">
-                          <Calendar className="w-3.5 h-3.5 text-[#94A3B8]" />
-                          {item.date}
-                        </span>
-                        <span className="flex items-center gap-1.5">
-                          <Clock className="w-3.5 h-3.5 text-[#94A3B8]" />
-                          {item.time} ({item.duration})
-                        </span>
+                      <div className="min-w-0 text-left">
+                        <div className="text-[11.5px] font-extrabold text-[#1E1B4B] line-clamp-2 break-words leading-tight group-hover:text-[#613AF5] transition-colors">
+                          {item.topic}
+                        </div>
+                        <div className="text-[9px] font-bold text-[#64748B] whitespace-nowrap mt-0.5">
+                          Batch: {item.batchName} ({item.batchCode})
+                        </div>
                       </div>
                     </div>
-
-                    {/* Mode */}
-                    <div className="w-[100px]">
-                      <span className="text-[9.5px] font-extrabold text-[#64748B] block mb-1">Mode</span>
-                      <div className="flex items-center">
-                        {item.mode === "online" ? (
-                          <span className="text-[10.5px] font-extrabold text-indigo-650 flex items-center gap-1">
-                            <Video className="w-4 h-4" />
-                            Online
-                          </span>
-                        ) : (
-                          <span className="text-[10.5px] font-extrabold text-[#1E1B4B] flex items-center gap-1">
-                            <MapPin className="w-4 h-4 text-[#94A3B8]" />
-                            Offline
-                          </span>
-                        )}
+                  </td>
+                  <td className="px-5 py-4 whitespace-nowrap align-middle text-left">
+                    <span className="text-[10px] font-bold text-[#1E1B4B]">
+                      {item.date}
+                    </span>
+                  </td>
+                  <td className="px-5 py-4 whitespace-nowrap align-middle text-left">
+                    <div className="text-[10.5px] font-extrabold text-[#1E1B4B] leading-tight">
+                      {item.time}
+                    </div>
+                    {item.duration && (
+                      <div className="text-[9px] font-bold text-[#64748B] mt-0.5">
+                        {item.duration}
                       </div>
-                    </div>
-
-                    {/* Students enrolled */}
-                    <div className="w-16">
-                      <span className="text-[9.5px] font-extrabold text-[#64748B] block mb-1">Students</span>
-                      <span className="text-[12px] font-extrabold text-[#1E1B4B]">
-                        {item.studentsEnrolled} <span className="text-[#94A3B8] font-semibold">/ {item.studentsCapacity}</span>
-                      </span>
-                    </div>
-
-                    {/* Status Badging */}
-                    <div className="w-20 text-center lg:text-left">
-                      <span className="text-[9.5px] font-extrabold text-[#64748B] block mb-1">Status</span>
-                      <Badge variant={getStatusBadgeVariant(item.status)}>{item.status}</Badge>
-                    </div>
-
-                    {/* Dropdown Options ellipsis */}
-                    <div className="flex items-center" onClick={(e) => e.stopPropagation()}>
-                      <ActionMenu items={actionItems} align="end" side="bottom" />
-                    </div>
-                  </div>
-                </div>
+                    )}
+                  </td>
+                  <td className="px-5 py-4 whitespace-nowrap align-middle text-left">
+                    <span className="text-[10.5px] font-extrabold text-[#1E1B4B] flex items-center gap-1.5">
+                      {item.mode === "online" ? (
+                        <>
+                          <Video className="w-3.5 h-3.5 text-[#613AF5]" />
+                          <span>Online</span>
+                        </>
+                      ) : (
+                        <>
+                          <MapPin className="w-3.5 h-3.5 text-[#64748B]" />
+                          <span>Offline</span>
+                        </>
+                      )}
+                    </span>
+                  </td>
+                  <td className="px-5 py-4 whitespace-nowrap align-middle text-left">
+                    <span className="text-[10.5px] font-extrabold text-[#1E1B4B]">
+                      {item.studentsEnrolled}{" "}
+                      <span className="text-[#94A3B8] font-semibold">/ {item.studentsCapacity}</span>
+                    </span>
+                  </td>
+                  <td className="px-5 py-4 whitespace-nowrap align-middle text-center">
+                    <Badge variant={getStatusBadgeVariant(item.status)}>
+                      {item.status}
+                    </Badge>
+                  </td>
+                  <td
+                    className="px-5 py-4 whitespace-nowrap align-middle text-center"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <ActionMenu items={actionItems} align="end" side="bottom" />
+                  </td>
+                </tr>
               );
-            })
-          ) : (
-            /* Premium Centered Empty State */
-            <div className="flex flex-col items-center justify-center p-12 text-center bg-white border border-[#E2E8F0] rounded-2xl w-full h-[400px] shadow-sm select-none">
-              <div className="w-16 h-16 rounded-full bg-slate-50 border border-slate-100 flex items-center justify-center mb-6">
-                <span className="text-3xl">📅</span>
-              </div>
-              <h3 className="text-[15px] font-extrabold text-slate-800 mb-1.5 leading-none">
-                No Classes Found
-              </h3>
-              <p className="text-xs font-semibold text-slate-400 max-w-xs leading-relaxed">
-                There are no classes scheduled for your selected filters.
-              </p>
-            </div>
-          )}
-        </div>
+            })}
+          </tbody>
+        </DataTable>
+
+        {/* Pagination matching Students page */}
+        <Pagination
+          currentPage={page}
+          totalCount={totalCount}
+          itemsPerPage={10}
+          onPageChange={(newPage) => setPage(newPage)}
+          isLoading={isPending}
+        />
       </div>
 
       {/* Viewing Details Modal */}
@@ -627,7 +834,9 @@ export default function MyClassesClient({ initialData }: MyClassesClientProps) {
 
             <div className="space-y-4 text-[11.5px] font-bold text-[#475569] border-b border-[#F1F5F9] pb-4 mb-4">
               <div>
-                <span className="text-[9px] font-extrabold text-[#94A3B8] uppercase block mb-0.5">Description</span>
+                <span className="text-[9px] font-extrabold text-[#94A3B8] uppercase block mb-0.5">
+                  Description
+                </span>
                 <span className="font-semibold text-[#1E293B] block leading-relaxed whitespace-pre-line">
                   {viewingClass.description || "No description provided."}
                 </span>
@@ -635,35 +844,49 @@ export default function MyClassesClient({ initialData }: MyClassesClientProps) {
 
               <div className="grid grid-cols-2 gap-3.5">
                 <div>
-                  <span className="text-[9px] font-extrabold text-[#94A3B8] uppercase block mb-0.5">Class Date</span>
+                  <span className="text-[9px] font-extrabold text-[#94A3B8] uppercase block mb-0.5">
+                    Class Date
+                  </span>
                   <span className="font-bold text-[#1E1B4B]">{viewingClass.date}</span>
                 </div>
                 <div>
-                  <span className="text-[9px] font-extrabold text-[#94A3B8] uppercase block mb-0.5">Duration</span>
+                  <span className="text-[9px] font-extrabold text-[#94A3B8] uppercase block mb-0.5">
+                    Duration
+                  </span>
                   <span className="font-bold text-[#1E1B4B]">{viewingClass.duration}</span>
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3.5">
                 <div>
-                  <span className="text-[9px] font-extrabold text-[#94A3B8] uppercase block mb-0.5">Timings</span>
+                  <span className="text-[9px] font-extrabold text-[#94A3B8] uppercase block mb-0.5">
+                    Timings
+                  </span>
                   <span className="font-bold text-[#1E1B4B]">{viewingClass.time}</span>
                 </div>
                 <div>
-                  <span className="text-[9px] font-extrabold text-[#94A3B8] uppercase block mb-0.5">Status</span>
-                  <Badge variant={getStatusBadgeVariant(viewingClass.status)}>{viewingClass.status}</Badge>
+                  <span className="text-[9px] font-extrabold text-[#94A3B8] uppercase block mb-0.5">
+                    Status
+                  </span>
+                  <Badge variant={getStatusBadgeVariant(viewingClass.status)}>
+                    {viewingClass.status}
+                  </Badge>
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3.5">
                 <div>
-                  <span className="text-[9px] font-extrabold text-[#94A3B8] uppercase block mb-0.5">Location</span>
+                  <span className="text-[9px] font-extrabold text-[#94A3B8] uppercase block mb-0.5">
+                    Location
+                  </span>
                   <span className="font-bold text-[#1E1B4B]">
                     {viewingClass.mode === "online" ? "Online" : "Offline"}
                   </span>
                 </div>
                 <div>
-                  <span className="text-[9px] font-extrabold text-[#94A3B8] uppercase block mb-0.5">Mode</span>
+                  <span className="text-[9px] font-extrabold text-[#94A3B8] uppercase block mb-0.5">
+                    Mode
+                  </span>
                   <span className="font-bold text-[#1E1B4B] uppercase">{viewingClass.mode}</span>
                 </div>
               </div>
@@ -671,7 +894,9 @@ export default function MyClassesClient({ initialData }: MyClassesClientProps) {
 
             {viewingClass.mode === "online" && viewingClass.meetingUrl && (
               <div className="mb-5 bg-[#FAFBFD] p-3 rounded-xl border border-slate-100">
-                <span className="text-[9px] font-extrabold text-[#94A3B8] uppercase block mb-1">Meeting Link</span>
+                <span className="text-[9px] font-extrabold text-[#94A3B8] uppercase block mb-1">
+                  Meeting Link
+                </span>
                 <a
                   href={viewingClass.meetingUrl}
                   target="_blank"
@@ -705,7 +930,7 @@ export default function MyClassesClient({ initialData }: MyClassesClientProps) {
               <X className="w-4 h-4" />
             </button>
 
-            {/* Header with Title and Spacing/Divider */}
+            {/* Header */}
             <div className="pb-3 mb-4 border-b border-slate-100">
               <h3 className="text-[15px] font-black text-[#07104d] tracking-tight">
                 {editingClassId ? "Edit Class Details" : "Schedule New Class"}
@@ -722,7 +947,10 @@ export default function MyClassesClient({ initialData }: MyClassesClientProps) {
             <form onSubmit={handleFormSubmit} className="space-y-4">
               {/* Topic */}
               <div className="space-y-1.5">
-                <label htmlFor="form-topic" className="text-[10px] font-extrabold text-[#1E1B4B] uppercase tracking-wider block">
+                <label
+                  htmlFor="form-topic"
+                  className="text-[10px] font-extrabold text-[#1E1B4B] uppercase tracking-wider block"
+                >
                   Topic <span className="text-rose-500">*</span>
                 </label>
                 <input
@@ -732,7 +960,9 @@ export default function MyClassesClient({ initialData }: MyClassesClientProps) {
                   placeholder="e.g. Loops & Logic"
                   className={cn(
                     "w-full h-10 border rounded-xl px-3 text-[11px] font-semibold focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] bg-white text-[#1E293B] transition duration-200 placeholder:text-[#94A3B8]",
-                    formErrors.topic ? "border-rose-300 focus:border-rose-500 focus:ring-rose-500/20" : "border-[#E2E8F0]"
+                    formErrors.topic
+                      ? "border-rose-300 focus:border-rose-500 focus:ring-rose-500/20"
+                      : "border-[#E2E8F0]"
                   )}
                   value={formData.topic}
                   onChange={(e) => {
@@ -749,7 +979,10 @@ export default function MyClassesClient({ initialData }: MyClassesClientProps) {
 
               {/* Description */}
               <div className="space-y-1.5">
-                <label htmlFor="form-description" className="text-[10px] font-extrabold text-[#1E1B4B] uppercase tracking-wider block">
+                <label
+                  htmlFor="form-description"
+                  className="text-[10px] font-extrabold text-[#1E1B4B] uppercase tracking-wider block"
+                >
                   Description
                 </label>
                 <textarea
@@ -764,7 +997,10 @@ export default function MyClassesClient({ initialData }: MyClassesClientProps) {
               {/* Batch & Mode */}
               <div className="grid grid-cols-2 gap-3.5">
                 <div className="space-y-1.5">
-                  <label htmlFor="form-batch" className="text-[10px] font-extrabold text-[#1E1B4B] uppercase tracking-wider block">
+                  <label
+                    htmlFor="form-batch"
+                    className="text-[10px] font-extrabold text-[#1E1B4B] uppercase tracking-wider block"
+                  >
                     Batch <span className="text-rose-500">*</span>
                   </label>
                   <select
@@ -772,7 +1008,9 @@ export default function MyClassesClient({ initialData }: MyClassesClientProps) {
                     required
                     className={cn(
                       "w-full h-10 border rounded-xl px-3 text-[11px] font-semibold focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] bg-white cursor-pointer text-[#1E293B] transition duration-200",
-                      formErrors.batchId ? "border-rose-300 focus:border-rose-500 focus:ring-rose-500/20" : "border-[#E2E8F0]"
+                      formErrors.batchId
+                        ? "border-rose-300 focus:border-rose-500 focus:ring-rose-500/20"
+                        : "border-[#E2E8F0]"
                     )}
                     value={formData.batchId}
                     onChange={(e) => {
@@ -794,7 +1032,10 @@ export default function MyClassesClient({ initialData }: MyClassesClientProps) {
                 </div>
 
                 <div className="space-y-1.5">
-                  <label htmlFor="form-mode" className="text-[10px] font-extrabold text-[#1E1B4B] uppercase tracking-wider block">
+                  <label
+                    htmlFor="form-mode"
+                    className="text-[10px] font-extrabold text-[#1E1B4B] uppercase tracking-wider block"
+                  >
                     Mode <span className="text-rose-500">*</span>
                   </label>
                   <select
@@ -802,11 +1043,16 @@ export default function MyClassesClient({ initialData }: MyClassesClientProps) {
                     required
                     className={cn(
                       "w-full h-10 border rounded-xl px-3 text-[11px] font-semibold focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] bg-white cursor-pointer text-[#1E293B] transition duration-200",
-                      formErrors.mode ? "border-rose-300 focus:border-rose-500 focus:ring-rose-500/20" : "border-[#E2E8F0]"
+                      formErrors.mode
+                        ? "border-rose-300 focus:border-rose-500 focus:ring-rose-500/20"
+                        : "border-[#E2E8F0]"
                     )}
                     value={formData.mode}
                     onChange={(e) => {
-                      setFormData((prev) => ({ ...prev, mode: e.target.value as ClassItem["mode"] }));
+                      setFormData((prev) => ({
+                        ...prev,
+                        mode: e.target.value as ClassItem["mode"],
+                      }));
                       if (formErrors.mode) setFormErrors((prev) => ({ ...prev, mode: "" }));
                     }}
                   >
@@ -824,7 +1070,10 @@ export default function MyClassesClient({ initialData }: MyClassesClientProps) {
               {/* Meeting Link (Online Mode Only) */}
               {formData.mode === "online" && (
                 <div className="space-y-1.5">
-                  <label htmlFor="form-meetingUrl" className="text-[10px] font-extrabold text-[#1E1B4B] uppercase tracking-wider block">
+                  <label
+                    htmlFor="form-meetingUrl"
+                    className="text-[10px] font-extrabold text-[#1E1B4B] uppercase tracking-wider block"
+                  >
                     Meeting URL <span className="text-rose-500">*</span>
                   </label>
                   <input
@@ -834,7 +1083,9 @@ export default function MyClassesClient({ initialData }: MyClassesClientProps) {
                     placeholder="e.g. https://meet.google.com/abc-defg-hij"
                     className={cn(
                       "w-full h-10 border rounded-xl px-3 text-[11px] font-semibold focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] bg-white text-[#1E293B] transition duration-200 placeholder:text-[#94A3B8]",
-                      formErrors.meetingUrl ? "border-rose-300 focus:border-rose-500 focus:ring-rose-500/20" : "border-[#E2E8F0]"
+                      formErrors.meetingUrl
+                        ? "border-rose-300 focus:border-rose-500 focus:ring-rose-500/20"
+                        : "border-[#E2E8F0]"
                     )}
                     value={formData.meetingUrl}
                     onChange={(e) => {
@@ -852,7 +1103,10 @@ export default function MyClassesClient({ initialData }: MyClassesClientProps) {
 
               {/* Start Date */}
               <div className="space-y-1.5">
-                <label htmlFor="form-date" className="text-[10px] font-extrabold text-[#1E1B4B] uppercase tracking-wider block">
+                <label
+                  htmlFor="form-date"
+                  className="text-[10px] font-extrabold text-[#1E1B4B] uppercase tracking-wider block"
+                >
                   Start Date <span className="text-rose-500">*</span>
                 </label>
                 <input
@@ -861,11 +1115,13 @@ export default function MyClassesClient({ initialData }: MyClassesClientProps) {
                   required
                   className={cn(
                     "w-full h-10 border rounded-xl px-3 text-[11px] font-semibold focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] bg-white cursor-pointer text-[#1E293B] transition duration-200",
-                    formErrors.startsAtDate ? "border-rose-300 focus:border-rose-500 focus:ring-rose-500/20" : "border-[#E2E8F0]"
+                    formErrors.startsAtDate
+                      ? "border-rose-300 focus:border-rose-500 focus:ring-rose-500/20"
+                      : "border-[#E2E8F0]"
                   )}
                   value={formData.startsAtDate}
                   onChange={(e) => {
-                    setFormData((prev) => ({ ...prev, startsAtDate: e.target.value, endsAtDate: e.target.value }));
+                    setFormData((prev) => ({ ...prev, startsAtDate: e.target.value }));
                     if (formErrors.startsAtDate) setFormErrors((prev) => ({ ...prev, startsAtDate: "" }));
                   }}
                 />
@@ -879,7 +1135,10 @@ export default function MyClassesClient({ initialData }: MyClassesClientProps) {
               {/* Start Time & End Time */}
               <div className="grid grid-cols-2 gap-3.5">
                 <div className="space-y-1.5">
-                  <label htmlFor="form-startTime" className="text-[10px] font-extrabold text-[#1E1B4B] uppercase tracking-wider block">
+                  <label
+                    htmlFor="form-startTime"
+                    className="text-[10px] font-extrabold text-[#1E1B4B] uppercase tracking-wider block"
+                  >
                     Start Time <span className="text-rose-500">*</span>
                   </label>
                   <input
@@ -888,7 +1147,9 @@ export default function MyClassesClient({ initialData }: MyClassesClientProps) {
                     required
                     className={cn(
                       "w-full h-10 border rounded-xl px-3 text-[11px] font-semibold focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] bg-white cursor-pointer text-[#1E293B] transition duration-200",
-                      formErrors.startsAtTime ? "border-rose-300 focus:border-rose-500 focus:ring-rose-500/20" : "border-[#E2E8F0]"
+                      formErrors.startsAtTime
+                        ? "border-rose-300 focus:border-rose-500 focus:ring-rose-500/20"
+                        : "border-[#E2E8F0]"
                     )}
                     value={formData.startsAtTime}
                     onChange={(e) => {
@@ -904,7 +1165,10 @@ export default function MyClassesClient({ initialData }: MyClassesClientProps) {
                 </div>
 
                 <div className="space-y-1.5">
-                  <label htmlFor="form-endTime" className="text-[10px] font-extrabold text-[#1E1B4B] uppercase tracking-wider block">
+                  <label
+                    htmlFor="form-endTime"
+                    className="text-[10px] font-extrabold text-[#1E1B4B] uppercase tracking-wider block"
+                  >
                     End Time <span className="text-rose-500">*</span>
                   </label>
                   <input
@@ -913,7 +1177,9 @@ export default function MyClassesClient({ initialData }: MyClassesClientProps) {
                     required
                     className={cn(
                       "w-full h-10 border rounded-xl px-3 text-[11px] font-semibold focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] bg-white cursor-pointer text-[#1E293B] transition duration-200",
-                      formErrors.endsAtTime ? "border-rose-300 focus:border-rose-500 focus:ring-rose-500/20" : "border-[#E2E8F0]"
+                      formErrors.endsAtTime
+                        ? "border-rose-300 focus:border-rose-500 focus:ring-rose-500/20"
+                        : "border-[#E2E8F0]"
                     )}
                     value={formData.endsAtTime}
                     onChange={(e) => {
@@ -942,6 +1208,19 @@ export default function MyClassesClient({ initialData }: MyClassesClientProps) {
           </div>
         </div>
       )}
+
+      {/* Cancel Class Confirmation Dialog */}
+      <ConfirmDialog
+        isOpen={cancellingClass !== null}
+        onClose={() => setCancellingClass(null)}
+        onConfirm={handleConfirmCancelClass}
+        title="Cancel Class"
+        description="Are you sure you want to cancel this class? The class will remain in your records and appear under Cancelled classes."
+        confirmLabel="Cancel Class"
+        cancelLabel="Keep Class"
+        variant="destructive"
+        isLoading={isCancelling}
+      />
     </TrainerPageLayout>
   );
 }

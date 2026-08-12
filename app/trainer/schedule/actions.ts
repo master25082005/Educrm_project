@@ -34,6 +34,8 @@ export async function fetchSchedulePageData(): Promise<SchedulePageData> {
         completedClasses++;
       } else if (status === "cancelled") {
         cancelledClasses++;
+      } else if (status === "rescheduled") {
+        rescheduledClasses++;
       }
     });
 

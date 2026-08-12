@@ -38,6 +38,21 @@ export default function DetailsDrawer({
 
   if (!viewStudentData) return null;
 
+  const avatarUrl =
+    selectedStudentDetails &&
+    typeof selectedStudentDetails.avatar === "string" &&
+    selectedStudentDetails.avatar.trim()
+      ? selectedStudentDetails.avatar.trim()
+      : null;
+
+  const getInitials = (name?: string) => {
+    if (!name) return "S";
+    const parts = name.trim().split(/\s+/);
+    if (parts.length === 1) return parts[0].substring(0, 2).toUpperCase();
+    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+  };
+  const initials = selectedStudentDetails ? getInitials(selectedStudentDetails.name) : "S";
+
   const InfoItem = ({ label, value }: { label: string; value: React.ReactNode }) => (
     <div className="bg-[#F8FAFC] p-3 rounded-xl border border-[#e2e8f0]">
       <div className="text-[9.5px] font-bold text-[#64748B] uppercase tracking-wider mb-1">
@@ -75,11 +90,17 @@ export default function DetailsDrawer({
             <div className="space-y-6">
               {/* Profile Header Card */}
               <div className="flex items-center gap-4.5 bg-white border border-[#e2e8f0] p-4 rounded-2xl shadow-xs">
-                <img
-                  src={selectedStudentDetails.avatar}
-                  alt={selectedStudentDetails.name}
-                  className="w-16 h-16 rounded-full border border-[#e2e8f0] object-cover"
-                />
+                {avatarUrl ? (
+                  <img
+                    src={avatarUrl}
+                    alt={selectedStudentDetails.name}
+                    className="w-16 h-16 rounded-full border border-[#e2e8f0] object-cover"
+                  />
+                ) : (
+                  <div className="w-16 h-16 rounded-full border border-[#613AF5]/15 bg-[#F5F2FF] text-[#613AF5] flex items-center justify-center font-bold text-[18px] flex-shrink-0 select-none">
+                    {initials}
+                  </div>
+                )}
                 <div className="min-w-0">
                   <h4 className="text-[16px] sm:text-[18px] font-black text-[#1E1B4B] mb-1 leading-snug">
                     {selectedStudentDetails.name}
