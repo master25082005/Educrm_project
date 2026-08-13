@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Eye, Edit2, Trash2, Plus } from "lucide-react";
+import { Eye } from "lucide-react";
 import DataTable from "@/components/ui/DataTable";
 import ActionMenu from "@/components/ui/ActionMenu";
 import Badge from "@/components/ui/badge";
@@ -14,9 +14,6 @@ interface StudentTableProps {
   toggleStudentSelection: (id: string) => void;
   toggleAllVisibleSelection: () => void;
   onViewDetails: (student: Student) => void;
-  onEdit: (student: Student) => void;
-  onDelete: (student: Student) => void;
-  onAddClick?: () => void;
   isLoading?: boolean;
 }
 
@@ -26,9 +23,6 @@ export default function StudentTable({
   toggleStudentSelection,
   toggleAllVisibleSelection,
   onViewDetails,
-  onEdit,
-  onDelete,
-  onAddClick,
   isLoading = false,
 }: StudentTableProps) {
   const allVisibleSelected =
@@ -50,19 +44,9 @@ export default function StudentTable({
               No Students Found
             </h3>
             
-            <p className="text-[11.5px] font-semibold text-[#64748B] leading-relaxed mb-6 max-w-[320px]">
-              There are currently no students in this institute.<br />
-              Click "Add Student" to create your first student.
+            <p className="text-[11.5px] font-semibold text-[#64748B] leading-relaxed max-w-[320px]">
+              There are currently no students matching your filter criteria.
             </p>
-            
-            <Button
-              variant="primary"
-              onClick={onAddClick}
-              leftIcon={<Plus className="w-3.5 h-3.5" />}
-              className="shadow-sm hover:shadow-md transition-all duration-200 h-10 px-5 rounded-xl text-[11px] font-bold"
-            >
-              Add Student
-            </Button>
           </div>
         </div>
       }
@@ -107,17 +91,6 @@ export default function StudentTable({
               label: "View",
               icon: Eye,
               onClick: () => onViewDetails(student),
-            },
-            {
-              label: "Edit",
-              icon: Edit2,
-              onClick: () => onEdit(student),
-            },
-            {
-              label: "Delete",
-              icon: Trash2,
-              onClick: () => onDelete(student),
-              variant: "danger" as const,
             },
           ];
 

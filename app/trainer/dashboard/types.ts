@@ -20,17 +20,6 @@ export interface DashboardClass {
   theme: string;
 }
 
-export interface DashboardAnnouncement {
-  id: string;
-  title: string;
-  content: string;
-  publishedAt: string;
-  type: string;
-  targetAudience: string;
-  authorName: string;
-  priority: string;
-}
-
 export interface DashboardStudent {
   id: string;
   name: string;
@@ -68,7 +57,6 @@ export interface DashboardPageData {
   trainerName: string;
   stats: DashboardStats;
   todaySchedule: DashboardClass[];
-  announcements: DashboardAnnouncement[];
   upcomingClasses: DashboardClass[];
   topStudents: DashboardStudent[];
   recentAssignments: DashboardAssignment[];

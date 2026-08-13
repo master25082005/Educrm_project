@@ -20,7 +20,6 @@ function emptyDashboardData(trainerName = "Trainer"): DashboardPageData {
     todaySchedule:      [],
     upcomingClasses:    [],
     topStudents:        [],
-    announcements:      [],
     recentAssignments:  [],
     recentFeedback:     [],
   };

@@ -73,6 +73,7 @@ export interface UIBatch {
   name: string;
   course: string;
   courseId: string;
+  course_id?: string;
   branch: string;
   startDate: string;
   endDate: string;

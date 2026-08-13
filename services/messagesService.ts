@@ -10,7 +10,8 @@ import {
   updatePresenceStatusAction,
   getUsersForNewChatAction,
   createConversationAction,
-  getConversationKPIsAction
+  getConversationKPIsAction,
+  getTrainerAliasesAction
 } from "@/app/trainer/messages/actions";
 import { User, Conversation, Message } from "@/types/messages";
 
@@ -87,6 +88,8 @@ export async function getUnreadCount(conversationId: string, currentUserId: stri
 }
 
 export async function getPossibleUserIds(userId: string): Promise<string[]> {
+  const aliases = await getTrainerAliasesAction();
+  if (aliases.length > 0) return aliases;
   return [userId];
 }
 

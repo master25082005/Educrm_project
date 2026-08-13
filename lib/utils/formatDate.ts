@@ -20,3 +20,30 @@ export function parseDateRange(dateRange: string | null | undefined): { startDat
   }
 }
 
+/**
+ * Parses a date range string and returns timezone-safe local Dates for start and end.
+ */
+export function parseBatchDateRange(dateRange: string | null | undefined): { startDate: Date | null; endDate: Date | null } {
+  const { startDateStr, endDateStr } = parseDateRange(dateRange);
+
+  const parseLocalYMD = (dateStr: string): Date | null => {
+    if (!dateStr || dateStr === "—") return null;
+    const match = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (match) {
+      const year = parseInt(match[1], 10);
+      const month = parseInt(match[2], 10) - 1; // 0-based
+      const day = parseInt(match[3], 10);
+      return new Date(year, month, day);
+    }
+    const parsed = new Date(dateStr);
+    if (isNaN(parsed.getTime())) return null;
+    return new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
+  };
+
+  return {
+    startDate: parseLocalYMD(startDateStr),
+    endDate: parseLocalYMD(endDateStr)
+  };
+}
+
+

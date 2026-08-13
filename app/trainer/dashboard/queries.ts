@@ -59,17 +59,6 @@ export async function queryAssignments(supabase: SupabaseClient) {
 }
 
 /**
- * Queries announcements from public.announcements.
- */
-export async function queryAnnouncements(supabase: SupabaseClient, limit = 10) {
-  return supabase
-    .from("announcements")
-    .select("*")
-    .order("created_at", { ascending: false })
-    .limit(limit);
-}
-
-/**
  * Queries student feedback from public.feedback.
  */
 export async function queryFeedback(supabase: SupabaseClient, limit = 10) {

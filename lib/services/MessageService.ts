@@ -1,6 +1,6 @@
 import { ConversationRepository } from "../repositories/ConversationRepository";
 import { MessageRepository, DBMessage } from "../repositories/MessageRepository";
-import { PresenceRepository } from "../repositories/PresenceRepository";
+import { PresenceRepository, DBUserPresence } from "../repositories/PresenceRepository";
 import { UserRepository } from "../repositories/UserRepository";
 import { MessageMapper } from "../mappers/MessageMapper";
 import type { User, Conversation, Message } from "../../types/messages";
@@ -20,13 +20,15 @@ export class MessageService {
     try {
       const existing = await this.userRepo.findById(userId);
       if (!existing.data) {
-        // Safe mock insert into public.users if not found
+        // Safe insert into public.users if not found
         const { error } = await (this.userRepo as any).supabase
           .from("users")
           .upsert({
             id: userId,
-            full_name: `User ${userId.slice(0, 8)}`,
-            status: "active"
+            name: `User ${userId.slice(0, 8)}`,
+            email: userId.includes("@") ? userId : `${userId}@educrm.ai`,
+            role: "Student",
+            status: "Active"
           }, { onConflict: "id" });
         if (error) console.warn("Failed to create missing user profile:", error.message);
       }
@@ -40,7 +42,15 @@ export class MessageService {
    */
   async getConversations(currentUserId: string): Promise<Conversation[]> {
     const cId = currentUserId.trim();
-    const possibleUserIds = [cId];
+    
+    // Resolve all possible aliases for current user (UUID, email, name)
+    const userProfileRes = await this.userRepo.findById(cId);
+    const userProfile = userProfileRes.data || (await this.userRepo.findByEmail(cId)).data;
+    const possibleUserIds = Array.from(new Set([
+      cId,
+      userProfile?.id,
+      userProfile?.email
+    ].filter(Boolean) as string[]));
 
     // 1. Fetch conversations for this user
     const convsRes = await this.conversationRepo.findMany(possibleUserIds);
@@ -56,25 +66,32 @@ export class MessageService {
     const allMembers = membersRes.data || [];
 
     // Resolve other member IDs
+    const myIdSet = new Set(possibleUserIds.map(i => i.toLowerCase()));
     const otherUserIds = Array.from(new Set(
       allMembers
-        .filter(m => m.user_id !== cId)
+        .filter(m => !myIdSet.has((m.user_id || "").toLowerCase()))
         .map(m => m.user_id)
     ));
 
     // 3. Fetch user profiles of other members in bulk
-    const usersRes = await this.userRepo.findManyByIds(otherUserIds);
-    if (usersRes.error) throw usersRes.error;
+    const usersRes = await this.userRepo.findAllUsers();
     const usersData = usersRes.data || [];
 
     // Fetch presence of these users in bulk
-    const presenceRes = await this.presenceRepo.findPresenceForUsers(otherUserIds);
-    const presenceData = presenceRes.data || [];
+    let presenceData: DBUserPresence[] = [];
+    try {
+      const presenceRes = await this.presenceRepo.findPresenceForUsers(otherUserIds);
+      presenceData = presenceRes.data || [];
+    } catch {
+      presenceData = [];
+    }
     const presenceMap = new Map(presenceData.map(p => [p.user_id, p]));
 
     const usersMap = new Map<string, User>();
     usersData.forEach(u => {
-      usersMap.set(u.id, MessageMapper.toUIUser(u, presenceMap.get(u.id)));
+      const uiUser = MessageMapper.toUIUser(u, presenceMap.get(u.id) || presenceMap.get(u.email));
+      usersMap.set(u.id, uiUser);
+      if (u.email) usersMap.set(u.email, uiUser);
     });
 
     // 4. Fetch last messages in bulk
@@ -91,18 +108,22 @@ export class MessageService {
     const unreadRes = await this.messageRepo.getUnreadCountsForConversations(convIds, possibleUserIds);
     const allUnreads = unreadRes.data || [];
     const unreadCountsMap = new Map<string, number>();
-    
     allUnreads.forEach(u => {
-      if (u.status !== "seen") {
-        const count = unreadCountsMap.get(u.conversation_id) || 0;
-        unreadCountsMap.set(u.conversation_id, count + 1);
-      }
+      unreadCountsMap.set(u.conversation_id, u.unread_count);
     });
 
     // 6. Assemble and return results
     return conversations.map(c => {
-      const otherMembership = allMembers.find(m => m.conversation_id === c.id && m.user_id !== cId);
-      const otherUser = otherMembership ? usersMap.get(otherMembership.user_id) : undefined;
+      const otherMembership = allMembers.find(m => m.conversation_id === c.id && !myIdSet.has((m.user_id || "").toLowerCase()));
+      const otherUser = otherMembership
+        ? (usersMap.get(otherMembership.user_id) || {
+            id: otherMembership.user_id,
+            name: otherMembership.user_id.includes("@") ? otherMembership.user_id.split("@")[0] : "User",
+            email: otherMembership.user_id.includes("@") ? otherMembership.user_id : "",
+            role: "User",
+            avatar: ""
+          })
+        : undefined;
       const lastDbMsg = lastMsgMap.get(c.id);
       const lastMsg = lastDbMsg ? MessageMapper.toUIMessage(lastDbMsg) : undefined;
       const unreadCount = unreadCountsMap.get(c.id) || 0;
@@ -191,7 +212,13 @@ export class MessageService {
    */
   async markSeen(conversationId: string, currentUserId: string): Promise<void> {
     const cId = currentUserId.trim();
-    const possibleUserIds = [cId];
+    const userProfileRes = await this.userRepo.findById(cId);
+    const userProfile = userProfileRes.data || (await this.userRepo.findByEmail(cId)).data;
+    const possibleUserIds = Array.from(new Set([
+      cId,
+      userProfile?.id,
+      userProfile?.email
+    ].filter(Boolean) as string[]));
 
     const unreadRes = await this.messageRepo.getUnreadMessages(conversationId, possibleUserIds);
     if (unreadRes.error || !unreadRes.data || unreadRes.data.length === 0) return;
@@ -210,16 +237,22 @@ export class MessageService {
    * Updates typing indicator status
    */
   async updateTyping(conversationId: string, userId: string, isTyping: boolean): Promise<void> {
-    const res = await this.presenceRepo.updateTyping(conversationId, userId, isTyping);
-    if (res.error) throw res.error;
+    try {
+      await this.presenceRepo.updateTyping(conversationId, userId, isTyping);
+    } catch {
+      // Gracefully ignore if presence table is optional
+    }
   }
 
   /**
    * Updates online presence status
    */
   async updatePresence(userId: string, status: "online" | "offline"): Promise<void> {
-    const res = await this.presenceRepo.updatePresence(userId, status);
-    if (res.error) throw res.error;
+    try {
+      await this.presenceRepo.updatePresence(userId, status);
+    } catch {
+      // Gracefully ignore if presence table is optional
+    }
   }
 
   /**
@@ -227,16 +260,16 @@ export class MessageService {
    */
   async getUnreadCount(conversationId: string, currentUserId: string): Promise<number> {
     const cId = currentUserId.trim();
-    const possibleUserIds = [cId];
+    const userProfileRes = await this.userRepo.findById(cId);
+    const userProfile = userProfileRes.data || (await this.userRepo.findByEmail(cId)).data;
+    const possibleUserIds = Array.from(new Set([
+      cId,
+      userProfile?.id,
+      userProfile?.email
+    ].filter(Boolean) as string[]));
 
-    const unreadRes = await this.messageRepo.getUnreadMessages(conversationId, possibleUserIds);
-    if (unreadRes.error || !unreadRes.data || unreadRes.data.length === 0) return 0;
-
-    const messageIds = unreadRes.data.map(m => m.id);
-    const statusesRes = await this.messageRepo.getUnreadStatuses(messageIds, possibleUserIds);
-    const seenIds = new Set((statusesRes.data || []).map(s => s.message_id));
-
-    return messageIds.filter(id => !seenIds.has(id)).length;
+    const unreadRes = await this.messageRepo.getUnreadCountsForConversations([conversationId], possibleUserIds);
+    return unreadRes.data?.[0]?.unread_count || 0;
   }
 
   /**
@@ -244,10 +277,14 @@ export class MessageService {
    */
   async getUsersForNewChat(query: string, currentUserId: string): Promise<User[]> {
     const cId = currentUserId.trim();
+    const userProfileRes = await this.userRepo.findById(cId);
+    const userProfile = userProfileRes.data || (await this.userRepo.findByEmail(cId)).data;
+    const myAliases = new Set([cId, userProfile?.id, userProfile?.email].filter(Boolean).map(a => a?.toLowerCase()));
+
     const usersRes = await this.userRepo.findAllUsers();
     if (usersRes.error) throw usersRes.error;
 
-    let filtered = (usersRes.data || []).filter(u => u.id !== cId);
+    let filtered = (usersRes.data || []).filter(u => !myAliases.has(u.id.toLowerCase()) && !myAliases.has((u.email || "").toLowerCase()));
 
     if (query.trim()) {
       const q = query.toLowerCase();
@@ -258,9 +295,15 @@ export class MessageService {
       );
     }
 
-    const otherIds = filtered.map(u => u.id);
-    const presenceRes = await this.presenceRepo.findPresenceForUsers(otherIds);
-    const presenceMap = new Map((presenceRes.data || []).map(p => [p.user_id, p]));
+    let presenceData: DBUserPresence[] = [];
+    try {
+      const otherIds = filtered.map(u => u.id);
+      const presenceRes = await this.presenceRepo.findPresenceForUsers(otherIds);
+      presenceData = presenceRes.data || [];
+    } catch {
+      presenceData = [];
+    }
+    const presenceMap = new Map(presenceData.map(p => [p.user_id, p]));
 
     return filtered.map(u => MessageMapper.toUIUser(u, presenceMap.get(u.id)));
   }
@@ -272,15 +315,29 @@ export class MessageService {
     const cId = currentUserId.trim();
     const tId = targetUserId.trim();
 
+    // Resolve current user aliases
+    const userProfileRes = await this.userRepo.findById(cId);
+    const userProfile = userProfileRes.data || (await this.userRepo.findByEmail(cId)).data;
+    const possibleUserIds = Array.from(new Set([
+      cId,
+      userProfile?.id,
+      userProfile?.email
+    ].filter(Boolean) as string[]));
+
     // Look for existing direct conversation
-    const convsRes = await this.conversationRepo.findMany([cId]);
-    if (convsRes.data) {
-      for (const conv of convsRes.data) {
-        if (conv.type === "direct") {
-          const membersRes = await this.conversationRepo.findMembers(conv.id);
-          if (membersRes.data) {
-            const memberIds = membersRes.data.map(m => m.user_id);
-            if (memberIds.includes(cId) && memberIds.includes(tId)) {
+    const convsRes = await this.conversationRepo.findMany(possibleUserIds);
+    if (convsRes.data && convsRes.data.length > 0) {
+      const convIds = convsRes.data.map(c => c.id);
+      const membersRes = await this.conversationRepo.findMembersForConversations(convIds);
+      if (membersRes.data) {
+        for (const conv of convsRes.data) {
+          if (conv.type === "direct") {
+            const memberIds = membersRes.data
+              .filter(m => m.conversation_id === conv.id)
+              .map(m => m.user_id.toLowerCase());
+            const hasCurrentUser = memberIds.some(id => possibleUserIds.map(p => p.toLowerCase()).includes(id));
+            const hasTargetUser = memberIds.includes(tId.toLowerCase());
+            if (hasCurrentUser && hasTargetUser) {
               return conv.id;
             }
           }
@@ -290,7 +347,7 @@ export class MessageService {
 
     const newConvId = crypto.randomUUID();
 
-    // Ensure both users exist in target ERP schema users table
+    // Ensure both users exist in users table
     await this.ensureUserExists(cId);
     await this.ensureUserExists(tId);
 
@@ -302,13 +359,11 @@ export class MessageService {
     if (convRes.error) throw convRes.error;
 
     await this.conversationRepo.addMember({
-      id: crypto.randomUUID(),
       conversation_id: newConvId,
       user_id: cId
     });
 
     await this.conversationRepo.addMember({
-      id: crypto.randomUUID(),
       conversation_id: newConvId,
       user_id: tId
     });
@@ -316,3 +371,4 @@ export class MessageService {
     return newConvId;
   }
 }
+

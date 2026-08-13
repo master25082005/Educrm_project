@@ -184,10 +184,10 @@ export default function FeedbackClient({ initialData }: FeedbackClientProps) {
         />
       </div>
 
-      {/* Main Dual-Column Content */}
-      <div className="flex flex-col lg:flex-row gap-5 min-h-0 flex-1">
-        {/* Left Column (Feed) */}
-        <div className="flex-grow flex flex-col min-h-0 bg-white border border-[#e2e8f0] rounded-2xl shadow-sm overflow-hidden select-none transition-all duration-300 hover:border-[#613AF5] hover:shadow-md">
+      {/* Main Content Card Container */}
+      <div className="flex flex-col gap-5 min-h-0 flex-1">
+        {/* Outer Card Container */}
+        <div className="bg-white border border-[#e2e8f0] rounded-2xl shadow-sm overflow-hidden select-none transition-all duration-300 w-full flex flex-col relative">
           {/* Tabs */}
           <div className="flex items-center border-b border-[#E2E8F0] flex-shrink-0 select-none px-6 pt-3.5 bg-slate-50/10 overflow-x-auto no-scrollbar">
             <div className="flex gap-6 w-max">
@@ -223,77 +223,150 @@ export default function FeedbackClient({ initialData }: FeedbackClientProps) {
             </div>
           </div>
 
-          {/* List feed */}
-          <div className="flex-grow overflow-y-auto p-4 space-y-3 bg-[#FAFBFD] no-scrollbar">
-            {paginatedFeedback.length > 0 ? (
-              paginatedFeedback.map((item) => {
-                const actionItems = [
-                  {
-                    label: "View Detail",
-                    icon: Eye,
-                    onClick: () => setViewData(item),
-                  },
-                  {
-                    label: "Reply",
-                    icon: CornerUpRight,
-                    onClick: () => setReplyData(item),
-                  },
-                ];
+          {/* Table Container with scroll support */}
+          <div className="overflow-x-auto w-full scroll-smooth no-scrollbar relative min-h-[140px] flex-grow">
+            <table className="w-full min-w-max border-collapse text-left">
+              <thead>
+                <tr className="bg-[#F8FAFC] border-b border-[#e2e8f0] text-[10px] font-extrabold text-[#64748B]">
+                  <th className="px-5 py-3 font-extrabold select-none text-left align-middle" style={{ minWidth: "200px", width: "200px" }}>
+                    Student Details
+                  </th>
+                  <th className="px-5 py-3 font-extrabold select-none text-left align-middle" style={{ minWidth: "180px", width: "180px" }}>
+                    Course & Batch
+                  </th>
+                  <th className="px-5 py-3 font-extrabold select-none text-left align-middle" style={{ minWidth: "260px" }}>
+                    Feedback Comment
+                  </th>
+                  <th className="px-5 py-3 font-extrabold select-none text-center align-middle" style={{ minWidth: "150px", width: "150px" }}>
+                    Rating & Type
+                  </th>
+                  <th className="px-5 py-3 font-extrabold select-none text-left align-middle" style={{ minWidth: "130px", width: "130px" }}>
+                    Date & Time
+                  </th>
+                  <th className="px-5 py-3 font-extrabold select-none text-center align-middle" style={{ minWidth: "100px", width: "100px" }}>
+                    Status
+                  </th>
+                  <th className="px-5 py-3 font-extrabold select-none text-center align-middle" style={{ minWidth: "80px", width: "80px" }}>
+                    Actions
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {paginatedFeedback.length > 0 ? (
+                  paginatedFeedback.map((item) => {
+                    const actionItems = [
+                      {
+                        label: "View Detail",
+                        icon: Eye,
+                        onClick: () => setViewData(item),
+                      },
+                      {
+                        label: "Reply",
+                        icon: CornerUpRight,
+                        onClick: () => setReplyData(item),
+                      },
+                    ];
 
-                return (
-                  <div
-                    key={item.id}
-                    className="bg-white border border-[#E2E8F0] hover:border-[#613AF5] rounded-2xl p-4 shadow-xs transition hover:shadow-md"
-                  >
-                    <div className="flex items-start justify-between gap-3 mb-2.5">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <img
-                          src={item.avatar}
-                          alt={item.name}
-                          className="w-8 h-8 rounded-full border border-slate-200 flex-shrink-0 object-cover"
-                        />
-                        <div className="min-w-0 leading-none text-left">
-                          <span className="text-[12px] font-extrabold text-[#1E1B4B] block truncate">{item.name}</span>
-                          <span className="text-[9px] font-semibold text-[#64748B] block mt-1">{item.email}</span>
+                    return (
+                      <tr
+                        key={item.id}
+                        className="border-b border-[#f1f5f9] hover:bg-[#F8FAFC] transition-colors group cursor-pointer text-left"
+                        onClick={() => setViewData(item)}
+                      >
+                        {/* Student Details */}
+                        <td className="px-5 py-4 align-middle">
+                          <div className="flex items-center gap-3 min-w-0 pr-2">
+                            <img
+                              src={item.avatar}
+                              alt={item.name}
+                              className="w-8 h-8 rounded-full border border-[#e2e8f0] object-cover flex-shrink-0"
+                            />
+                            <div className="min-w-0 text-left leading-none">
+                              <div className="text-[11.5px] font-extrabold text-[#1E1B4B] line-clamp-2 break-words leading-tight group-hover:text-[#613AF5] transition-colors">
+                                {item.name}
+                              </div>
+                              <div className="text-[9px] font-bold text-[#64748B] whitespace-nowrap mt-1">
+                                {item.email}
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+
+                        {/* Course & Batch */}
+                        <td className="px-5 py-4 align-middle">
+                          <div className="min-w-0 pr-2 text-left">
+                            <div className="text-[10.5px] font-extrabold text-[#1E1B4B] line-clamp-2 break-words leading-tight">
+                              {item.course}
+                            </div>
+                            <div className="text-[9px] font-bold text-[#64748B] whitespace-nowrap mt-1">
+                              {item.batch}
+                            </div>
+                          </div>
+                        </td>
+
+                        {/* Feedback Comment */}
+                        <td className="px-5 py-4 align-middle max-w-xs">
+                          <p className="text-[11px] font-semibold text-[#475569] leading-relaxed line-clamp-2 break-words whitespace-pre-wrap">
+                            {item.feedback}
+                          </p>
+                        </td>
+
+                        {/* Rating & Type */}
+                        <td className="px-5 py-4 align-middle text-center">
+                          <div className="flex flex-col items-center gap-1.5 justify-center">
+                            {renderStars(item.rating)}
+                            <Badge variant={getTypeBadgeVariant(item.type)}>{item.type}</Badge>
+                          </div>
+                        </td>
+
+                        {/* Date & Time */}
+                        <td className="px-5 py-4 align-middle whitespace-nowrap text-left">
+                          <div className="text-[10px] font-bold text-[#1E1B4B]">
+                            {item.date}
+                          </div>
+                          <div className="text-[8.5px] font-semibold text-slate-400 mt-0.5">
+                            {item.time}
+                          </div>
+                        </td>
+
+                        {/* Status */}
+                        <td className="px-5 py-4 align-middle text-center whitespace-nowrap">
+                          {item.replies.length > 0 ? (
+                            <Badge variant="active">Replied</Badge>
+                          ) : (
+                            <Badge variant="inactive">Pending</Badge>
+                          )}
+                        </td>
+
+                        {/* Actions */}
+                        <td
+                          className="px-5 py-4 align-middle text-center whitespace-nowrap"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <ActionMenu items={actionItems} align="end" side="bottom" />
+                        </td>
+                      </tr>
+                    );
+                  })
+                ) : (
+                  <tr>
+                    <td colSpan={7}>
+                      <div className="flex flex-col items-center justify-center py-12 text-center w-full min-h-[320px] select-none bg-white">
+                        <div className="w-16 h-16 rounded-full bg-[#F5F2FF] border border-[#613AF5]/15 flex items-center justify-center mb-5">
+                          <MessageSquare className="w-7 h-7 text-[#613AF5]" />
                         </div>
+                        <h3 className="text-[14px] font-black text-[#1E1B4B] mb-2 leading-none">
+                          No Feedback Found
+                        </h3>
+                        <p className="text-[11.5px] font-semibold text-[#64748B] leading-relaxed max-w-[320px]">
+                          There are no student feedbacks matching the criteria.
+                        </p>
                       </div>
-
-                      <div className="flex items-center gap-2 flex-shrink-0">
-                        {renderStars(item.rating)}
-                        <Badge variant={getTypeBadgeVariant(item.type)}>{item.type}</Badge>
-                      </div>
-                    </div>
-
-                    <p className="text-[11.5px] font-medium text-[#475569] leading-relaxed mb-3 break-words whitespace-pre-wrap text-left">
-                      {item.feedback}
-                    </p>
-
-                    <div className="flex items-center justify-between border-t border-[#F1F5F9] pt-2.5 text-[9.5px] font-extrabold text-slate-400">
-                      <div className="flex items-center gap-2">
-                        <span className="text-[#613AF5]">{item.course}</span>
-                        <span>•</span>
-                        <span>{item.batch}</span>
-                        <span>•</span>
-                        <span>
-                          {item.date} {item.time}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
-                        {item.replies.length > 0 && <Badge variant="active">Replied</Badge>}
-                        <ActionMenu items={actionItems} align="end" side="bottom" />
-                      </div>
-                    </div>
-                  </div>
-                );
-              })
-            ) : (
-              <EmptyState
-                title="No Feedback Found"
-                description="There are no student feedbacks matching the criteria."
-                icon={MessageSquare}
-              />
-            )}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
           </div>
 
           {/* Pagination */}

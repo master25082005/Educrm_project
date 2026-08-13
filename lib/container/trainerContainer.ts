@@ -8,7 +8,6 @@ import { ClassRepository } from "../repositories/ClassRepository";
 import { AttendanceRepository } from "../repositories/AttendanceRepository";
 import { AssignmentRepository } from "../repositories/AssignmentRepository";
 import { MaterialRepository } from "../repositories/MaterialRepository";
-import { AnnouncementRepository } from "../repositories/AnnouncementRepository";
 import { FeedbackRepository } from "../repositories/FeedbackRepository";
 import { PerformanceRepository } from "../repositories/PerformanceRepository";
 import { ConversationRepository } from "../repositories/ConversationRepository";
@@ -22,7 +21,6 @@ import { ClassService } from "../services/ClassService";
 import { AttendanceService } from "../services/AttendanceService";
 import { AssignmentService } from "../services/AssignmentService";
 import { MaterialService } from "../services/MaterialService";
-import { AnnouncementService } from "../services/AnnouncementService";
 import { FeedbackService } from "../services/FeedbackService";
 import { PerformanceService } from "../services/PerformanceService";
 import { MessageService } from "../services/MessageService";
@@ -37,7 +35,6 @@ export interface TrainerContainer {
   attendanceRepo: AttendanceRepository;
   assignmentRepo: AssignmentRepository;
   materialRepo: MaterialRepository;
-  announcementRepo: AnnouncementRepository;
   feedbackRepo: FeedbackRepository;
   performanceRepo: PerformanceRepository;
   conversationRepo: ConversationRepository;
@@ -51,7 +48,6 @@ export interface TrainerContainer {
   attendanceService: AttendanceService;
   assignmentService: AssignmentService;
   materialService: MaterialService;
-  announcementService: AnnouncementService;
   feedbackService: FeedbackService;
   performanceService: PerformanceService;
   messageService: MessageService;
@@ -70,7 +66,6 @@ export function createTrainerContainer(supabase: SupabaseClient): TrainerContain
   const attendanceRepo = new AttendanceRepository(supabase);
   const assignmentRepo = new AssignmentRepository(supabase);
   const materialRepo = new MaterialRepository(supabase);
-  const announcementRepo = new AnnouncementRepository(supabase);
   const feedbackRepo = new FeedbackRepository(supabase);
   const performanceRepo = new PerformanceRepository(supabase);
   const conversationRepo = new ConversationRepository(supabase);
@@ -87,7 +82,6 @@ export function createTrainerContainer(supabase: SupabaseClient): TrainerContain
   const attendanceService = new AttendanceService(attendanceRepo, studentRepo, batchRepo);
   const assignmentService = new AssignmentService(assignmentRepo, studentRepo, batchRepo);
   const materialService = new MaterialService(materialRepo, storageService);
-  const announcementService = new AnnouncementService(announcementRepo);
   const feedbackService = new FeedbackService(feedbackRepo, batchRepo, studentRepo);
   const performanceService = new PerformanceService(performanceRepo);
   const messageService = new MessageService(conversationRepo, messageRepo, presenceRepo, userRepo);
@@ -95,7 +89,6 @@ export function createTrainerContainer(supabase: SupabaseClient): TrainerContain
     batchService,
     attendanceService,
     assignmentService,
-    announcementService,
     feedbackService,
     performanceService,
     studentRepo,
@@ -111,7 +104,6 @@ export function createTrainerContainer(supabase: SupabaseClient): TrainerContain
     attendanceRepo,
     assignmentRepo,
     materialRepo,
-    announcementRepo,
     feedbackRepo,
     performanceRepo,
     conversationRepo,
@@ -125,7 +117,6 @@ export function createTrainerContainer(supabase: SupabaseClient): TrainerContain
     attendanceService,
     assignmentService,
     materialService,
-    announcementService,
     feedbackService,
     performanceService,
     messageService,

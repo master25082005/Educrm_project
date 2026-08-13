@@ -21,7 +21,9 @@ export class BatchMapper {
 
     let status: UIBatch['status'] = 'Live';
     const dbStatus = (db.status || "").toLowerCase();
-    if (dbStatus === 'completed') {
+    if (options.progress >= 100) {
+      status = 'Completed';
+    } else if (dbStatus === 'completed') {
       status = 'Completed';
     } else if (dbStatus === 'cancelled') {
       status = 'Cancelled';
@@ -49,6 +51,7 @@ export class BatchMapper {
       name: db.title || "Unnamed Batch",
       course: courseName,
       courseId: courseId,
+      course_id: courseId,
       branch: "Offline",
       startDate,
       endDate,

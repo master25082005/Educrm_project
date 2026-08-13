@@ -53,13 +53,21 @@ export class UserRepository {
   async findManyByIds(ids: string[]): Promise<RepositoryResult<DBUser[]>> {
     try {
       if (ids.length === 0) return { data: [], error: null };
-      const { data, error } = await this.supabase
-        .from("users")
-        .select("*")
-        .in("id", ids);
-
-      if (error) return { data: null, error: new Error(error.message) };
-      return { data: data || [], error: null };
+      
+      const { data: allUsers, error: allErr } = await this.supabase.from("users").select("*");
+      if (allErr) {
+        // Direct query attempt
+        const { data, error } = await this.supabase
+          .from("users")
+          .select("*")
+          .in("id", ids);
+        if (error) return { data: null, error: new Error(error.message) };
+        return { data: data || [], error: null };
+      }
+      
+      const idSet = new Set(ids);
+      const filtered = (allUsers || []).filter(u => idSet.has(u.id) || idSet.has(u.email));
+      return { data: filtered, error: null };
     } catch (err: any) {
       return { data: null, error: err instanceof Error ? err : new Error(String(err)) };
     }

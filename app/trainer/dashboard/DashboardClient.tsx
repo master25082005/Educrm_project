@@ -8,7 +8,6 @@ import {
   Users,
   Calendar,
   BarChart3,
-  Megaphone,
   CheckCircle2
 } from "lucide-react";
 
@@ -128,7 +127,7 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
 
       {/* 3. Main Content Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-10 gap-6 mb-6">
-        <div className="lg:col-span-7">
+        <div className="lg:col-span-10">
           <DashboardSection
             title="Today's Schedule"
             isEmpty={data.todaySchedule.length === 0}
@@ -151,33 +150,6 @@ export default function DashboardClient({ initialData }: { initialData: Dashboar
                 <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 capitalize flex-shrink-0">
                   {cls.status}
                 </span>
-              </div>
-            ))}
-          </DashboardSection>
-        </div>
-
-        <div className="lg:col-span-3">
-          <DashboardSection
-            title="Announcements"
-            isEmpty={data.announcements.length === 0}
-            emptyIcon={Megaphone}
-            emptyText="No announcements posted."
-          >
-            {data.announcements.map((ann) => (
-              <div
-                key={ann.id}
-                className="p-3 border border-slate-100 rounded-xl bg-white hover:bg-slate-50/50 transition-colors"
-              >
-                <div className="flex items-center justify-between gap-2 mb-1.5">
-                  <span className="px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase bg-indigo-50 text-indigo-700">
-                    {ann.type}
-                  </span>
-                  <span className="text-[10px] font-medium text-slate-400">{ann.publishedAt}</span>
-                </div>
-                <h4 className="text-xs font-bold text-slate-850 leading-snug">{ann.title}</h4>
-                <p className="text-[11px] text-slate-500 mt-1 line-clamp-2 leading-relaxed">
-                  {ann.content}
-                </p>
               </div>
             ))}
           </DashboardSection>

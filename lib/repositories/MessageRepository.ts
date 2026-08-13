@@ -144,44 +144,61 @@ export class MessageRepository {
     }
   }
 
-  async getUnreadCountsForConversations(conversationIds: string[], aliases: string[]): Promise<RepositoryResult<{ message_id: string; conversation_id: string; user_id: string; status: string }[]>> {
+  async getUnreadCountsForConversations(
+    conversationIds: string[],
+    aliases: string[]
+  ): Promise<RepositoryResult<{ conversation_id: string; unread_count: number }[]>> {
     try {
       if (conversationIds.length === 0) return { data: [], error: null };
-      
-      // Fetch messages for these conversations not sent by current user
-      const { data: messages, error: msgError } = await this.supabase
+
+      // 1. Fetch all non-deleted messages in these conversations
+      const { data: allMessages, error: msgError } = await this.supabase
         .from("messages")
-        .select("id, conversation_id")
+        .select("id, conversation_id, sender_id")
         .in("conversation_id", conversationIds)
-        .not("sender_id", "in", `(${aliases.map((id) => `"${id}"`).join(",")})`)
         .eq("deleted", false);
 
       if (msgError) return { data: null, error: new Error(msgError.message) };
-      if (!messages || messages.length === 0) return { data: [], error: null };
+      if (!allMessages || allMessages.length === 0) {
+        return { data: conversationIds.map((c) => ({ conversation_id: c, unread_count: 0 })), error: null };
+      }
 
-      const messageIds = messages.map(m => m.id);
+      const aliasSet = new Set(aliases.map((a) => a.toLowerCase().trim()));
+      // Filter out messages sent by current user/aliases
+      const incomingMessages = allMessages.filter(
+        (m) => !aliasSet.has((m.sender_id || "").toLowerCase().trim())
+      );
 
-      // Fetch statuses for these messageIds for our aliases
-      const { data: statuses, error: statError } = await this.supabase
+      if (incomingMessages.length === 0) {
+        return { data: conversationIds.map((c) => ({ conversation_id: c, unread_count: 0 })), error: null };
+      }
+
+      const incomingMsgIds = incomingMessages.map((m) => m.id);
+
+      // 2. Fetch seen statuses
+      const { data: seenStatuses } = await this.supabase
         .from("message_status")
-        .select("message_id, user_id, status")
-        .in("message_id", messageIds)
-        .in("user_id", aliases);
+        .select("message_id")
+        .in("message_id", incomingMsgIds)
+        .in("user_id", aliases)
+        .eq("status", "seen");
 
-      if (statError) return { data: null, error: new Error(statError.message) };
+      const seenIdSet = new Set((seenStatuses || []).map((s) => s.message_id));
 
-      // Map back to format
-      const formatted = statuses ? statuses.map(s => {
-        const msg = messages.find(m => m.id === s.message_id);
-        return {
-          message_id: s.message_id,
-          conversation_id: msg ? msg.conversation_id : "",
-          user_id: s.user_id,
-          status: s.status
-        };
-      }) : [];
+      // 3. Count unread per conversation
+      const countMap = new Map<string, number>();
+      incomingMessages.forEach((m) => {
+        if (!seenIdSet.has(m.id)) {
+          countMap.set(m.conversation_id, (countMap.get(m.conversation_id) || 0) + 1);
+        }
+      });
 
-      return { data: formatted, error: null };
+      const result = conversationIds.map((cId) => ({
+        conversation_id: cId,
+        unread_count: countMap.get(cId) || 0,
+      }));
+
+      return { data: result, error: null };
     } catch (err: any) {
       return { data: null, error: err instanceof Error ? err : new Error(String(err)) };
     }

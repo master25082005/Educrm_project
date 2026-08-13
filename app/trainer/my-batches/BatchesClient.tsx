@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { Batch, Student, BatchesPageData } from "./types";
 import { fetchBatchStudentsDetails } from "./actions";
+import { parseBatchDateRange } from "@/lib/utils/formatDate";
 
 // Design System Components
 import PageHeader from "@/components/ui/PageHeader";
@@ -62,7 +63,7 @@ export default function BatchesClient({ initialData }: BatchesClientProps) {
   const courses = initialData?.courses || [];
 
   // Filter States
-  const [activeTab, setActiveTab] = useState<"All" | "Active" | "Upcoming" | "Completed" | "Cancelled">("All");
+  const [activeTab, setActiveTab] = useState<"all" | "upcoming" | "completed">("all");
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCourseId, setSelectedCourseId] = useState<string>("all");
   const [isCourseDropdownOpen, setIsCourseDropdownOpen] = useState(false);
@@ -145,12 +146,21 @@ export default function BatchesClient({ initialData }: BatchesClientProps) {
 
   // Filtering Batches using ID comparison
   const filteredBatches = useMemo(() => {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
     return batches.filter((b) => {
       // Tab Filtering
-      if (activeTab === "Active" && b.status !== "Live") return false;
-      if (activeTab === "Upcoming" && b.status !== "Upcoming") return false;
-      if (activeTab === "Completed" && b.status !== "Completed") return false;
-      if (activeTab === "Cancelled" && b.status !== "Cancelled") return false;
+      if (activeTab === "upcoming") {
+        const { startDate } = parseBatchDateRange(b.dateRange);
+        if (!startDate || startDate.getTime() <= today.getTime()) {
+          return false;
+        }
+      } else if (activeTab === "completed") {
+        if (b.progress < 100) {
+          return false;
+        }
+      }
 
       // Search Filter
       if (searchTerm) {
@@ -160,8 +170,7 @@ export default function BatchesClient({ initialData }: BatchesClientProps) {
 
       // Course ID Filter
       if (selectedCourseId !== "all") {
-        const batchCourseId = b.courseId || b.course.toLowerCase().replace(/[^a-z0-9]+/g, "-");
-        if (batchCourseId !== selectedCourseId) return false;
+        if (b.course_id !== selectedCourseId) return false;
       }
 
       return true;
@@ -210,10 +219,8 @@ export default function BatchesClient({ initialData }: BatchesClientProps) {
       <UniversalFilterCard
         tabs={[
           { id: "all", label: "All Batches" },
-          { id: "active", label: "Active" },
           { id: "upcoming", label: "Upcoming" },
           { id: "completed", label: "Completed" },
-          { id: "cancelled", label: "Cancelled" },
         ]}
         activeTab={activeTab}
         onTabChange={(tab) => {

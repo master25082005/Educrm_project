@@ -10,14 +10,9 @@ export interface DBConversation {
 }
 
 export interface DBConversationMember {
-  id: string;
   conversation_id: string;
   user_id: string;
-  joined_at: string;
-  left_at: string | null;
-  is_muted: boolean;
-  created_at: string;
-  updated_at: string;
+  joined_at?: string;
 }
 
 export class ConversationRepository {
@@ -41,7 +36,7 @@ export class ConversationRepository {
       // 2. Fetch conversations
       const { data: conversations, error: convError } = await this.supabase
         .from("conversations")
-        .select("id, type, created_by, created_at")
+        .select("*")
         .in("id", convIds);
 
       if (convError) return { data: null, error: new Error(convError.message) };
@@ -110,18 +105,20 @@ export class ConversationRepository {
     }
   }
 
-  async addMember(member: { id: string; conversation_id: string; user_id: string }): Promise<RepositoryResult<DBConversationMember>> {
+  async addMember(member: { conversation_id: string; user_id: string }): Promise<RepositoryResult<void>> {
     try {
-      const { data, error } = await this.supabase
+      const { error } = await this.supabase
         .from("conversation_members")
-        .insert(member)
-        .select()
-        .single();
+        .insert({
+          conversation_id: member.conversation_id,
+          user_id: member.user_id,
+        });
 
       if (error) return { data: null, error: new Error(error.message) };
-      return { data, error: null };
+      return { data: undefined, error: null };
     } catch (err: any) {
       return { data: null, error: err instanceof Error ? err : new Error(String(err)) };
     }
   }
 }
+

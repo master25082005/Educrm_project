@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect } from "react";
-import { X, Phone, GraduationCap, Building2, Settings, Edit2 } from "lucide-react";
+import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import SectionCard from "@/components/ui/SectionCard";
 import Badge from "@/components/ui/badge";
@@ -14,7 +14,6 @@ interface DetailsDrawerProps {
   isLoadingDetails: boolean;
   detailsError: string | null;
   onClose: () => void;
-  onEditClick: (student: Student) => void;
 }
 
 export default function DetailsDrawer({
@@ -23,7 +22,6 @@ export default function DetailsDrawer({
   isLoadingDetails,
   detailsError,
   onClose,
-  onEditClick,
 }: DetailsDrawerProps) {
   // Keyboard accessibility: close drawer on Escape keypress
   useEffect(() => {
@@ -188,15 +186,6 @@ export default function DetailsDrawer({
           <Button variant="outline" onClick={onClose}>
             Close
           </Button>
-          {selectedStudentDetails && (
-            <Button
-              variant="primary"
-              onClick={() => onEditClick(viewStudentData)}
-              leftIcon={<Edit2 className="w-3.5 h-3.5" />}
-            >
-              Edit Profile
-            </Button>
-          )}
         </div>
       </div>
     </div>

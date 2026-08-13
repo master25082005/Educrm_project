@@ -11,6 +11,7 @@ export interface KpiCardProps {
   icon: LucideIcon;
   color?: string;
   bgColor?: string;
+  theme?: "purple" | "green" | "blue" | "orange" | "red" | "indigo" | "sky";
   trend?: {
     value: string;
     isPositive?: boolean;
@@ -19,6 +20,48 @@ export interface KpiCardProps {
   className?: string;
 }
 
+const themeMap: Record<string, "purple" | "green" | "blue" | "orange" | "red" | "indigo" | "sky"> = {
+  "text-[#613AF5]": "purple",
+  "text-[#5D2DF5]": "purple",
+  "text-[#9333EA]": "purple",
+  "text-purple-600": "purple",
+  "text-purple-500": "purple",
+  "text-emerald-600": "green",
+  "text-emerald-500": "green",
+  "text-[#10B981]": "green",
+  "text-green-600": "green",
+  "text-green-500": "green",
+  "text-blue-600": "blue",
+  "text-blue-500": "blue",
+  "text-sky-600": "sky",
+  "text-sky-500": "sky",
+  "text-[#0284C7]": "sky",
+  "text-[#0ea5e9]": "sky",
+  "text-[#0EA5E9]": "sky",
+  "text-[#F59E0B]": "orange",
+  "text-amber-600": "orange",
+  "text-[#B06000]": "orange",
+  "text-[#b06000]": "orange",
+  "text-rose-600": "red",
+  "text-rose-500": "red",
+  "text-[#EF4444]": "red",
+  "text-[#ef4444]": "red",
+  "text-red-600": "red",
+  "text-red-500": "red",
+  "text-indigo-600": "indigo",
+  "text-indigo-500": "indigo",
+};
+
+const hoverClasses = {
+  purple: "hover:border-[#613AF5]",
+  green: "hover:border-[#10B981]",
+  blue: "hover:border-blue-500",
+  sky: "hover:border-[#0EA5E9]",
+  orange: "hover:border-[#F59E0B]",
+  red: "hover:border-[#EF4444]",
+  indigo: "hover:border-indigo-600",
+};
+
 export default function KpiCard({
   title,
   value,
@@ -26,15 +69,20 @@ export default function KpiCard({
   icon: Icon,
   color = "text-[#613AF5]",
   bgColor = "bg-[#F5F2FF]",
+  theme,
   trend,
   onClick,
   className,
 }: KpiCardProps) {
+  const resolvedTheme = theme || themeMap[color] || "purple";
+  const hoverClass = hoverClasses[resolvedTheme];
+
   return (
     <div
       onClick={onClick}
       className={cn(
-        "bg-white rounded-2xl p-4 sm:p-5 border border-[#E2E8F0] flex items-center gap-3.5 sm:gap-4 shadow-xs transition-all duration-300 hover:border-[#613AF5] hover:shadow-md w-full min-w-0 select-none text-left overflow-hidden h-auto min-h-[84px] sm:min-h-[88px]",
+        "bg-white rounded-2xl p-4 sm:p-5 border border-[#E2E8F0] flex items-center gap-3.5 sm:gap-4 shadow-xs transition-all duration-200 hover:shadow-md w-full min-w-0 select-none text-left overflow-hidden h-full min-h-[92px]",
+        hoverClass,
         onClick && "cursor-pointer",
         className
       )}
@@ -66,7 +114,7 @@ export default function KpiCard({
             </span>
           )}
         </div>
-        <span className="text-[12px] sm:text-[12.5px] font-medium text-[#64748B] leading-snug mt-0.5 whitespace-normal break-words [word-break:normal] [overflow-wrap:break-word]">
+        <span className="text-[11.5px] sm:text-[12px] font-medium text-[#64748B] leading-snug mt-0.5 whitespace-normal break-words [word-break:normal] [overflow-wrap:break-word]">
           {title}
         </span>
         {subtitle && (

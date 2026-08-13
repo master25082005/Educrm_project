@@ -1,6 +1,5 @@
 import {
   DashboardClass,
-  DashboardAnnouncement,
   DashboardStudent,
   DashboardAssignment,
   DashboardFeedback
@@ -35,22 +34,6 @@ export function mapBatchToClass(row: any): DashboardClass {
     dateRange: row.date_range || "Ongoing",
     status: row.status || "Active",
     theme: row.theme || "indigo"
-  };
-}
-
-/**
- * Maps raw announcement record from public.announcements to DashboardAnnouncement.
- */
-export function mapAnnouncement(row: any): DashboardAnnouncement {
-  return {
-    id: String(row.id),
-    title: row.title || "Announcement",
-    content: row.content || "",
-    publishedAt: formatDateLabel(row.publish_date || row.created_at),
-    type: row.type || "General",
-    targetAudience: row.target_audience || "All Students",
-    authorName: row.sender || "Admin",
-    priority: row.priority || "Standard"
   };
 }
 

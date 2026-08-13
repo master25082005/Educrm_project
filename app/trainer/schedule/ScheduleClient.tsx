@@ -67,16 +67,35 @@ export default function ScheduleClient({ initialData }: ScheduleClientProps) {
   const [selectedDate, setSelectedDate] = useState<Date>(new Date());
   const [viewingClass, setViewingClass] = useState<ClassItem | null>(null);
 
+  // Filter scheduled classes for the bottom table: ONLY upcoming/scheduled classes
+  const upcomingScheduledClasses = useMemo(() => {
+    const now = new Date().getTime();
+    return classes
+      .filter((c) => {
+        const status = (c.status || "").toLowerCase();
+        if (status === "completed" || status === "cancelled" || status === "rescheduled") {
+          return false;
+        }
+        // Check end time (or start time if endsAt is missing)
+        const endTimestamp = c.endsAt ? new Date(c.endsAt).getTime() : new Date(c.startsAt).getTime();
+        if (!isNaN(endTimestamp) && endTimestamp < now) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime());
+  }, [classes]);
+
   // Client-side pagination state for Scheduled Classes table
   const [currentPage, setCurrentPage] = useState(1);
   const PAGE_SIZE = 6;
-  const totalPages = Math.ceil(classes.length / PAGE_SIZE) || 1;
+  const totalPages = Math.ceil(upcomingScheduledClasses.length / PAGE_SIZE) || 1;
   const activePage = Math.min(currentPage, totalPages);
 
   const paginatedClasses = useMemo(() => {
     const startIndex = (activePage - 1) * PAGE_SIZE;
-    return classes.slice(startIndex, startIndex + PAGE_SIZE);
-  }, [classes, activePage]);
+    return upcomingScheduledClasses.slice(startIndex, startIndex + PAGE_SIZE);
+  }, [upcomingScheduledClasses, activePage]);
 
   // Keyboard accessibility: close modal on Escape keypress
   useEffect(() => {
@@ -854,7 +873,7 @@ export default function ScheduleClient({ initialData }: ScheduleClientProps) {
       {/* 3. SCHEDULED CLASSES FULL LIST / TABLE */}
       <div className="mt-6 flex flex-col select-none">
         {/* Section header */}
-        <div className="bg-white rounded-t-2xl border border-[#E2E8F0] shadow-sm px-6 py-4 flex items-center justify-between flex-shrink-0 border-b border-[#E2E8F0] transition-all duration-300 hover:border-[#613AF5]">
+        <div className="bg-white rounded-t-2xl border border-[#E2E8F0] shadow-sm px-6 py-4 flex items-center justify-between flex-shrink-0 border-b border-[#E2E8F0] transition-all duration-300">
           <div>
             <h3 className="text-[13px] font-black text-[#1E1B4B] tracking-tight">
               Scheduled Classes
@@ -864,7 +883,7 @@ export default function ScheduleClient({ initialData }: ScheduleClientProps) {
             </p>
           </div>
           <span className="text-[10px] font-extrabold px-2.5 py-1 rounded-lg bg-[#F5F2FF] border border-[#613AF5]/15 text-[#613AF5]">
-            {classes.length} Total Sessions
+            {upcomingScheduledClasses.length} Scheduled Sessions
           </span>
         </div>
 
@@ -882,7 +901,7 @@ export default function ScheduleClient({ initialData }: ScheduleClientProps) {
                   No Scheduled Classes
                 </h3>
                 <p className="text-xs font-semibold text-slate-400 max-w-xs leading-relaxed">
-                  There are currently no classes scheduled in your calendar.
+                  There are currently no upcoming classes scheduled in your calendar.
                 </p>
               </div>
             </div>
@@ -995,7 +1014,7 @@ export default function ScheduleClient({ initialData }: ScheduleClientProps) {
         {/* Pagination Footer */}
         <Pagination
           currentPage={activePage}
-          totalCount={classes.length}
+          totalCount={upcomingScheduledClasses.length}
           itemsPerPage={PAGE_SIZE}
           onPageChange={setCurrentPage}
         />

@@ -21,7 +21,7 @@ export default function DataTable({
   return (
     <div
       className={cn(
-        "bg-white rounded-2xl border border-[#e2e8f0] shadow-sm overflow-hidden flex flex-col relative transition-all duration-300 hover:border-[#613AF5] w-full",
+        "bg-white rounded-2xl border border-[#e2e8f0] shadow-sm overflow-hidden flex flex-col relative transition-all duration-300 w-full",
         className
       )}
     >

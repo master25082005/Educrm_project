@@ -102,6 +102,7 @@ export class BatchRepository {
         .from("enrolled_courses")
         .select(`
           student_id,
+          progress_percent,
           students (
             id,
             name,

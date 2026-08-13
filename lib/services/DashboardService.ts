@@ -1,7 +1,6 @@
 import type { BatchService } from "./BatchService";
 import type { AttendanceService } from "./AttendanceService";
 import type { AssignmentService } from "./AssignmentService";
-import type { AnnouncementService } from "./AnnouncementService";
 import type { FeedbackService } from "./FeedbackService";
 import type { PerformanceService } from "./PerformanceService";
 import type { ClassService } from "./ClassService";
@@ -12,7 +11,6 @@ import type {
   DashboardPageData,
   DashboardStats,
   DashboardClass,
-  DashboardAnnouncement,
   DashboardStudent,
   DashboardAssignment,
   DashboardFeedback,
@@ -61,7 +59,6 @@ export class DashboardService {
     private batchService: BatchService,
     private attendanceService: AttendanceService,
     private assignmentService: AssignmentService,
-    private announcementService: AnnouncementService,
     private feedbackService: FeedbackService,
     private performanceService: PerformanceService,
     private studentRepo: StudentRepository,
@@ -89,7 +86,6 @@ export class DashboardService {
       batchesResult,
       attendanceStatsResult,
       assignmentsResult,
-      announcementsResult,
       feedbackPageResult,
       perfRawResult,
       classesResult,
@@ -97,7 +93,6 @@ export class DashboardService {
       this.batchService.getTrainerBatches(trainerName),
       this.attendanceService.getAttendanceStatistics(trainerName),
       this.assignmentService.getTrainerAssignments(trainerName),
-      this.announcementService.getAnnouncements({ sender: trainerName }),
       this.feedbackService.getFeedbackPageData(trainerName),
       this.performanceService.fetchTrainerData(trainerName),
       this.classService ? this.classService.getTrainerClasses(trainerName) : Promise.resolve([]),
@@ -109,7 +104,6 @@ export class DashboardService {
     const assignments = assignmentsResult.status === "fulfilled"
       ? (assignmentsResult.value as any).items ?? []
       : [];
-    const announcements = announcementsResult.status === "fulfilled" ? announcementsResult.value : [];
     const feedbackPage  = feedbackPageResult.status === "fulfilled"  ? feedbackPageResult.value   : null;
     const perfRaw       = perfRawResult.status === "fulfilled"       ? perfRawResult.value        : null;
     const trainerClasses = classesResult.status === "fulfilled"      ? classesResult.value        : [];
@@ -135,7 +129,6 @@ export class DashboardService {
       kpisWidget,
       scheduleWidget,
       upcomingClassesWidget,
-      announcementsWidget,
       topStudentsWidget,
       recentAssignmentsWidget,
       recentFeedbackWidget,
@@ -143,7 +136,6 @@ export class DashboardService {
       this.getKPIs(uiBatches, attStats, perfRaw),
       this.getSchedule(trainerClasses, uiBatches, normalizedTrainer),
       this.getUpcomingClasses(trainerClasses, uiBatches, normalizedTrainer),
-      this.getAnnouncements(announcements),
       this.getTopStudents(trainerStudents, perfRaw),
       this.getRecentAssignments(assignments),
       this.getRecentFeedback(feedbackPage?.feedback ?? []),
@@ -154,7 +146,6 @@ export class DashboardService {
       kpisWidget,
       scheduleWidget,
       upcomingClassesWidget,
-      announcementsWidget,
       topStudentsWidget,
       recentAssignmentsWidget,
       recentFeedbackWidget,
@@ -171,7 +162,6 @@ export class DashboardService {
       todaySchedule: scheduleWidget.data,
       upcomingClasses: upcomingClassesWidget.data,
       topStudents: topStudentsWidget.data,
-      announcements: announcementsWidget.data,
       recentAssignments: recentAssignmentsWidget.data,
       recentFeedback: recentFeedbackWidget.data,
     };
@@ -231,23 +221,19 @@ export class DashboardService {
     normalizedTrainer: string
   ): Promise<DashboardWidgetResult<DashboardClass[]>> {
     try {
-      const today = new Date();
-      const todayDateStr = today.toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric"
-      });
+      const now = new Date();
+      const todayYear = now.getFullYear();
+      const todayMonth = now.getMonth();
+      const todayDate = now.getDate();
 
       // Filter classes for today
       const todayClasses = (trainerClasses || []).filter(c => {
-        if (c.date === todayDateStr) return true;
-        if (c.status === "Live") return true;
         if (c.startsAt) {
           const d = new Date(c.startsAt);
           return (
-            d.getFullYear() === today.getFullYear() &&
-            d.getMonth() === today.getMonth() &&
-            d.getDate() === today.getDate()
+            d.getFullYear() === todayYear &&
+            d.getMonth() === todayMonth &&
+            d.getDate() === todayDate
           );
         }
         return false;
@@ -256,45 +242,23 @@ export class DashboardService {
       // Sort strictly chronologically by start time ascending (e.g. 09:00 AM, 10:00 AM, 02:00 PM)
       todayClasses.sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime());
 
-      if (todayClasses.length > 0) {
-        const mapped = todayClasses.map(c => ({
-          id:             String(c.id),
-          title:          c.batch || c.course || "Class Session",
-          batchCode:      c.batch || "BATCH",
-          courseName:     c.course || "General Course",
-          scheduleDays:   c.date || "Today",
-          scheduleTime:   c.time || "—",
-          scheduledDate:  c.date,
-          startsAt:       c.startsAt,
-          instructorName: c.instructor || normalizedTrainer,
-          duration:       c.time || "—",
-          dateRange:      c.date || "Today",
-          status:         c.status || "Live",
-          theme:          "indigo",
-        }));
-
-        return { success: true, data: mapped };
-      }
-
-      // Fallback: If no discrete session generated, map active batches
-      const mapped = (uiBatches || []).map((b: any) => ({
-        id:            String(b.id ?? b.code ?? Math.random()),
-        title:         b.title ?? "Untitled Batch",
-        batchCode:     b.code  ?? "BATCH",
-        courseName:    b.title ?? "General Course",
-        scheduleDays:  b.scheduleDays  ?? b.schedule_days  ?? "Weekdays",
-        scheduleTime:  b.scheduleTime  ?? b.schedule_time  ?? "—",
-        instructorName: b.instructorName ?? b.instructor_name ?? normalizedTrainer,
-        duration:      b.duration  ?? "—",
-        dateRange:     b.dateRange ?? b.date_range ?? "Ongoing",
-        status:        b.status    ?? "Active",
-        theme:         b.theme     ?? "indigo",
+      const mapped = todayClasses.map(c => ({
+        id:             String(c.id),
+        title:          c.batch || c.course || "Class Session",
+        batchCode:      c.batch || "BATCH",
+        courseName:     c.course || "General Course",
+        scheduleDays:   c.date || "Today",
+        scheduleTime:   c.time || "—",
+        scheduledDate:  c.date,
+        startsAt:       c.startsAt,
+        instructorName: c.instructor || normalizedTrainer,
+        duration:       c.time || "—",
+        dateRange:      c.date || "Today",
+        status:         c.status || "Live",
+        theme:          "indigo",
       }));
 
-      return {
-        success: true,
-        data: mapped,
-      };
+      return { success: true, data: mapped };
     } catch (err: any) {
       return {
         success: false,
@@ -315,48 +279,43 @@ export class DashboardService {
   ): Promise<DashboardWidgetResult<DashboardClass[]>> {
     try {
       const now = new Date();
-      now.setHours(0, 0, 0, 0);
+      const todayYear = now.getFullYear();
+      const todayMonth = now.getMonth();
+      const todayDate = now.getDate();
+      const todayMidnight = new Date(todayYear, todayMonth, todayDate);
 
-      // Find future / upcoming classes
+      // Find future / upcoming classes (tomorrow or later)
+      // Exclude completed or cancelled classes
       const upcoming = (trainerClasses || []).filter(c => {
         if (c.status === "Completed" || c.status === "Cancelled") return false;
         if (c.startsAt) {
           const d = new Date(c.startsAt);
-          return d.getTime() >= now.getTime();
+          const sessionMidnight = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+          return sessionMidnight.getTime() > todayMidnight.getTime();
         }
-        return c.status === "Upcoming" || c.status === "Live";
+        return false;
       });
 
       // Sort strictly chronologically by start date + time ascending (soonest upcoming first)
       upcoming.sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime());
 
-      if (upcoming.length > 0) {
-        const mapped = upcoming.slice(0, 5).map(c => ({
-          id:             String(c.id),
-          title:          c.batch || c.course || "Upcoming Session",
-          batchCode:      c.batch || "BATCH",
-          courseName:     c.course || "General Course",
-          scheduleDays:   c.date || "Upcoming",
-          scheduleTime:   c.time || "—",
-          scheduledDate:  c.date,
-          startsAt:       c.startsAt,
-          instructorName: c.instructor || normalizedTrainer,
-          duration:       c.time || "—",
-          dateRange:      c.date || "Upcoming",
-          status:         c.status || "Upcoming",
-          theme:          "indigo",
-        }));
+      const mapped = upcoming.slice(0, 5).map(c => ({
+        id:             String(c.id),
+        title:          c.batch || c.course || "Upcoming Session",
+        batchCode:      c.batch || "BATCH",
+        courseName:     c.course || "General Course",
+        scheduleDays:   c.date || "Upcoming",
+        scheduleTime:   c.time || "—",
+        scheduledDate:  c.date,
+        startsAt:       c.startsAt,
+        instructorName: c.instructor || normalizedTrainer,
+        duration:       c.time || "—",
+        dateRange:      c.date || "Upcoming",
+        status:         c.status || "Upcoming",
+        theme:          "indigo",
+      }));
 
-        return { success: true, data: mapped };
-      }
-
-      // Fallback
-      const scheduleResult = await this.getSchedule(trainerClasses, uiBatches, normalizedTrainer);
-      return {
-        success: scheduleResult.success,
-        warning: scheduleResult.warning,
-        data: scheduleResult.data.slice(0, 5),
-      };
+      return { success: true, data: mapped };
     } catch (err: any) {
       return {
         success: false,
@@ -366,50 +325,6 @@ export class DashboardService {
     }
   }
 
-  /**
-   * Standardized widget fetcher for announcements.
-   * Filters out Notice Board records and sorts chronologically: newest published announcement first.
-   */
-  async getAnnouncements(
-    announcements: any[]
-  ): Promise<DashboardWidgetResult<DashboardAnnouncement[]>> {
-    try {
-      // Exclude Notice Board records (Notice, Circular, Alert, Holiday)
-      const filtered = (announcements || []).filter((a: any) => {
-        const t = (a.type || "").toLowerCase();
-        return !t.includes("notice") && !t.includes("circular") && !t.includes("alert") && !t.includes("holiday");
-      });
-
-      // Sort chronologically by newest publication timestamp first
-      filtered.sort((a: any, b: any) => {
-        const timeA = new Date(a.publishDateTime || a.publish_date || a.createdAt || a.created_at || (a.date && a.date !== "—" ? `${a.date} ${a.time || ""}` : 0)).getTime();
-        const timeB = new Date(b.publishDateTime || b.publish_date || b.createdAt || b.created_at || (b.date && b.date !== "—" ? `${b.date} ${b.time || ""}` : 0)).getTime();
-        return timeB - timeA;
-      });
-
-      const mapped = filtered.slice(0, 8).map((a: any) => ({
-        id:             String(a.id),
-        title:          a.title   ?? "Announcement",
-        content:        a.content ?? "",
-        publishedAt:    formatDateLabel(a.publishDateTime ?? a.publish_date ?? a.createdAt ?? a.created_at ?? a.date),
-        type:           a.type          ?? "General",
-        targetAudience: a.targetAudience ?? a.target_audience ?? "All Students",
-        authorName:     a.sender        ?? a.authorName ?? "Admin",
-        priority:       a.priority      ?? "Standard",
-      }));
-
-      return {
-        success: true,
-        data: mapped,
-      };
-    } catch (err: any) {
-      return {
-        success: false,
-        warning: err?.message || "Failed to project announcements.",
-        data: [],
-      };
-    }
-  }
 
   /**
    * Standardized widget fetcher for Top Students.

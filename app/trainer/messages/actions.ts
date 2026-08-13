@@ -258,3 +258,17 @@ export async function getConversationKPIsAction(): Promise<{
     };
   }
 }
+
+/**
+ * Action: Get all possible aliases for current trainer (id, email, name)
+ */
+export async function getTrainerAliasesAction(): Promise<string[]> {
+  try {
+    const supabase = await createSupabaseServerClient();
+    const trainer = await getTrainerOrThrow(supabase);
+    return Array.from(new Set([trainer.id, trainer.email, trainer.name].filter(Boolean) as string[]));
+  } catch (err) {
+    return [];
+  }
+}
+

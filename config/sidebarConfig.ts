@@ -174,12 +174,8 @@ export const sidebarConfig: Record<string, SidebarItem[]> = {
     { label: "Schedule", href: "/trainer/schedule", icon: "Calendar", section: "TEACHING" },
     { label: "Students", href: "/trainer/students", icon: "GraduationCap", section: "STUDENTS" },
     { label: "Student Feedback", href: "/trainer/student-feedback", icon: "MessageSquare", section: "STUDENTS" },
-    { label: "Announcements", href: "/trainer/announcements", icon: "Megaphone", section: "COMMUNICATION" },
     { label: "Messages", href: "/trainer/messages", icon: "MessageCircle", section: "COMMUNICATION" },
-    { label: "Notice Board", href: "/trainer/notice-board", icon: "Pin", section: "COMMUNICATION" },
     { label: "Performance Reports", href: "/trainer/performance-reports", icon: "TrendingUp", section: "REPORTS" },
-    { label: "Profile Settings", href: "/trainer/profile-settings", icon: "UserCog", section: "SETTINGS" },
-    { label: "Account Settings", href: "/trainer/account-settings", icon: "Settings", section: "SETTINGS" },
   ],
   [ROLES.STAFF]: [],
   [ROLES.ACADEMY_STUDENT]: [

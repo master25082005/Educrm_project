@@ -197,7 +197,7 @@ export default function UniversalFilterCard({
   return (
     <div
       className={cn(
-        "mb-6 bg-white rounded-2xl border border-[#e2e8f0] shadow-sm select-none transition-all duration-300 hover:border-[#613AF5] relative w-full max-w-full box-border",
+        "mb-6 bg-white rounded-2xl border border-[#e2e8f0] shadow-sm select-none transition-all duration-300 relative w-full max-w-full box-border",
         className
       )}
     >

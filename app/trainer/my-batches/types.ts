@@ -11,9 +11,11 @@ export interface Batch {
   code: string;
   course: string;
   courseId?: string;
+  course_id?: string;
   branch: string;
   startDate: string;
   endDate: string;
+  dateRange?: string;
   days: string;
   time: string;
   studentsEnrolled: number;

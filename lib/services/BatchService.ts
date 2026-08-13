@@ -59,13 +59,19 @@ export class BatchService {
       const trendSign = diff > 0 ? '↑' : diff < 0 ? '↓' : '';
       const attendanceTrend = diff !== 0 ? `${trendSign} ${Math.abs(diff).toFixed(1)}%` : '—';
 
-      // Calculate progress (completed batches are 100, active are progress or default)
+      // Calculate progress based on enrolled students' progress_percent
       let progress = 0;
-      const bStatus = (b.status || "").toLowerCase();
-      if (bStatus === "completed") {
-        progress = 100;
-      } else if (bStatus === "active" || bStatus === "live") {
-        progress = 45; // default active progress
+      if (studentRows.length > 0) {
+        const totalProgress = studentRows.reduce((sum: number, row: any) => sum + (row.progress_percent || 0), 0);
+        progress = Math.round(totalProgress / studentRows.length);
+      } else {
+        // Fallback for batches with no students
+        const bStatus = (b.status || "").toLowerCase();
+        if (bStatus === "completed") {
+          progress = 100;
+        } else {
+          progress = 0;
+        }
       }
 
       // Resolve course name from student records linked to this batch or batch title

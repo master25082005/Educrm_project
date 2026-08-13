@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useEffect, useMemo } from "react";
-import { Search, Filter, ChevronDown, Upload, Download } from "lucide-react";
+import { Search, Filter, ChevronDown, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CourseOption } from "../types";
@@ -14,7 +14,6 @@ interface ToolbarProps {
   onCourseChange: (val: string) => void;
   courses: CourseOption[];
   filteredCount: number;
-  onImportClick: () => void;
   onExportClick: () => void;
 }
 
@@ -25,7 +24,6 @@ export default function Toolbar({
   onCourseChange,
   courses,
   filteredCount,
-  onImportClick,
   onExportClick,
 }: ToolbarProps) {
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
@@ -55,7 +53,7 @@ export default function Toolbar({
   }, []);
 
   return (
-    <div className="bg-white rounded-2xl border border-[#e2e8f0] shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 transition-all duration-300 hover:border-[#613AF5]">
+    <div className="bg-white rounded-2xl border border-[#e2e8f0] shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 transition-all duration-300">
       {/* Search & Filters */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
         {/* Search Box - not consuming excessive width */}
@@ -128,14 +126,6 @@ export default function Toolbar({
 
       {/* Buttons Aligned to far right */}
       <div className="flex items-center gap-2.5 justify-end">
-        <Button
-          variant="outline"
-          onClick={onImportClick}
-          leftIcon={<Upload className="w-3.5 h-3.5" />}
-          className="h-10 rounded-xl px-4 text-[11px] font-bold"
-        >
-          Import
-        </Button>
         <Button
           variant="outline"
           onClick={onExportClick}
