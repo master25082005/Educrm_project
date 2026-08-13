@@ -70,13 +70,13 @@ export default function JournalEntriesPage() {
                 .order("created_at", { ascending: false });
             if (error) {
                 console.warn("Could not fetch journal entries from Supabase:", error.message);
+                setJournalEntries([]);
                 return;
             }
-            if (data) {
-                setJournalEntries(data);
-            }
+            setJournalEntries(data || []);
         } catch (err) {
             console.warn("Error fetching journal entries:", err);
+            setJournalEntries([]);
         }
     };
 

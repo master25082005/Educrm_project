@@ -189,6 +189,7 @@ export default function RefundsPage() {
         .order("created_at", { ascending: false });
       if (error) {
         console.warn("Could not fetch refunds from Supabase:", error.message);
+        setRecords([]);
         return;
       }
       if (data) {
@@ -206,9 +207,12 @@ export default function RefundsPage() {
           accountDetail: row.account_detail
         }));
         setRecords(mapped);
+      } else {
+        setRecords([]);
       }
     } catch (err) {
       console.warn("Error fetching refunds:", err);
+      setRecords([]);
     }
   };
 

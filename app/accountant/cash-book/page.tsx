@@ -255,12 +255,12 @@ export default function CashBookPage() {
   const [isSidePanelOpen, setIsSidePanelOpen] = useState(false);
 
   // Opening Balance Constant
-  const openingBalanceVal = 18450;
+  const openingBalanceVal = 0;
 
   // --- Filtering States ---
   const [searchQuery, setSearchQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState("All");
-  const [dateRange, setDateRange] = useState({ start: "2025-05-01", end: "2025-05-22" });
+  const [dateRange, setDateRange] = useState({ start: "", end: "" });
   const [showFiltersPanel, setShowFiltersPanel] = useState(false);
 
   // --- Pagination States ---

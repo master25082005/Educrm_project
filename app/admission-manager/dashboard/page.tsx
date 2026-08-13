@@ -2603,66 +2603,7 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
         ))}
       </div>
 
-      {/* HEADER BAR */}
-      {currentTab !== "documents" && (
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 flex-shrink-0">
-          <div>
-            <h1 className="text-[24px] font-bold tracking-tight text-slate-800 font-sans leading-none">
-              {currentTab === "admission-settings" ? "Settings" : currentTab === "dashboard" ? "Admission Manager Dashboard" : getTabTitle(currentTab)}
-            </h1>
-            <p className="text-[12px] text-slate-400 font-medium mt-1">
-              {currentTab === "admission-settings"
-                ? "Welcome back, Admission Manager! 👋 Manage settings and preferences for your admission process."
-                : currentTab === "dashboard"
-                ? "Welcome back, Rahul! Here's today's summary."
-                : `Manage your ${getTabTitle(currentTab).toLowerCase()} database and activities.`}
-            </p>
-          </div>
 
-          <div className="flex items-center gap-3">
-            {/* Search bar */}
-            <div className="relative w-full sm:w-[280px]">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 w-4 h-4" />
-              <input
-                ref={searchInputRef}
-                type="text"
-                placeholder={currentTab === "admission-settings" ? "Search by student name, phone or email..." : "Search leads (Ctrl + K)"}
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-9 pr-4 py-1.5 bg-white border border-slate-200 rounded-lg text-[13px] focus:outline-none focus:ring-2 focus:ring-violet-500"
-              />
-            </div>
-
-            {/* Quick Icons */}
-            <div className="flex items-center gap-1.5">
-              <Link
-                href="/admission-manager/whatsapp"
-                onClick={() => {
-                  setActiveChatId(1);
-                  addToast("Navigating to WhatsApp CRM", "info");
-                }}
-                className="p-1.5 bg-white border border-slate-200 rounded-lg text-emerald-600 hover:bg-slate-50 cursor-pointer"
-              >
-                <MessageCircle className="w-4 h-4" />
-              </Link>
-              <button
-                onClick={() => setIsNotificationOpen(true)}
-                className="p-1.5 bg-white border border-slate-200 rounded-lg text-slate-500 hover:bg-slate-50 relative cursor-pointer"
-              >
-                <Bell className="w-4 h-4" />
-                <span className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-rose-500 rounded-full"></span>
-              </button>
-              <button
-                onClick={() => setIsChatOpen(true)}
-                className="p-1.5 bg-white border border-slate-200 rounded-lg text-slate-500 hover:bg-slate-50 relative cursor-pointer"
-              >
-                <MessageSquare className="w-4 h-4" />
-                <span className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-violet-600 rounded-full"></span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* FILTER & DATE ACTIONS BAR */}
       {/* {currentTab !== "documents" && (

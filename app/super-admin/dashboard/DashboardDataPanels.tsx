@@ -339,8 +339,8 @@ const healthItems = [
 
 const quickActions = [
   { label: "Add New Institute", icon: Building2, href: "/super-admin/institutes/add", color: "#7c3aed", bg: "rgba(124, 58, 237, 0.08)" },
-  { label: "Create Announcement", icon: Megaphone, href: "/super-admin/announcements", color: "#0d9488", bg: "rgba(13, 148, 136, 0.08)" },
-  { label: "View Reports", icon: BarChart3, href: "/super-admin/reports", color: "#2563eb", bg: "rgba(37, 99, 235, 0.08)" },
+  { label: "Subscriptions", icon: BarChart3, href: "/super-admin/subscriptions", color: "#0d9488", bg: "rgba(13, 148, 136, 0.08)" },
+  { label: "Transactions Ledger", icon: BarChart3, href: "/super-admin/transactions", color: "#2563eb", bg: "rgba(37, 99, 235, 0.08)" },
   { label: "System Settings", icon: Settings, href: "/super-admin/system-settings", color: "#475569", bg: "rgba(71, 85, 105, 0.08)" },
   { label: "Support Tickets", icon: Headphones, href: "/super-admin/support-tickets", color: "#db2777", bg: "rgba(219, 39, 119, 0.08)" },
   { label: "Security", icon: Shield, href: "/super-admin/security", color: "#e11d48", bg: "rgba(225, 29, 72, 0.08)" }

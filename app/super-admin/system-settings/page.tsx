@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import {
   Settings,
   Building2,
@@ -229,6 +230,22 @@ export default function SystemSettingsPage() {
                 Save Changes
               </button>
             </div>
+          </div>
+
+          {/* SYSTEM NAVIGATION BAR */}
+          <div className="flex items-center gap-2 bg-indigo-50/50 p-1.5 rounded-lg border border-indigo-100/60 text-xs font-semibold overflow-x-auto">
+            <Link href="/super-admin/system-settings" className="px-3 py-1 bg-white text-indigo-700 rounded-md shadow-xs border border-indigo-100 font-bold">
+              System Settings
+            </Link>
+            <Link href="/super-admin/features" className="px-3 py-1 text-slate-600 hover:text-indigo-600 hover:bg-white/60 rounded-md transition font-medium">
+              Features Flags
+            </Link>
+            <Link href="/super-admin/security" className="px-3 py-1 text-slate-600 hover:text-indigo-600 hover:bg-white/60 rounded-md transition font-medium">
+              Security Config
+            </Link>
+            <Link href="/super-admin/system-logs" className="px-3 py-1 text-slate-600 hover:text-indigo-600 hover:bg-white/60 rounded-md transition font-medium">
+              System Logs
+            </Link>
           </div>
 
           {/* 2. TABS SECTION */}

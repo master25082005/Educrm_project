@@ -99,47 +99,45 @@ export default function AccountantDashboardPage() {
 
       // Fee collections trend (grouped by date)
       const feeCollsGrouped = feeColls.map(c => ({
-        name: c.date,
-        amount: Number(c.amount)
+        name: c.date || "Date",
+        amount: Number(c.amount || 0)
       })).slice(-7);
       
-      setFeeCollection(feeCollsGrouped.length > 0 ? feeCollsGrouped : [
-        { name: "May 16", amount: 20000 },
-        { name: "May 17", amount: 32000 },
-        { name: "May 18", amount: 27000 },
-        { name: "May 19", amount: 42000 },
-        { name: "May 20", amount: 33000 },
-        { name: "May 21", amount: 38000 },
-        { name: "May 22", amount: 46000 },
-      ]);
+      setFeeCollection(feeCollsGrouped);
 
       // Payment Mode Distribution
       const modeMap: Record<string, number> = {};
       feeColls.forEach(c => {
-        const mode = c.mode || "Others";
-        modeMap[mode] = (modeMap[mode] || 0) + Number(c.amount);
+        const mode = c.mode || c.payment_mode || "Others";
+        modeMap[mode] = (modeMap[mode] || 0) + Number(c.amount || 0);
       });
       const totalModesAmount = Object.values(modeMap).reduce((s, a) => s + a, 0);
       const modesData = Object.keys(modeMap).map(mode => ({
         name: mode,
         value: totalModesAmount > 0 ? parseFloat(((modeMap[mode] / totalModesAmount) * 100).toFixed(1)) : 0
       }));
-      setPaymentMode(modesData.length > 0 ? modesData : [
-        { name: "Online Payment", value: 48.5 },
-        { name: "Cash", value: 25.3 },
-        { name: "Bank Transfer", value: 16.8 },
-        { name: "Cheque", value: 6.2 },
-        { name: "Others", value: 3.2 },
-      ]);
+      setPaymentMode(modesData);
 
-      // Income vs Expense Trend
-      setIncomeVsExpense([
-        { name: "Week 1", Income: 48000, Expense: 22000 },
-        { name: "Week 2", Income: 52000, Expense: 28000 },
-        { name: "Week 3", Income: 45000, Expense: 20000 },
-        { name: "Week 4", Income: 38000, Expense: 18000 },
-        { name: "Week 5", Income: 42000, Expense: 25000 },
-      ]);
+      // Income vs Expense Trend (computed from DB invoices and expenses)
+      const weeklyData: Record<string, { Income: number; Expense: number }> = {};
+      invList.forEach(inv => {
+        const d = inv.created_at ? new Date(inv.created_at) : new Date();
+        const wKey = `Week ${Math.min(4, Math.ceil(d.getDate() / 7))}`;
+        if (!weeklyData[wKey]) weeklyData[wKey] = { Income: 0, Expense: 0 };
+        weeklyData[wKey].Income += Number(inv.paid || 0);
+      });
+      expList.forEach(exp => {
+        const d = exp.date ? new Date(exp.date) : new Date();
+        const wKey = `Week ${Math.min(4, Math.ceil(d.getDate() / 7))}`;
+        if (!weeklyData[wKey]) weeklyData[wKey] = { Income: 0, Expense: 0 };
+        weeklyData[wKey].Expense += Number(exp.amount || 0);
+      });
+      const incomeExpenseTrend = Object.keys(weeklyData).map(k => ({
+        name: k,
+        Income: weeklyData[k].Income,
+        Expense: weeklyData[k].Expense
+      }));
+      setIncomeVsExpense(incomeExpenseTrend);
 
       // Cash bank summary
       setCashSummary({
@@ -150,20 +148,14 @@ export default function AccountantDashboardPage() {
 
       // Recent Expenses
       const mappedExpenses = expList.slice(0, 5).map(e => ({
-        expenseNo: e.id,
-        category: e.category,
-        amount: Number(e.amount),
-        date: e.date,
-        mode: e.payment_mode,
+        expenseNo: e.id || `EXP-${e.expense_no || '001'}`,
+        category: e.category || "General",
+        amount: Number(e.amount || 0),
+        date: e.date || "Today",
+        mode: e.payment_mode || "Online",
         badgeColor: e.payment_mode === "Cash" ? "bg-amber-50 text-amber-700 border-amber-100" : "bg-blue-50 text-blue-700 border-blue-100"
       }));
-      setRecentExpensesList(mappedExpenses.length > 0 ? mappedExpenses : [
-        { expenseNo: "EXP2025/0321", category: "Office Rent", amount: 50000, date: "May 22, 2025", mode: "Bank Transfer", badgeColor: "bg-blue-50 text-blue-700 border-blue-100" },
-        { expenseNo: "EXP2025/0320", category: "Salaries", amount: 320000, date: "May 22, 2025", mode: "Bank Transfer", badgeColor: "bg-blue-50 text-blue-700 border-blue-100" },
-        { expenseNo: "EXP2025/0319", category: "Electricity Bill", amount: 18500, date: "May 21, 2025", mode: "Online", badgeColor: "bg-emerald-50 text-emerald-700 border-emerald-100" },
-        { expenseNo: "EXP2025/0318", category: "Internet Bill", amount: 5800, date: "May 21, 2025", mode: "Online", badgeColor: "bg-emerald-50 text-emerald-700 border-emerald-100" },
-        { expenseNo: "EXP2025/0317", category: "Office Supplies", amount: 7250, date: "May 20, 2025", mode: "Cash", badgeColor: "bg-amber-50 text-amber-700 border-amber-100" },
-      ]);
+      setRecentExpensesList(mappedExpenses);
 
     } catch (err) {
       console.warn("Could not load real-time dashboard data:", err);
@@ -283,43 +275,52 @@ export default function AccountantDashboardPage() {
         <div className="bg-white border border-slate-100 rounded-2xl p-5 shadow-sm flex flex-col justify-between min-h-[360px]">
           <h4 className="text-sm font-bold text-slate-800 tracking-tight pb-4">Collection by Payment Mode</h4>
           <div className="flex-1 flex flex-col xl:flex-row items-center justify-center xl:justify-between gap-4 sm:gap-6">
-            {/* Donut graphic */}
-            <div className="relative w-[155px] h-[155px] flex-shrink-0 flex items-center justify-center">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={paymentMode}
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={45}
-                    outerRadius={65}
-                    paddingAngle={3}
-                    dataKey="value"
-                  >
-                    {paymentMode.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={COLORS_PAYMENT_MODE[index % COLORS_PAYMENT_MODE.length]} />
-                    ))}
-                  </Pie>
-                </PieChart>
-              </ResponsiveContainer>
-              <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
-                <span className="text-[12px] font-black text-slate-800 leading-none">{formatINR(totalCollValue)}</span>
-                <span className="text-[9px] font-bold text-slate-400 uppercase mt-1">Total</span>
+            {paymentMode.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-6 text-slate-400 text-xs font-medium w-full">
+                <Icons.PieChart className="w-8 h-8 text-slate-300 mb-1.5" />
+                <span>No payment collection data yet</span>
               </div>
-            </div>
-            
-            {/* Legends */}
-            <div className="flex-1 space-y-2.5 w-full">
-              {paymentMode.map((item, idx) => (
-                <div key={item.name} className="flex items-center justify-between text-xs font-semibold">
-                  <div className="flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: COLORS_PAYMENT_MODE[idx % COLORS_PAYMENT_MODE.length] }} />
-                    <span className="text-slate-500 font-medium">{item.name}</span>
+            ) : (
+              <>
+                {/* Donut graphic */}
+                <div className="relative w-[155px] h-[155px] flex-shrink-0 flex items-center justify-center">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={paymentMode}
+                        cx="50%"
+                        cy="50%"
+                        innerRadius={45}
+                        outerRadius={65}
+                        paddingAngle={3}
+                        dataKey="value"
+                      >
+                        {paymentMode.map((entry, index) => (
+                          <Cell key={`cell-${index}`} fill={COLORS_PAYMENT_MODE[index % COLORS_PAYMENT_MODE.length]} />
+                        ))}
+                      </Pie>
+                    </PieChart>
+                  </ResponsiveContainer>
+                  <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
+                    <span className="text-[12px] font-black text-slate-800 leading-none">{formatINR(totalCollValue)}</span>
+                    <span className="text-[9px] font-bold text-slate-400 uppercase mt-1">Total</span>
                   </div>
-                  <span className="text-slate-800 font-bold">{item.value}%</span>
                 </div>
-              ))}
-            </div>
+                
+                {/* Legends */}
+                <div className="flex-1 space-y-2.5 w-full">
+                  {paymentMode.map((item, idx) => (
+                    <div key={item.name} className="flex items-center justify-between text-xs font-semibold">
+                      <div className="flex items-center gap-2">
+                        <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: COLORS_PAYMENT_MODE[idx % COLORS_PAYMENT_MODE.length] }} />
+                        <span className="text-slate-500 font-medium">{item.name}</span>
+                      </div>
+                      <span className="text-slate-800 font-bold">{item.value}%</span>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
         </div>
 
@@ -362,16 +363,23 @@ export default function AccountantDashboardPage() {
           </div>
           
           <div className="flex-1 w-full h-[220px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={incomeVsExpense} margin={{ left: -20, right: 10, top: 10, bottom: 0 }} barGap={5}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
-                <XAxis dataKey="name" stroke="#94A3B8" fontSize={9} tickLine={false} axisLine={false} />
-                <YAxis stroke="#94A3B8" fontSize={9} tickFormatter={formatYAxisK} tickLine={false} axisLine={false} domain={[0, 'auto']} />
-                <Tooltip formatter={renderTooltipFormatter} contentStyle={{ background: '#fff', borderRadius: '12px', border: '1px solid #E2E8F0', fontSize: '10px', fontWeight: 'bold' }} />
-                <Bar dataKey="Income" fill="#6366F1" radius={[4, 4, 0, 0]} maxBarSize={15} />
-                <Bar dataKey="Expense" fill="#EC4899" radius={[4, 4, 0, 0]} maxBarSize={15} />
-              </BarChart>
-            </ResponsiveContainer>
+            {incomeVsExpense.length === 0 ? (
+              <div className="flex flex-col items-center justify-center h-full text-slate-400 text-xs font-medium">
+                <Icons.TrendingUp className="w-8 h-8 text-slate-300 mb-1.5" />
+                <span>No income vs expense data yet</span>
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={incomeVsExpense} margin={{ left: -20, right: 10, top: 10, bottom: 0 }} barGap={5}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
+                  <XAxis dataKey="name" stroke="#94A3B8" fontSize={9} tickLine={false} axisLine={false} />
+                  <YAxis stroke="#94A3B8" fontSize={9} tickFormatter={formatYAxisK} tickLine={false} axisLine={false} domain={[0, 'auto']} />
+                  <Tooltip formatter={renderTooltipFormatter} contentStyle={{ background: '#fff', borderRadius: '12px', border: '1px solid #E2E8F0', fontSize: '10px', fontWeight: 'bold' }} />
+                  <Bar dataKey="Income" fill="#6366F1" radius={[4, 4, 0, 0]} maxBarSize={15} />
+                  <Bar dataKey="Expense" fill="#EC4899" radius={[4, 4, 0, 0]} maxBarSize={15} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
           </div>
           
           {/* Custom Legends */}
@@ -463,21 +471,29 @@ export default function AccountantDashboardPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-50">
-                  {recentExpensesList.map((row) => (
-                    <tr key={row.expenseNo} className="text-xs font-medium hover:bg-slate-50/50 transition-colors">
-                      <td className="py-3 font-semibold text-slate-800 leading-tight">
-                        <span className="block">{row.expenseNo.split("/")[0]}/</span>
-                        <span className="block text-[10px] text-slate-500 font-medium">{row.expenseNo.split("/")[1] || ""}</span>
-                      </td>
-                      <td className="py-3 text-slate-600">{row.category}</td>
-                      <td className="py-3 text-slate-800 font-bold text-right">{formatINR(row.amount)}</td>
-                      <td className="py-3 text-center hidden xl:table-cell">
-                        <span className={cn("inline-block text-[9px] font-bold px-2 py-0.5 rounded-md border", row.badgeColor)}>
-                          {row.mode}
-                        </span>
+                  {recentExpensesList.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="py-8 text-center text-xs text-slate-400 font-medium">
+                        No recent expenses found.
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    recentExpensesList.map((row) => (
+                      <tr key={row.expenseNo} className="text-xs font-medium hover:bg-slate-50/50 transition-colors">
+                        <td className="py-3 font-semibold text-slate-800 leading-tight">
+                          <span className="block">{row.expenseNo.split("/")[0]}/</span>
+                          <span className="block text-[10px] text-slate-500 font-medium">{row.expenseNo.split("/")[1] || ""}</span>
+                        </td>
+                        <td className="py-3 text-slate-600">{row.category}</td>
+                        <td className="py-3 text-slate-800 font-bold text-right">{formatINR(row.amount)}</td>
+                        <td className="py-3 text-center hidden xl:table-cell">
+                          <span className={cn("inline-block text-[9px] font-bold px-2 py-0.5 rounded-md border", row.badgeColor)}>
+                            {row.mode}
+                          </span>
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>
