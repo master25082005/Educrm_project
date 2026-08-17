@@ -27,32 +27,8 @@ async function getAuthenticatedTelecaller(): Promise<{ supabase: any; user: DBUs
   return { supabase, user };
 }
 
-/**
- * 1. Get Authenticated Telecaller Profile
- */
-export async function getTelecallerProfile() {
-  try {
-    const { user } = await getAuthenticatedTelecaller();
-    return {
-      success: true,
-      profile: {
-        id: user.id,
-        name: user.name || "Telecaller",
-        email: user.email,
-        phone: user.phone || "",
-        role: user.role,
-        department: user.department || "Admissions / Telecalling",
-        avatar: user.avatar || null,
-        status: user.status,
-      },
-    };
-  } catch (err: any) {
-    return {
-      success: false,
-      error: err.message || "Failed to load telecaller profile",
-    };
-  }
-}
+
+
 
 /**
  * 2. Get Telecaller Dashboard Stats
