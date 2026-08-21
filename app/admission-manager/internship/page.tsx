@@ -455,6 +455,10 @@ export default function InternshipPage() {
 
   // Export CSV
   const handleExportCSV = () => {
+    if (!internships || internships.length === 0) {
+      triggerToast("No data available. There is no data to export.");
+      return;
+    }
     let csvContent = "data:text/csv;charset=utf-8,";
     csvContent += "ID,Company Name,Role,Type,Stipend,Duration,Deadline,Eligible Students,Applications,Status\n";
     internships.forEach((opp) => {
@@ -561,7 +565,7 @@ export default function InternshipPage() {
   return (
     <div
       onClick={handlePageClick}
-      className="flex-1 flex flex-col bg-[#f8fafc] px-6 py-4 overflow-y-auto select-none font-sans min-h-0 text-left"
+      className="flex-grow flex flex-col bg-[#f8fafc] px-6 py-4 select-none font-sans text-left"
     >
       {/* Toast Alert */}
       {toastMsg && (

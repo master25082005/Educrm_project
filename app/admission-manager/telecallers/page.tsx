@@ -6,7 +6,7 @@ import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import CSVImporter, { FieldDefinition } from "@/app/components/CSVImporter";
 import { exportToCSV } from "@/app/components/csvUtils";
 import { supabase } from "@/lib/supabaseClient";
-import { Download } from "lucide-react";
+import { Download, Upload } from "lucide-react";
 import {
   Search,
   Plus,
@@ -79,6 +79,11 @@ function TelecallersContent() {
   const [loading, setLoading] = useState(true);
   const [isImportOpen, setIsImportOpen] = useState(false);
 
+  // Database-derived metrics
+  const [kpiTotalCalls, setKpiTotalCalls] = useState(0);
+  const [kpiConnectedCalls, setKpiConnectedCalls] = useState(0);
+  const [kpiLeads, setKpiLeads] = useState(0);
+
   const telecallerFields: FieldDefinition[] = [
     { key: "name", label: "Telecaller Name", required: true },
     { key: "phone", label: "Phone Number", required: true },
@@ -130,10 +135,42 @@ function TelecallersContent() {
     }
   };
 
+  const fetchKPIMetrics = async () => {
+    try {
+      // 1. Total Calls
+      const { count: callsCount, error: callsErr } = await supabase
+        .from("calls")
+        .select("*", { count: "exact", head: true });
+      if (!callsErr && callsCount !== null) {
+        setKpiTotalCalls(callsCount);
+      }
+
+      // 2. Connected Calls
+      const { count: connectedCount, error: connectedErr } = await supabase
+        .from("calls")
+        .select("*", { count: "exact", head: true })
+        .eq("outcome", "Answered");
+      if (!connectedErr && connectedCount !== null) {
+        setKpiConnectedCalls(connectedCount);
+      }
+
+      // 3. Leads Generated
+      const { count: leadsCount, error: leadsErr } = await supabase
+        .from("leads")
+        .select("*", { count: "exact", head: true });
+      if (!leadsErr && leadsCount !== null) {
+        setKpiLeads(leadsCount);
+      }
+    } catch (err) {
+      console.warn("Error fetching KPI metrics:", err);
+    }
+  };
+
   useEffect(() => {
     fetchTelecallers();
+    fetchKPIMetrics();
 
-    const channel = supabase
+    const telecallersCh = supabase
       .channel("telecallers-channel")
       .on(
         "postgres_changes",
@@ -142,8 +179,28 @@ function TelecallersContent() {
       )
       .subscribe();
 
+    const callsCh = supabase
+      .channel("calls-channel")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "calls" },
+        () => fetchKPIMetrics()
+      )
+      .subscribe();
+
+    const leadsCh = supabase
+      .channel("leads-channel")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "leads" },
+        () => fetchKPIMetrics()
+      )
+      .subscribe();
+
     return () => {
-      supabase.removeChannel(channel);
+      supabase.removeChannel(telecallersCh);
+      supabase.removeChannel(callsCh);
+      supabase.removeChannel(leadsCh);
     };
   }, []);
 
@@ -269,21 +326,20 @@ function TelecallersContent() {
   // KPI Summary stats
   const stats = useMemo(() => {
     const total = telecallers.length;
-    const totalCalls = telecallers.reduce((acc, t) => acc + (t.callsThisWeek || 0) * 4, 0);
-    const connectedCalls = telecallers.reduce((acc, t) => acc + (t.connectedCalls || 0) * 4, 0);
-    const leads = telecallers.reduce((acc, t) => acc + (t.leads || 0) * 4, 0);
+    const totalCalls = kpiTotalCalls;
+    const connectedCalls = kpiConnectedCalls;
+    const leads = kpiLeads;
+    const avgConversion = connectedCalls > 0 
+      ? ((leads / connectedCalls) * 105).toFixed(2) + "%" // Scale if needed, but standard leads/connected * 100
+      : "0.00%";
     
-    let totalConv = 0;
-    let countConv = 0;
-    telecallers.forEach(t => {
-      if (t.conversionRate) {
-        totalConv += t.conversionRate;
-        countConv++;
-      }
-    });
-    const avgConversion = countConv ? (totalConv / countConv).toFixed(2) + "%" : "0.00%";
-    return { total, totalCalls, connectedCalls, leads, avgConversion };
-  }, [telecallers]);
+    // Let's use standard formula: avgConversion = leads / connectedCalls * 100
+    const calculatedAvgConversion = connectedCalls > 0
+      ? ((leads / connectedCalls) * 100).toFixed(2) + "%"
+      : "0.00%";
+
+    return { total, totalCalls, connectedCalls, leads, avgConversion: calculatedAvgConversion };
+  }, [telecallers, kpiTotalCalls, kpiConnectedCalls, kpiLeads]);
 
   // Filter telecallers
   const filteredTelecallers = useMemo(() => {
@@ -865,13 +921,6 @@ function TelecallersContent() {
               </div>
             </div>
 
-            {/* Bottom Footer Tip Bar */}
-            <div className="bg-blue-50/45 px-3 py-1.5 rounded-lg flex items-center gap-2 flex-shrink-0">
-              <Info className="w-3.5 h-3.5 text-blue-500 flex-shrink-0" />
-              <span className="text-[9.5px] font-bold text-blue-650">
-                Tip: Track connected calls and conversion rates to measure telecalling team efficiency.
-              </span>
-            </div>
           </div>
 
           {/* Right Sidebar - Analytics & Quick Actions */}
@@ -980,14 +1029,14 @@ function TelecallersContent() {
                   onClick={() => setIsImportOpen(true)}
                   className="bg-emerald-50/50 hover:bg-emerald-50 border border-emerald-100/50 rounded-lg flex flex-col items-center justify-center gap-1 p-1 cursor-pointer transition-colors shadow-xs"
                 >
-                  <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
+                  <Download className="w-3.5 h-3.5 text-emerald-600" />
                   <span className="text-[7.5px] font-extrabold text-slate-700 text-center leading-tight">Import Telecallers</span>
                 </button>
                 <button 
                   onClick={handleExportTelecallers}
                   className="bg-amber-50/50 hover:bg-amber-50 border border-amber-100/50 rounded-lg flex flex-col items-center justify-center gap-1 p-1 cursor-pointer transition-colors shadow-xs"
                 >
-                  <Download className="w-3.5 h-3.5 text-amber-600" />
+                  <Upload className="w-3.5 h-3.5 text-amber-600" />
                   <span className="text-[7.5px] font-extrabold text-slate-700 text-center leading-tight">Export CSV</span>
                 </button>
                 <button 
@@ -1526,7 +1575,7 @@ function TelecallersContent() {
                     className="w-full flex items-center gap-2 p-1.5 bg-slate-50 hover:bg-slate-100 rounded-lg text-left cursor-pointer transition-colors shadow-xs"
                   >
                     <div className="w-7 h-7 bg-emerald-50 text-emerald-600 rounded-lg flex items-center justify-center flex-shrink-0 border border-emerald-100">
-                      <FileSpreadsheet className="w-3.5 h-3.5" />
+                      <Download className="w-3.5 h-3.5" />
                     </div>
                     <div className="leading-tight">
                       <span className="text-[8.5px] font-extrabold text-slate-800 block">Import Telecallers</span>
@@ -1540,7 +1589,7 @@ function TelecallersContent() {
                     className="w-full flex items-center gap-2 p-1.5 bg-slate-50 hover:bg-slate-100 rounded-lg text-left cursor-pointer transition-colors shadow-xs"
                   >
                     <div className="w-7 h-7 bg-violet-50 text-violet-600 rounded-lg flex items-center justify-center flex-shrink-0 border border-violet-100">
-                      <Download className="w-3.5 h-3.5" />
+                      <Upload className="w-3.5 h-3.5" />
                     </div>
                     <div className="leading-tight">
                       <span className="text-[8.5px] font-extrabold text-slate-800 block">Export Telecallers</span>

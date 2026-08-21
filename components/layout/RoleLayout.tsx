@@ -84,12 +84,8 @@ export default function RoleLayout({
   const setUser = useAuthStore((state) => state.setUser);
   const { sidebarOpen, toggleSidebar } = useUIStore();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [isAuthVerified, setIsAuthVerified] = useState(() => {
-    if (typeof window !== "undefined") {
-      return !!(localStorage.getItem("crm_user_role") || localStorage.getItem("telecaller_session"));
-    }
-    return true;
-  });
+  const [isLargeScreen, setIsLargeScreen] = useState(true);
+  const [isAuthVerified, setIsAuthVerified] = useState(true);
 
   // Authentication protection check
   useEffect(() => {
@@ -168,10 +164,15 @@ export default function RoleLayout({
     };
   }, [mobileMenuOpen]);
 
-  // Clean up mobile menu state on resize to desktop
+  // Clean up mobile menu state on resize to desktop & track large screen state
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      setIsLargeScreen(window.innerWidth >= 1024);
+    }
     const handleResize = () => {
-      if (window.innerWidth >= 1024) {
+      const isLg = window.innerWidth >= 1024;
+      setIsLargeScreen(isLg);
+      if (isLg) {
         setMobileMenuOpen(false);
       }
     };
@@ -294,53 +295,59 @@ export default function RoleLayout({
     );
   }
 
+  const isExpanded = isLargeScreen ? sidebarOpen : mobileMenuOpen;
+
   return (
     <div className="min-h-screen bg-slate-50 flex">
       {/* Desktop Sidebar */}
       <aside className={cn(
-        "hidden lg:block fixed inset-y-0 left-0 z-20 w-64 transition-all duration-300 ease-in-out",
-        sidebarOpen ? "translate-x-0" : "-translate-x-full"
+        "hidden lg:block fixed inset-y-0 left-0 z-20 w-64 desktop-sidebar",
+        sidebarOpen ? "sidebar-open" : "sidebar-closed"
       )}>
         <Sidebar />
       </aside>
 
       {/* Mobile Sidebar Overlay */}
-      {mobileMenuOpen && (
-        <div 
-          className="lg:hidden fixed inset-0 z-40 bg-indigo-950/60 backdrop-blur-sm transition-opacity duration-300"
-          onClick={() => setMobileMenuOpen(false)}
-        />
-      )}
+      <div 
+        className={cn(
+          "lg:hidden fixed inset-0 z-40 bg-indigo-950/60 transition-opacity duration-300 ease-in-out",
+          mobileMenuOpen ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"
+        )}
+        onClick={() => setMobileMenuOpen(false)}
+      />
 
       {/* Mobile Sidebar */}
       <aside className={cn(
-        "lg:hidden fixed inset-y-0 left-0 z-50 w-64 transform transition-transform duration-300 ease-in-out",
-        mobileMenuOpen ? "translate-x-0" : "-translate-x-full"
+        "lg:hidden fixed inset-y-0 left-0 z-50 w-64 mobile-sidebar",
+        mobileMenuOpen ? "sidebar-open" : "sidebar-closed"
       )}>
         <Sidebar onLinkClick={() => setMobileMenuOpen(false)} />
       </aside>
 
       {/* Main Content Wrapper */}
       <div className={cn(
-        "flex-1 flex flex-col min-w-0 min-h-screen transition-all duration-300",
-        sidebarOpen ? "lg:pl-64" : "lg:pl-0"
+        "flex-1 flex flex-col min-w-0 min-h-screen content-wrapper",
+        sidebarOpen ? "content-sidebar-open" : "content-sidebar-closed"
       )}>
         {/* Topbar */}
         <header className="sticky top-0 z-20 flex items-center justify-between h-[60px] px-6 bg-white border-b border-slate-200/70 shadow-sm/5">
           {/* Left section: Hamburger & Breadcrumbs */}
           <div className="flex items-center gap-[16px]">
             <button
+              type="button"
               onClick={() => {
-                if (window.innerWidth >= 1024) {
+                if (isLargeScreen) {
                   toggleSidebar();
                 } else {
                   setMobileMenuOpen(!mobileMenuOpen);
                 }
               }}
+              aria-label={isExpanded ? "Close navigation menu" : "Open navigation menu"}
               className="p-1.5 rounded-lg text-[#1e1b4b] hover:bg-slate-55 transition-colors focus:outline-none flex-shrink-0 flex items-center justify-center"
             >
               <Icons.Menu className="w-5 h-5 text-[#1e1b4b]" />
             </button>
+
             <div className="hidden sm:flex flex-col justify-center text-left">
               <h2 className="text-[16px] font-bold text-[#1e1b4b] tracking-tight leading-none">{dashboardTitle}</h2>
               <p className="text-[10px] text-slate-400 mt-1 font-medium leading-none font-sans">
@@ -506,7 +513,7 @@ export default function RoleLayout({
         </header>
 
         {/* Content Area */}
-        <main className="flex-1 p-6 max-[430px]:px-[14px] overflow-y-auto">
+        <main className="flex-grow p-6 max-[430px]:px-[14px]">
           {children}
         </main>
       </div>

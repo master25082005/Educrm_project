@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { Search, ChevronDown, Check, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 
@@ -48,16 +49,79 @@ export default function EduSelect({
   const [isOpen, setIsOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
+  const [mounted, setMounted] = useState(false);
+  const [coords, setCoords] = useState({ top: 0, left: 0, width: 0, openUpward: false, maxHeight: 260 });
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const optionsContainerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  const updateCoords = useCallback(() => {
+    if (!containerRef.current) return;
+    const rect = containerRef.current.getBoundingClientRect();
+    
+    // Calculate actual estimated height based on options count
+    const estimatedHeight = Math.min(260, (options.length * 36) + (searchable ? 40 : 0) + 16);
+    
+    const spaceBelow = window.innerHeight - rect.bottom - 12; // 12px margin from viewport bottom
+    const spaceAbove = rect.top - 12; // 12px margin from viewport top
+    
+    let openUpward = false;
+    let maxHeight = 260;
+    
+    if (spaceBelow >= estimatedHeight) {
+      openUpward = false;
+      maxHeight = estimatedHeight;
+    } else if (spaceAbove >= estimatedHeight) {
+      openUpward = true;
+      maxHeight = estimatedHeight;
+    } else {
+      // Neither direction has enough space; pick the larger space and constraint height
+      if (spaceAbove > spaceBelow) {
+        openUpward = true;
+        maxHeight = Math.max(100, spaceAbove);
+      } else {
+        openUpward = false;
+        maxHeight = Math.max(100, spaceBelow);
+      }
+    }
+    
+    setCoords({
+      top: openUpward 
+        ? rect.top - 6 
+        : rect.bottom + 6,
+      left: rect.left,
+      width: rect.width,
+      openUpward,
+      maxHeight
+    });
+  }, [options, searchable]);
+
+  const useSafeLayoutEffect = typeof window !== "undefined" ? React.useLayoutEffect : React.useEffect;
+
+  useSafeLayoutEffect(() => {
+    if (isOpen) {
+      updateCoords();
+      window.addEventListener("resize", updateCoords);
+      window.addEventListener("scroll", updateCoords, true);
+      return () => {
+        window.removeEventListener("resize", updateCoords);
+        window.removeEventListener("scroll", updateCoords, true);
+      };
+    }
+  }, [isOpen, updateCoords]);
 
   // Reset search when opening/closing
   useEffect(() => {
     if (!isOpen) {
       setSearchTerm("");
       setHighlightedIndex(-1);
+      setCoords({ top: 0, left: 0, width: 0, openUpward: false, maxHeight: 260 });
     } else {
       if (searchable && searchInputRef.current) {
         setTimeout(() => searchInputRef.current?.focus(), 50);
@@ -96,7 +160,12 @@ export default function EduSelect({
   // Click outside detection
   useEffect(() => {
     const handleOutsideClick = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        containerRef.current && 
+        !containerRef.current.contains(target) && 
+        (!dropdownRef.current || !dropdownRef.current.contains(target))
+      ) {
         setIsOpen(false);
       }
     };
@@ -204,11 +273,21 @@ export default function EduSelect({
       </div>
 
       {/* Options Panel Dropdown */}
-      {isOpen && (
+      {isOpen && coords.width > 0 && mounted && typeof document !== "undefined" && createPortal(
         <div
+          ref={dropdownRef}
           id="edu-select-listbox"
           role="listbox"
-          className="absolute left-0 right-0 top-[calc(100%+6px)] z-50 bg-white border border-[#E2E8F0] rounded-2xl shadow-xl max-h-[260px] flex flex-col overflow-hidden animate-in fade-in slide-in-from-top-2 duration-150"
+          style={{
+            position: "fixed",
+            top: coords.top,
+            left: coords.left,
+            width: coords.width,
+            maxHeight: coords.maxHeight,
+            transform: coords.openUpward ? "translateY(-100%)" : "none",
+            visibility: coords.width === 0 ? "hidden" : "visible",
+          }}
+          className="z-[9999] bg-white border border-[#E2E8F0] rounded-2xl shadow-xl max-h-[260px] flex flex-col overflow-hidden animate-in fade-in slide-in-from-top-2 duration-150"
         >
           {/* Search Input Box */}
           {searchable && (
@@ -261,7 +340,8 @@ export default function EduSelect({
               })
             )}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Error or Helper text */}

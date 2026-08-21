@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
+import PageHeader from "@/components/ui/PageHeader";
 import {
   Search,
   Bell,
@@ -142,6 +143,12 @@ export default function Page() {
   const [activeModal, setActiveModal] = useState<string | null>(null);
   const [showCalendar, setShowCalendar] = useState(false);
   const [exportProgress, setExportProgress] = useState<number | null>(null);
+  const [reportToast, setReportToast] = useState<string | null>(null);
+
+  const showReportToast = (msg: string) => {
+    setReportToast(msg);
+    setTimeout(() => setReportToast(null), 3500);
+  };
 
   // Apply filters dynamically
   const filteredEnquiries = useMemo(() => {
@@ -293,6 +300,10 @@ export default function Page() {
 
 
   const handleExport = () => {
+    if (enquiriesList.length === 0 && leadsList.length === 0 && studentsList.length === 0) {
+      showReportToast("No data available. There is no data to export.");
+      return;
+    }
     setExportProgress(0);
     const interval = setInterval(() => {
       setExportProgress(prev => {
@@ -301,7 +312,7 @@ export default function Page() {
           clearInterval(interval);
           setTimeout(() => {
             setExportProgress(null);
-            alert("Report PDF exported and downloaded successfully!");
+            showReportToast("Report exported and downloaded successfully!");
           }, 400);
           return 100;
         }
@@ -311,135 +322,51 @@ export default function Page() {
   };
 
   return (
-    <div className="w-full h-full flex flex-col bg-[#f8fafc] text-[11px] overflow-y-auto leading-tight font-sans relative">
-      {/* Top Bar (Header - Quick Action Icons matching the Second Image) */}
-      <header className="h-12 border-b border-slate-100 bg-white flex items-center justify-between px-4 flex-shrink-0">
-        {/* Left: Hamburger and Search */}
-        <div className="flex items-center gap-4 flex-1">
-          <button className="text-slate-400 hover:text-slate-655 transition-colors">
-            <Menu className="w-4.5 h-4.5" />
-          </button>
-
-          {/* Search bar input */}
-          <div className="flex-1 max-w-md relative">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Search by name, email, phone, counsellor or campaign..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-[#f8fafc] border border-slate-200/80 rounded-lg pl-8 pr-12 py-1.5 text-[9.5px] text-slate-700 placeholder-slate-400 focus:outline-none focus:border-violet-500 transition-colors"
-            />
-            <span className="absolute right-2.5 top-1/2 -translate-y-1/2 bg-white border border-slate-200 text-slate-400 text-[7.5px] font-bold px-1 py-0.5 rounded shadow-sm pointer-events-none">
-              Ctrl + K
-            </span>
-          </div>
-        </div>
-
-        {/* Right: Quick actions (Second Image design: white squares with gray borders) */}
-        <div className="flex items-center gap-3">
-          {/* WhatsApp Button */}
-          <div 
-            onClick={() => alert("Opening WhatsApp Chat CRM...")}
-            className="w-8 h-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center cursor-pointer shadow-sm hover:bg-slate-50 transition-colors"
-          >
-            <MessageCircle className="w-4 h-4 text-emerald-600" />
-          </div>
-
-          {/* Notifications */}
-          <div className="relative w-8 h-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center cursor-pointer shadow-sm hover:bg-slate-50 transition-colors">
-            <Bell className="w-4 h-4 text-slate-500" />
-            <span className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-rose-500 rounded-full border border-white"></span>
-          </div>
-
-          {/* Mail / Chat */}
-          <div className="relative w-8 h-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center cursor-pointer shadow-sm hover:bg-slate-50 transition-colors">
-            <MessageSquare className="w-4 h-4 text-slate-500" />
-            <span className="absolute -top-0.5 -right-0.5 w-2 h-2 bg-violet-600 rounded-full border border-white"></span>
-          </div>
-
-          {/* Calendar */}
-          <div 
-            onClick={() => setShowCalendar(!showCalendar)}
-            className="w-8 h-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center cursor-pointer shadow-sm hover:bg-slate-50 transition-colors"
-          >
-            <Calendar className="w-4 h-4 text-slate-500" />
-          </div>
-
-          {/* Divider */}
-          <div className="h-6 w-px bg-slate-200 mx-1"></div>
-
-          {/* Profile Widget */}
-          <div className="flex items-center gap-2 cursor-pointer hover:bg-slate-50 p-1 rounded-lg transition-colors">
-            <div className="w-8 h-8 rounded-full overflow-hidden bg-violet-100 border border-violet-200 flex items-center justify-center relative flex-shrink-0">
-              <svg className="w-5.5 h-5.5 text-violet-600" fill="currentColor" viewBox="0 0 24 24">
-                <path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z" />
-              </svg>
+    <div className="flex-grow flex flex-col bg-slate-50/40 relative font-sans">
+      
+      <div className="flex-grow p-4 flex flex-col min-h-0 overflow-hidden space-y-4">
+        
+        {/* Breadcrumb & Header Title */}
+        <PageHeader
+          title="Admission Reports"
+          description="Analyze real-time student acquisitions, application statuses, and conversion funnels."
+          breadcrumbs={[
+            { label: "Dashboard", href: "/admission-manager/dashboard" },
+            { label: "Reports" }
+          ]}
+          actions={
+            <div className="flex items-center gap-2">
+              <button 
+                onClick={() => setShowCalendar(!showCalendar)}
+                className="flex items-center gap-2 h-10 px-4 bg-white border border-slate-200 text-slate-700 text-[14px] font-semibold rounded-xl shadow-xs hover:bg-slate-50 transition-all duration-150 cursor-pointer"
+              >
+                <Calendar className="w-4 h-4 text-slate-400" />
+                <span>May 16 - May 22, 2025</span>
+              </button>
+              
+              <button 
+                onClick={handleExport}
+                className="flex items-center gap-2 h-10 px-4 bg-[#613AF5] text-white text-[14px] font-semibold rounded-xl shadow-xs hover:bg-[#4f2de8] transition-all duration-150 cursor-pointer hover:scale-[1.02] active:scale-[0.98]"
+              >
+                <Download className="w-4 h-4 text-white" />
+                <span>Export Report</span>
+              </button>
             </div>
-            <div className="text-left leading-none flex-shrink-0">
-              <p className="text-[10px] font-extrabold text-slate-800">Rahul Verma</p>
-              <p className="text-[8px] text-slate-400 font-bold mt-0.5">Admissions Manager</p>
-              <div className="flex items-center gap-1 mt-0.5">
-                <span className="w-1 h-1 bg-emerald-500 rounded-full"></span>
-                <span className="text-[7.5px] text-emerald-600 font-extrabold">Online</span>
-              </div>
-            </div>
-            <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
-          </div>
-        </div>
-      </header>
+          }
+          className="py-3 mb-2"
+        />
 
-      {/* Dashboard Title & Action Row (Third Image: Date Picker left, Filters middle, Export right) */}
-      <div className="flex items-center justify-between px-4 py-2 flex-shrink-0 relative">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-xl bg-indigo-50 flex items-center justify-center text-indigo-600 border border-indigo-100/50">
-            <FileText className="w-4 h-4" />
-          </div>
-          <div>
-            <h1 className="text-[15px] font-extrabold text-slate-800 tracking-tight leading-none">
-              Admission Reports
-            </h1>
-            <p className="text-[9.5px] text-slate-400 font-semibold mt-0.5">
-              Track and analyze admission performance and trends.
-            </p>
-          </div>
-        </div>
-
-        {/* Buttons styled EXACTLY as per Third Image */}
-        <div className="flex items-center gap-2">
-          {/* Date Picker Button (Calendar icon left) */}
-          <button 
-            onClick={() => setShowCalendar(!showCalendar)}
-            className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 text-slate-700 text-[10px] font-bold px-3 py-1.5 rounded-lg shadow-sm hover:bg-slate-100 transition-colors cursor-pointer"
-          >
-            <Calendar className="w-3.5 h-3.5 text-slate-500" />
-            <span>May 16 - May 22, 2025</span>
-          </button>
-          
-
-
-          {/* Export Report Button (Download icon left, solid violet) */}
-          <button 
-            onClick={handleExport}
-            className="flex items-center gap-1.5 bg-violet-600 text-white text-[10px] font-bold px-4 py-1.5 rounded-lg shadow-sm hover:bg-violet-700 transition-colors cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5 text-white" />
-            <span>Export Report</span>
-          </button>
-        </div>
-
-        {/* Floating Calendar Popover - Toggles open when clicking Date Picker button */}
         {showCalendar && (
-          <div className="absolute right-4 top-11 bg-white border border-slate-200 rounded-xl p-3 shadow-lg z-50 w-52 text-[8px] font-sans">
+          <div className="absolute right-4 top-24 bg-white border border-slate-200 rounded-xl p-3 shadow-lg z-50 w-52 text-[10px] font-sans">
             <div className="flex items-center justify-between pb-1.5 border-b border-slate-100 mb-1.5">
-              <span className="font-bold text-slate-800 text-[9px]">May 2025</span>
+              <span className="font-bold text-slate-800 text-[11px]">May 2025</span>
               <div className="flex gap-1">
-                <button className="p-0.5 hover:bg-slate-100 rounded text-slate-400">{"<"}</button>
-                <button className="p-0.5 hover:bg-slate-100 rounded text-slate-400">{">"}</button>
+                <button className="p-0.5 hover:bg-slate-100 rounded text-slate-450">{"<"}</button>
+                <button className="p-0.5 hover:bg-slate-100 rounded text-slate-450">{">"}</button>
               </div>
             </div>
             <div className="grid grid-cols-7 gap-1 text-center text-slate-400 font-bold mb-1">
-              <span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span>
+               <span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span>
             </div>
             <div className="grid grid-cols-7 gap-1 text-center">
               {Array.from({ length: 31 }).map((_, idx) => {
@@ -453,7 +380,7 @@ export default function Page() {
                     }}
                     className={`p-1 rounded text-center font-bold transition-colors ${
                       isSelected 
-                        ? 'bg-violet-600 text-white font-extrabold shadow-sm' 
+                        ? 'bg-[#613AF5] text-white font-extrabold shadow-xs' 
                         : 'text-slate-700 hover:bg-slate-100'
                     }`}
                   >
@@ -464,85 +391,82 @@ export default function Page() {
             </div>
           </div>
         )}
-      </div>
 
-
-
-      {/* KPI Cards Row (5 Cards - Reduced size of values and icons as per the request) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 px-4 pb-2 flex-shrink-0">
-        {/* Total Enquiries */}
-        <div className="bg-white border border-slate-100/80 rounded-xl p-2 flex items-center gap-2 shadow-sm transition-all duration-300 ease-out hover:border-indigo-400 hover:shadow-[0_0_12px_rgba(99,102,241,0.2)]">
-          <div className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-655 flex items-center justify-center flex-shrink-0">
-            <Users className="w-3.5 h-3.5" />
+        {/* KPI Summary Row (Trainer Portal matching grid) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-5 flex-shrink-0 mb-2">
+          
+          {/* Total Enquiries */}
+          <div className="bg-white border border-slate-200/60 rounded-2xl p-5 flex items-center justify-start gap-4 shadow-sm relative overflow-hidden transition-all duration-300 ease-out hover:border-indigo-400 hover:shadow-[0_0_12px_rgba(99,102,241,0.15)] hover:scale-[1.02] min-h-[110px]">
+            <div className="w-14 h-14 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center border border-indigo-100/60 shadow-xs flex-shrink-0">
+              <Users className="w-6 h-6" />
+            </div>
+            <div className="space-y-0.5 min-w-0">
+              <span className="text-[20px] font-bold text-slate-800 block leading-tight">{enquiries.toLocaleString()}</span>
+              <span className="text-[13px] font-semibold text-slate-500 block truncate">Total Enquiries</span>
+              <span className="text-[11px] font-semibold text-emerald-600 block mt-0.5">
+                ↑ 18.6% <span className="text-slate-400 font-normal text-[10px]">vs last week</span>
+              </span>
+            </div>
           </div>
-          <div className="min-w-0 flex-1 leading-none">
-            <span className="text-[8.5px] text-slate-400 font-bold block uppercase tracking-wider">Total Enquiries</span>
-            <span className="text-[14px] font-medium text-slate-800 block mt-0.5 font-sans">{enquiries.toLocaleString()}</span>
-            <span className="text-[8px] text-emerald-600 font-bold block mt-0.5">
-              ↑ 18.6% <span className="text-slate-400 font-normal font-sans text-[7.5px]">vs May 9 – May 15</span>
-            </span>
+
+          {/* Applications Received */}
+          <div className="bg-white border border-slate-200/60 rounded-2xl p-5 flex items-center justify-start gap-4 shadow-sm relative overflow-hidden transition-all duration-300 ease-out hover:border-emerald-400 hover:shadow-[0_0_12px_rgba(16,185,129,0.15)] hover:scale-[1.02] min-h-[110px]">
+            <div className="w-14 h-14 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 shadow-xs flex-shrink-0">
+              <FileText className="w-6 h-6" />
+            </div>
+            <div className="space-y-0.5 min-w-0">
+              <span className="text-[20px] font-bold text-slate-800 block leading-tight">{applications.toLocaleString()}</span>
+              <span className="text-[13px] font-semibold text-slate-500 block truncate">Applications Received</span>
+              <span className="text-[11px] font-semibold text-emerald-600 block mt-0.5">
+                ↑ 21.3% <span className="text-slate-400 font-normal text-[10px]">vs last week</span>
+              </span>
+            </div>
+          </div>
+
+          {/* Offers Sent */}
+          <div className="bg-white border border-slate-200/60 rounded-2xl p-5 flex items-center justify-start gap-4 shadow-sm relative overflow-hidden transition-all duration-300 ease-out hover:border-amber-400 hover:shadow-[0_0_12px_rgba(245,158,11,0.15)] hover:scale-[1.02] min-h-[110px]">
+            <div className="w-14 h-14 rounded-2xl bg-orange-50 text-orange-600 flex items-center justify-center border border-orange-100/60 shadow-xs flex-shrink-0">
+              <Send className="w-6 h-6 rotate-45" />
+            </div>
+            <div className="space-y-0.5 min-w-0">
+              <span className="text-[20px] font-bold text-slate-800 block leading-tight">{offersSent.toLocaleString()}</span>
+              <span className="text-[13px] font-semibold text-slate-500 block truncate">Offers Sent</span>
+              <span className="text-[11px] font-semibold text-emerald-600 block mt-0.5">
+                ↑ 14.2% <span className="text-slate-400 font-normal text-[10px]">vs last week</span>
+              </span>
+            </div>
+          </div>
+
+          {/* Admissions Confirmed */}
+          <div className="bg-white border border-slate-200/60 rounded-2xl p-5 flex items-center justify-start gap-4 shadow-sm relative overflow-hidden transition-all duration-300 ease-out hover:border-blue-400 hover:shadow-[0_0_12px_rgba(59,130,246,0.15)] hover:scale-[1.02] min-h-[110px]">
+            <div className="w-14 h-14 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 shadow-xs flex-shrink-0">
+              <UserCheck className="w-6 h-6" />
+            </div>
+            <div className="space-y-0.5 min-w-0">
+              <span className="text-[20px] font-bold text-slate-800 block leading-tight">{admissions.toLocaleString()}</span>
+              <span className="text-[13px] font-semibold text-slate-500 block truncate">Admissions Confirmed</span>
+              <span className="text-[11px] font-semibold text-emerald-600 block mt-0.5">
+                ↑ 23.7% <span className="text-slate-400 font-normal text-[10px]">vs last week</span>
+              </span>
+            </div>
+          </div>
+
+          {/* Conversion Rate */}
+          <div className="bg-white border border-slate-200/60 rounded-2xl p-5 flex items-center justify-start gap-4 shadow-sm relative overflow-hidden transition-all duration-300 ease-out hover:border-purple-400 hover:shadow-[0_0_12px_rgba(168,85,247,0.15)] hover:scale-[1.02] min-h-[110px]">
+            <div className="w-14 h-14 rounded-2xl bg-purple-50 text-purple-600 flex items-center justify-center border border-purple-100/60 shadow-xs flex-shrink-0">
+              <Target className="w-6 h-6" />
+            </div>
+            <div className="space-y-0.5 min-w-0">
+              <span className="text-[20px] font-bold text-slate-800 block leading-tight">{conversionRate}%</span>
+              <span className="text-[13px] font-semibold text-slate-500 block truncate">Conversion Rate</span>
+              <span className="text-[11px] font-semibold text-emerald-600 block mt-0.5">
+                ↑ 3.4% <span className="text-slate-400 font-normal text-[10px]">vs last week</span>
+              </span>
+            </div>
           </div>
         </div>
-
-        {/* Applications Received */}
-        <div className="bg-white border border-slate-100/80 rounded-xl p-2 flex items-center gap-2 shadow-sm transition-all duration-300 ease-out hover:border-emerald-400 hover:shadow-[0_0_12px_rgba(16,185,129,0.2)]">
-          <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-655 flex items-center justify-center flex-shrink-0">
-            <FileText className="w-3.5 h-3.5" />
-          </div>
-          <div className="min-w-0 flex-1 leading-none">
-            <span className="text-[8.5px] text-slate-400 font-bold block uppercase tracking-wider">Applications Received</span>
-            <span className="text-[14px] font-medium text-slate-800 block mt-0.5 font-sans">{applications.toLocaleString()}</span>
-            <span className="text-[8px] text-emerald-600 font-bold block mt-0.5">
-              ↑ 21.3% <span className="text-slate-400 font-normal font-sans text-[7.5px]">vs May 9 – May 15</span>
-            </span>
-          </div>
-        </div>
-
-        {/* Offers Sent */}
-        <div className="bg-white border border-slate-100/80 rounded-xl p-2 flex items-center gap-2 shadow-sm transition-all duration-300 ease-out hover:border-amber-400 hover:shadow-[0_0_12px_rgba(245,158,11,0.25)]">
-          <div className="w-7 h-7 rounded-lg bg-orange-50 text-orange-655 flex items-center justify-center flex-shrink-0">
-            <Send className="w-3.5 h-3.5 rotate-45" />
-          </div>
-          <div className="min-w-0 flex-1 leading-none">
-            <span className="text-[8.5px] text-slate-400 font-bold block uppercase tracking-wider">Offers Sent</span>
-            <span className="text-[14px] font-medium text-slate-800 block mt-0.5 font-sans">{offersSent.toLocaleString()}</span>
-            <span className="text-[8px] text-emerald-600 font-bold block mt-0.5">
-              ↑ 14.2% <span className="text-slate-400 font-normal font-sans text-[7.5px]">vs May 9 – May 15</span>
-            </span>
-          </div>
-        </div>
-
-        {/* Admissions Confirmed */}
-        <div className="bg-white border border-slate-100/80 rounded-xl p-2 flex items-center gap-2 shadow-sm transition-all duration-300 ease-out hover:border-blue-400 hover:shadow-[0_0_12px_rgba(59,130,246,0.2)]">
-          <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-655 flex items-center justify-center flex-shrink-0">
-            <UserCheck className="w-3.5 h-3.5" />
-          </div>
-          <div className="min-w-0 flex-1 leading-none">
-            <span className="text-[8.5px] text-slate-400 font-bold block uppercase tracking-wider">Admissions Confirmed</span>
-            <span className="text-[14px] font-medium text-slate-800 block mt-0.5 font-sans">{admissions.toLocaleString()}</span>
-            <span className="text-[8px] text-emerald-600 font-bold block mt-0.5">
-              ↑ 23.7% <span className="text-slate-400 font-normal font-sans text-[7.5px]">vs May 9 – May 15</span>
-            </span>
-          </div>
-        </div>
-
-        {/* Conversion Rate */}
-        <div className="bg-white border border-slate-100/80 rounded-xl p-2 flex items-center gap-2 shadow-sm transition-all duration-300 ease-out hover:border-purple-400 hover:shadow-[0_0_12px_rgba(168,85,247,0.2)]">
-          <div className="w-7 h-7 rounded-lg bg-purple-50 text-purple-655 flex items-center justify-center flex-shrink-0">
-            <Target className="w-3.5 h-3.5" />
-          </div>
-          <div className="min-w-0 flex-1 leading-none">
-            <span className="text-[8.5px] text-slate-400 font-bold block uppercase tracking-wider">Conversion Rate</span>
-            <span className="text-[14px] font-medium text-slate-800 block mt-0.5 font-sans">{conversionRate}%</span>
-            <span className="text-[8px] text-emerald-600 font-bold block mt-0.5">
-              ↑ 3.4% <span className="text-slate-400 font-normal font-sans text-[7.5px]">vs May 9 – May 15</span>
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Grid of Panels & Charts */}
-      <div className="px-4 flex-grow flex flex-col gap-3 pb-3">
+{/* Grid of Panels & Charts */}
+      <div className="flex-grow flex flex-col gap-3 pb-3">
         {/* Row 1: Admissions Trend, Admissions by Program, Admissions by Source */}
         <div className="grid grid-cols-1 lg:grid-cols-10 gap-3">
           {/* Admissions Trend */}
@@ -961,6 +885,8 @@ export default function Page() {
         </div>
       </div>
 
+            </div>
+
       {/* Info Status Bar (Bottom) */}
       <footer className="h-7 bg-[#eff6ff] border-t border-blue-100 flex items-center px-4 gap-2 text-[9px] text-blue-700 font-bold flex-shrink-0">
         <Info className="w-3.5 h-3.5 text-blue-500" />
@@ -1124,6 +1050,14 @@ export default function Page() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Toast Notification */}
+      {reportToast && (
+        <div className="fixed bottom-5 right-5 z-[200] flex items-center gap-3 px-4 py-3 rounded-xl shadow-lg bg-amber-600 border border-amber-500 text-white font-semibold text-[13px] transition-all duration-300 max-w-sm">
+          <span>⚠</span>
+          <span>{reportToast}</span>
         </div>
       )}
 

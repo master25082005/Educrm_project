@@ -46,3 +46,45 @@
     scrollbar-width: none;  /* Firefox */
   }
 }
+
+/* Scoped layout & sidebar transitions */
+.desktop-sidebar {
+  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1) !important;
+  will-change: transform;
+}
+
+.mobile-sidebar {
+  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1) !important;
+  will-change: transform;
+}
+
+.sidebar-open {
+  transform: translateX(0) !important;
+}
+
+.sidebar-closed {
+  transform: translateX(-100%) !important;
+}
+
+.content-wrapper {
+  transition: padding-left 0.25s cubic-bezier(0.16, 1, 0.3, 1) !important;
+  will-change: padding-left;
+}
+
+@media (min-width: 1024px) {
+  .content-sidebar-open {
+    padding-left: 16rem !important;
+  }
+  .content-sidebar-closed {
+    padding-left: 0 !important;
+  }
+}
+
+
+/* Force Inter font for the whole admission manager portal */
+.admission-manager-portal,
+.admission-manager-portal * {
+  font-family: 'Inter', sans-serif !important;
+}
+
+

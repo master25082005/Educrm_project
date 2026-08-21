@@ -1059,6 +1059,7 @@ CREATE TABLE IF NOT EXISTS "public"."enquiries" (
     "address" "text",
     "city" character varying(50),
     "state" character varying(50),
+    "country" character varying(50),
     "pincode" character varying(20),
     "batch" character varying(50),
     "admission_year" character varying(20) DEFAULT '2025-26'::character varying,

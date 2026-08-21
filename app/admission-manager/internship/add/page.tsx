@@ -162,7 +162,7 @@ export default function AddInternshipOpportunityPage() {
   }
 
   return (
-    <div className="flex-1 flex flex-col bg-[#f8fafc] px-6 py-4 overflow-y-auto select-none font-sans min-h-0 text-left">
+    <div className="flex-grow flex flex-col bg-[#f8fafc] px-6 py-4 select-none font-sans text-left">
       
       {/* Breadcrumb Navigation */}
       <div className="flex items-center gap-1.5 text-[10.5px] font-bold text-slate-400 mb-2">

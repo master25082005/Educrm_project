@@ -115,7 +115,7 @@ function UsersContent() {
           department: row.department as any,
           status: row.status as any,
           lastLogin: row.last_login || "Never",
-          avatar: getCleanInitials(row.name, row.avatar || row.avatar_url),
+          avatar: row.avatar || row.avatar_url || "",
           dateOfJoining: row.date_of_joining,
           reportingTo: row.reporting_to_id || "System Admin",
           campus: row.campus,
@@ -206,6 +206,10 @@ function UsersContent() {
   const [formPassword, setFormPassword] = useState("");
   const [formConfirmPassword, setFormConfirmPassword] = useState("");
   const [formStatus, setFormStatus] = useState<"Active" | "Inactive">("Active");
+  const [currentStep, setCurrentStep] = useState(1);
+  const [profileImageFile, setProfileImageFile] = useState<File | null>(null);
+  const [profileImagePreview, setProfileImagePreview] = useState<string>("");
+  const [isSaving, setIsSaving] = useState(false);
   const [formDateOfJoining, setFormDateOfJoining] = useState("2025-05-22");
 
   const [formRole, setFormRole] = useState<UserRecord["role"]>("Telecaller");
@@ -273,18 +277,42 @@ function UsersContent() {
     addToast("All table filters reset successfully", "info");
   };
 
+  const handleUploadAvatar = async (file: File, userId: string): Promise<string | null> => {
+    try {
+      const fileExt = file.name.split('.').pop() || 'png';
+      const filePath = `user-avatars/${userId}_${Date.now()}.${fileExt}`;
+      const { error } = await supabase.storage
+        .from("trainer-profile-images")
+        .upload(filePath, file, { upsert: true });
+
+      if (error) throw error;
+      const { data: urlData } = supabase.storage
+        .from("trainer-profile-images")
+        .getPublicUrl(filePath);
+
+      return urlData.publicUrl;
+    } catch (err: any) {
+      console.error("Error uploading avatar:", err);
+      return null;
+    }
+  };
+
   const handleSaveUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formName) {
+    if (!formName.trim()) {
       addToast("Please enter Full Name", "warning");
       return;
     }
-    if (!formEmail) {
+    if (!formEmail.trim()) {
       addToast("Please enter Email Address", "warning");
       return;
     }
-    if (!formPhone) {
+    if (!formPhone.trim()) {
       addToast("Please enter Phone Number", "warning");
+      return;
+    }
+    if (formPassword && formPassword.trim().length < 6) {
+      addToast("Password must be at least 6 characters long", "warning");
       return;
     }
     if (formPassword && formPassword !== formConfirmPassword) {
@@ -292,19 +320,22 @@ function UsersContent() {
       return;
     }
 
+    setIsSaving(true);
+
     try {
       const emailClean = formEmail.trim().toLowerCase();
       const pwdClean = formPassword.trim();
+      let newUserId = `USR-2025-${Math.floor(100 + Math.random() * 900)}`;
 
       // 1. SignUp in Supabase Auth if password provided (using non-persisting client)
       if (pwdClean) {
         try {
           const tempClient = createClient(
             process.env.NEXT_PUBLIC_SUPABASE_URL || "https://xyz.supabase.co",
-            process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "eyJ...",
+            process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "",
             { auth: { persistSession: false } }
           );
-          await tempClient.auth.signUp({
+          const { data: signUpData, error: signUpError } = await tempClient.auth.signUp({
             email: emailClean,
             password: pwdClean,
             options: {
@@ -314,20 +345,35 @@ function UsersContent() {
               }
             }
           });
-        } catch (authErr) {
-          console.warn("Auth signup notice:", authErr);
+          if (signUpError) {
+            throw signUpError;
+          }
+          if (signUpData?.user) {
+            newUserId = signUpData.user.id;
+          }
+        } catch (authErr: any) {
+          console.error("Auth signup failed:", authErr);
+          throw new Error(`Auth Signup failed: ${authErr.message}`);
+        }
+      }
+
+      // Upload profile image if present
+      let avatarValue = formName.split(" ").map(w => w[0]).join("").toUpperCase() || "U";
+      if (profileImageFile) {
+        const uploadedUrl = await handleUploadAvatar(profileImageFile, newUserId);
+        if (uploadedUrl) {
+          avatarValue = uploadedUrl;
         }
       }
 
       const { data: { user: authUser } } = await supabase.auth.getUser();
       const currentUserId = authUser?.id || "USR-AM-01";
-      const currentUserName = authUser?.user_metadata?.name || "Admission Manager";
 
       // 2. Insert into users table
       const { error } = await supabase
         .from("users")
         .insert({
-          id: `USR-2025-${Math.floor(100 + Math.random() * 900)}`,
+          id: newUserId,
           name: formName,
           email: emailClean,
           phone: `${formCountryCode} ${formPhone}`,
@@ -335,7 +381,7 @@ function UsersContent() {
           department: formDept,
           status: formStatus,
           last_login: "Never Logged In",
-          avatar: formName.split(" ").map(w => w[0]).join("").toUpperCase() || "U",
+          avatar: avatarValue,
           date_of_joining: formDateOfJoining,
           created_by_id: currentUserId,
           reporting_to_id: currentUserId,
@@ -357,7 +403,7 @@ function UsersContent() {
           status: formStatus,
           phone: `${formCountryCode} ${formPhone}`,
           email: emailClean,
-          avatar_url: pwdClean ? `PWD:${pwdClean}` : "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=facearea&facepad=2&w=256&h=256&q=80",
+          avatar_url: profileImageFile ? avatarValue : (pwdClean ? `PWD:${pwdClean}` : "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=facearea&facepad=2&w=256&h=256&q=80"),
           admission_date: new Date().toLocaleDateString("en-GB")
         });
       }
@@ -369,32 +415,37 @@ function UsersContent() {
           email: emailClean,
           phone: `${formCountryCode} ${formPhone}`,
           status: formStatus,
-          avatar: pwdClean ? `PWD:${pwdClean}` : null
+          avatar: profileImageFile ? avatarValue : (pwdClean ? `PWD:${pwdClean}` : null)
         });
       }
 
-      addToast("User account & portal credentials created successfully!", "success");
+      addToast("User account & profile created successfully!", "success");
       await fetchUsers();
+
+      // Reset Form Fields
+      setFormName("");
+      setFormEmail("");
+      setFormPhone("");
+      setFormPassword("");
+      setFormConfirmPassword("");
+      setFormStatus("Active");
+      setFormDateOfJoining("2025-05-22");
+      setFormRole("Student");
+      setFormDept("Admissions");
+      setFormReportingTo("");
+      setFormCampus("Main Campus");
+      setFormProgramAccess("All Programs");
+      setFormAccessLevel("Custom Access");
+      setProfileImageFile(null);
+      setProfileImagePreview("");
+      setCurrentStep(1);
+      setViewMode("list");
     } catch (err: any) {
       addToast(`Error creating user: ${err.message}`, "error");
-      console.log(`Error creating user: ${err.message}`, "error")
+      console.error(`Error creating user: ${err.message}`);
+    } finally {
+      setIsSaving(false);
     }
-
-    // Reset Form Fields
-    setFormName("");
-    setFormEmail("");
-    setFormPhone("");
-    setFormPassword("");
-    setFormConfirmPassword("");
-    setFormStatus("Active");
-    setFormDateOfJoining("2025-05-22");
-    setFormRole("Student");
-    setFormDept("Admissions");
-    setFormReportingTo("");
-    setFormCampus("Main Campus");
-    setFormProgramAccess("All Programs");
-    setFormAccessLevel("Custom Access");
-    setViewMode("list");
   };
 
   // KPI Calculations
@@ -505,7 +556,7 @@ function UsersContent() {
   };
 
   return (
-    <div className="w-full h-full flex flex-col bg-[#f8fafc] text-[11px] overflow-y-auto leading-tight font-sans relative">
+    <div className="w-full flex-grow flex flex-col bg-[#f8fafc] text-[11px] leading-tight font-sans relative">
       
       {/* Toast Notification System */}
       {toast && (
@@ -528,204 +579,201 @@ function UsersContent() {
 
       {viewMode === "list" ? (
         /* ==================== DASHBOARD LIST VIEW ==================== */
-        <div className="flex-grow p-4 flex flex-col min-h-0 overflow-hidden space-y-3">
+        <div className="flex-grow p-4 flex flex-col min-h-0 overflow-hidden space-y-4">
           
           {/* HEADER ROW */}
-          <div className="flex justify-between items-center flex-shrink-0">
+          <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4 flex-shrink-0">
             <div>
-              <h1 className="text-[16px] font-extrabold text-slate-800 leading-none">Users</h1>
-              <p className="text-[10px] text-slate-400 font-bold mt-1 tracking-wide font-sans">Manage system users, their roles and access permissions.</p>
+              <h1 className="text-[24px] font-bold text-[#07104d] leading-none">Users</h1>
+              <p className="text-[14px] text-slate-500 mt-1.5 font-normal">Manage system users, their roles and access permissions.</p>
             </div>
             <div className="flex items-center gap-2">
               <button 
                 onClick={() => setIsImportOpen(true)}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 text-slate-655 font-bold rounded-lg hover:bg-slate-50 cursor-pointer shadow-sm text-[9.5px]"
+                className="flex items-center gap-1.5 h-11 px-4 bg-white border border-slate-200 text-slate-700 font-semibold rounded-xl hover:bg-slate-50 cursor-pointer shadow-sm text-[14px] transition-colors"
               >
-                <Upload className="w-3.5 h-3.5 text-slate-400" />
+                <Upload className="w-4 h-4 text-slate-400" />
                 Import Users
               </button>
               <button 
                 onClick={handleExportUsers}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 text-slate-655 font-bold rounded-lg hover:bg-slate-50 cursor-pointer shadow-sm text-[9.5px]"
+                className="flex items-center gap-1.5 h-11 px-4 bg-white border border-slate-200 text-slate-700 font-semibold rounded-xl hover:bg-slate-50 cursor-pointer shadow-sm text-[14px] transition-colors"
               >
-                <Download className="w-3.5 h-3.5 text-slate-400" />
+                <Download className="w-4 h-4 text-slate-400" />
                 Export Users
               </button>
               <button 
                 onClick={() => setViewMode("add")}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg cursor-pointer shadow-sm text-[9.5px]"
+                className="flex items-center gap-1.5 h-11 px-4 bg-[#613AF5] hover:bg-[#4f2de8] text-white font-semibold rounded-xl cursor-pointer shadow-sm text-[14px] transition-colors"
               >
-                <Plus className="w-3.5 h-3.5 text-white" />
+                <Plus className="w-4 h-4 text-white" />
                 Add User
               </button>
             </div>
           </div>
 
           {/* KPI METRIC ROW */}
-          <div className="grid grid-cols-5 gap-3 flex-shrink-0">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-5 flex-shrink-0">
             {/* KPI 1: Total Users */}
             <div 
               onClick={() => setStatusFilter("All")}
-              className="bg-white border border-slate-100 rounded-xl p-3 flex items-center justify-start gap-3 shadow-sm relative overflow-hidden transition-all duration-300 ease-out hover:border-violet-400 hover:shadow-[0_0_12px_rgba(109,40,217,0.15)] hover:scale-[1.02] cursor-pointer"
+              className="bg-white border border-slate-200/60 rounded-2xl p-5 flex items-center justify-start gap-4 shadow-sm relative overflow-hidden transition-all duration-300 ease-out hover:border-violet-400 hover:shadow-[0_0_12px_rgba(109,40,217,0.15)] hover:scale-[1.02] cursor-pointer min-h-[110px]"
             >
-              <div className="w-9 h-9 rounded-xl bg-violet-50 flex items-center justify-center border border-violet-100/60 shadow-sm flex-shrink-0">
-                <Users className="w-4.5 h-4.5 text-violet-600" />
+              <div className="w-14 h-14 rounded-2xl bg-violet-50 flex items-center justify-center border border-violet-100/60 shadow-xs flex-shrink-0">
+                <Users className="w-6 h-6 text-violet-600" />
               </div>
-              <div className="space-y-1">
-                <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">Total Users</span>
-                <span className="text-[14px] font-semibold text-slate-800 block leading-tight">{stats.total}</span>
-                <span className="text-emerald-600 text-[8.5px] font-bold block">▲ 12.5% <span className="text-slate-400 font-normal">vs last month</span></span>
+              <div className="space-y-0.5">
+                <span className="text-[20px] font-bold text-slate-800 block leading-tight">{stats.total}</span>
+                <span className="text-[13px] font-semibold text-slate-500 block">Total Users</span>
+                <span className="text-emerald-600 text-[11px] font-semibold block">▲ 12.5% <span className="text-slate-400 font-normal font-medium">vs last month</span></span>
               </div>
-              
             </div>
 
             {/* KPI 2: Active Users */}
             <div 
               onClick={() => setStatusFilter("Active")}
-              className="bg-white border border-slate-100 rounded-xl p-3 flex items-center justify-start gap-3 shadow-sm relative overflow-hidden transition-all duration-300 ease-out hover:border-emerald-400 hover:shadow-[0_0_12px_rgba(16,185,129,0.15)] hover:scale-[1.02] cursor-pointer"
+              className="bg-white border border-slate-200/60 rounded-2xl p-5 flex items-center justify-start gap-4 shadow-sm relative overflow-hidden transition-all duration-300 ease-out hover:border-emerald-400 hover:shadow-[0_0_12px_rgba(16,185,129,0.15)] hover:scale-[1.02] cursor-pointer min-h-[110px]"
             >
-              <div className="w-9 h-9 rounded-xl bg-emerald-50 flex items-center justify-center border border-emerald-100/60 shadow-sm flex-shrink-0">
-                <UserCheck className="w-4.5 h-4.5 text-emerald-600" />
+              <div className="w-14 h-14 rounded-2xl bg-emerald-50 flex items-center justify-center border border-emerald-100/60 shadow-xs flex-shrink-0">
+                <UserCheck className="w-6 h-6 text-emerald-600" />
               </div>
-              <div className="space-y-1">
-                <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">Active Users</span>
-                <span className="text-[14px] font-semibold text-slate-800 block leading-tight">{stats.active}</span>
-                <span className="text-slate-450 text-[8.5px] font-bold block">87.5% <span className="text-slate-400 font-normal">of total users</span></span>
+              <div className="space-y-0.5">
+                <span className="text-[20px] font-bold text-slate-800 block leading-tight">{stats.active}</span>
+                <span className="text-[13px] font-semibold text-slate-500 block">Active Users</span>
+                <span className="text-slate-450 text-[11px] font-semibold block">87.5% <span className="text-slate-400 font-normal font-medium">of total users</span></span>
               </div>
-              
             </div>
 
             {/* KPI 3: New This Month */}
             <div 
               onClick={() => { setStatusFilter("All"); addToast("Filtered view by new user accounts", "info"); }}
-              className="bg-white border border-slate-100 rounded-xl p-3 flex items-center justify-start gap-3 shadow-sm relative overflow-hidden transition-all duration-300 ease-out hover:border-amber-400 hover:shadow-[0_0_12px_rgba(245,158,11,0.15)] hover:scale-[1.02] cursor-pointer"
+              className="bg-white border border-slate-200/60 rounded-2xl p-5 flex items-center justify-start gap-4 shadow-sm relative overflow-hidden transition-all duration-300 ease-out hover:border-amber-400 hover:shadow-[0_0_12px_rgba(245,158,11,0.15)] hover:scale-[1.02] cursor-pointer min-h-[110px]"
             >
-              <div className="w-9 h-9 rounded-xl bg-amber-50 flex items-center justify-center border border-amber-100/60 shadow-sm flex-shrink-0">
-                <Calendar className="w-4.5 h-4.5 text-amber-600" />
+              <div className="w-14 h-14 rounded-2xl bg-amber-50 flex items-center justify-center border border-amber-100/60 shadow-xs flex-shrink-0">
+                <Calendar className="w-6 h-6 text-amber-600" />
               </div>
-              <div className="space-y-1">
-                <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">New This Month</span>
-                <span className="text-[14px] font-semibold text-slate-800 block leading-tight">{stats.newThisMonth}</span>
-                <span className="text-emerald-600 text-[8.5px] font-bold block">▲ 33.3% <span className="text-slate-400 font-normal">vs last month</span></span>
+              <div className="space-y-0.5">
+                <span className="text-[20px] font-bold text-slate-800 block leading-tight">{stats.newThisMonth}</span>
+                <span className="text-[13px] font-semibold text-slate-500 block">New This Month</span>
+                <span className="text-emerald-600 text-[11px] font-semibold block">▲ 33.3% <span className="text-slate-400 font-normal font-medium">vs last month</span></span>
               </div>
-              
             </div>
 
             {/* KPI 4: Roles */}
             <div 
               onClick={() => { setRoleFilter("All"); addToast("Filtered table by all roles", "info"); }}
-              className="bg-white border border-slate-100 rounded-xl p-3 flex items-center justify-start gap-3 shadow-sm relative overflow-hidden transition-all duration-300 ease-out hover:border-blue-400 hover:shadow-[0_0_12px_rgba(59,130,246,0.15)] hover:scale-[1.02] cursor-pointer"
+              className="bg-white border border-slate-200/60 rounded-2xl p-5 flex items-center justify-start gap-4 shadow-sm relative overflow-hidden transition-all duration-300 ease-out hover:border-blue-400 hover:shadow-[0_0_12px_rgba(59,130,246,0.15)] hover:scale-[1.02] cursor-pointer min-h-[110px]"
             >
-              <div className="w-9 h-9 rounded-xl bg-blue-50 flex items-center justify-center border border-blue-100/60 shadow-sm flex-shrink-0">
-                <Briefcase className="w-4.5 h-4.5 text-blue-600" />
+              <div className="w-14 h-14 rounded-2xl bg-blue-50 flex items-center justify-center border border-blue-100/60 shadow-xs flex-shrink-0">
+                <Briefcase className="w-6 h-6 text-blue-600" />
               </div>
-              <div className="space-y-1">
-                <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">Roles</span>
-                <span className="text-[14px] font-semibold text-slate-800 block leading-tight">{stats.roles}</span>
-                <span className="text-slate-400 text-[8.5px] font-bold block">System roles created</span>
+              <div className="space-y-0.5">
+                <span className="text-[20px] font-bold text-slate-800 block leading-tight">{stats.roles}</span>
+                <span className="text-[13px] font-semibold text-slate-500 block">Roles</span>
+                <span className="text-slate-400 text-[11px] font-semibold block">System roles created</span>
               </div>
-              
             </div>
 
             {/* KPI 5: Departments */}
             <div 
               onClick={() => { setDeptFilter("All"); addToast("Filtered table by all departments", "info"); }}
-              className="bg-white border border-slate-100 rounded-xl p-3 flex items-center justify-start gap-3 shadow-sm relative overflow-hidden transition-all duration-300 ease-out hover:border-indigo-400 hover:shadow-[0_0_12px_rgba(99,102,241,0.15)] hover:scale-[1.02] cursor-pointer"
+              className="bg-white border border-slate-200/60 rounded-2xl p-5 flex items-center justify-start gap-4 shadow-sm relative overflow-hidden transition-all duration-300 ease-out hover:border-indigo-400 hover:shadow-[0_0_12px_rgba(99,102,241,0.15)] hover:scale-[1.02] cursor-pointer min-h-[110px]"
             >
-                <div className="w-9 h-9 rounded-xl bg-indigo-50 flex items-center justify-center border border-indigo-100/60 shadow-sm flex-shrink-0">
-                <Layers className="w-4.5 h-4.5 text-indigo-600" />
+              <div className="w-14 h-14 rounded-2xl bg-indigo-50 flex items-center justify-center border border-indigo-100/60 shadow-xs flex-shrink-0">
+                <Layers className="w-6 h-6 text-indigo-600" />
               </div>
-              <div className="space-y-1">
-                <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">Departments</span>
-                <span className="text-[14px] font-semibold text-slate-800 block leading-tight">{stats.depts}</span>
-                <span className="text-slate-400 text-[8.5px] font-bold block">Across all roles</span>
+              <div className="space-y-0.5">
+                <span className="text-[20px] font-bold text-slate-800 block leading-tight">{stats.depts}</span>
+                <span className="text-[13px] font-semibold text-slate-500 block">Departments</span>
+                <span className="text-slate-400 text-[11px] font-semibold block">Across all roles</span>
+            </div>
+          </div>
+        </div>
+
+          {/* SEARCH AND FILTERS BAR */}
+          <div className="bg-white border border-slate-200/85 rounded-2xl p-4 flex flex-wrap gap-3 items-center justify-between shadow-sm flex-shrink-0">
+            <div className="relative w-full sm:w-80">
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+              <input
+                type="text"
+                placeholder="Search by name, email or phone..."
+                value={tableSearch}
+                onChange={(e) => handleTableSearchChange(e.target.value)}
+                className="w-full h-11 bg-white border border-slate-200 rounded-xl pl-10 pr-10 py-2.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] transition-colors"
+              />
+              {tableSearch && (
+                <button
+                  onClick={() => handleTableSearchChange("")}
+                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-655"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <select
+                value={roleFilter}
+                onChange={(e) => setRoleFilter(e.target.value)}
+                className="h-11 bg-white border border-slate-200 rounded-xl px-3.5 text-[14px] font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] cursor-pointer hover:bg-slate-50 transition-colors"
+              >
+                <option value="All">All Roles</option>
+                <option value="Student">Student</option>
+                <option value="Telecaller">Telecaller</option>
+                <option value="Counsellor">Counsellor</option>
+                <option value="Senior Counsellor">Senior Counsellor</option>
+                <option value="Team Lead">Team Lead</option>
+                <option value="Marketing Executive">Marketing Executive</option>
+                <option value="Admission Manager">Admission Manager</option>
+                <option value="Super Admin">Super Admin</option>
+              </select>
+
+              <select
+                value={deptFilter}
+                onChange={(e) => setDeptFilter(e.target.value)}
+                className="h-11 bg-white border border-slate-200 rounded-xl px-3.5 text-[14px] font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] cursor-pointer hover:bg-slate-50 transition-colors"
+              >
+                <option value="All">All Departments</option>
+                <option value="Admissions">Admissions</option>
+                <option value="MBA Programs">MBA Programs</option>
+                <option value="Engineering">Engineering</option>
+                <option value="Marketing">Marketing</option>
+                <option value="IT">IT</option>
+                <option value="BBA Programs">BBA Programs</option>
+              </select>
+
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="h-11 bg-white border border-slate-200 rounded-xl px-3.5 text-[14px] font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] cursor-pointer hover:bg-slate-50 transition-colors"
+              >
+                <option value="All">All Status</option>
+                <option value="Active">Active</option>
+                <option value="Inactive">Inactive</option>
+              </select>
+
+              <div className="bg-violet-50 text-[#613AF5] border border-[#613AF5]/20 rounded-xl px-4 h-11 flex items-center justify-center font-semibold text-[14px] flex-shrink-0">
+                {filteredUsers.length} Users
               </div>
-            
+
+              {(roleFilter !== "All" || deptFilter !== "All" || statusFilter !== "All" || tableSearch) && (
+                <button
+                  onClick={handleResetFilters}
+                  className="h-11 text-[14px] font-semibold text-[#613AF5] hover:text-[#4f2de8] flex items-center gap-1.5 border border-violet-100 hover:border-violet-200 bg-violet-50/50 hover:bg-violet-50 px-3.5 rounded-xl cursor-pointer transition-colors"
+                >
+                  <Filter className="w-4 h-4" /> Reset
+                </button>
+              )}
             </div>
           </div>
 
           {/* TABLE CONTAINER CARD */}
-          <div className="flex-grow min-h-0 bg-white border border-slate-100 rounded-2xl flex flex-col overflow-hidden shadow-sm">
-            
-            {/* SEARCH AND FILTERS BAR */}
-            <div className="flex items-center justify-between gap-3 p-2.5 border-b border-slate-50 bg-slate-50/20 flex-shrink-0 flex-wrap">
-              <div className="relative w-64">
-                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
-                <input
-                  type="text"
-                  placeholder="Search by name, email or phone..."
-                  value={tableSearch}
-                  onChange={(e) => handleTableSearchChange(e.target.value)}
-                  className="w-full bg-white border border-slate-200 rounded-lg pl-8 pr-8 py-1.5 text-[9.5px] text-slate-700 placeholder-slate-400 focus:outline-none focus:border-blue-500 transition-colors"
-                />
-                {tableSearch && (
-                  <button
-                    onClick={() => handleTableSearchChange("")}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-655"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                )}
-              </div>
-
-              <div className="flex items-center gap-2 flex-wrap">
-                <select
-                  value={roleFilter}
-                  onChange={(e) => setRoleFilter(e.target.value)}
-                  className="bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-[9.5px] font-bold text-slate-600 focus:outline-none cursor-pointer hover:bg-slate-50"
-                >
-                  <option value="All">All Roles</option>
-                  <option value="Student">Student</option>
-                  <option value="Telecaller">Telecaller</option>
-                  <option value="Counsellor">Counsellor</option>
-                  <option value="Senior Counsellor">Senior Counsellor</option>
-                  <option value="Team Lead">Team Lead</option>
-                  <option value="Marketing Executive">Marketing Executive</option>
-                  <option value="Admission Manager">Admission Manager</option>
-                  <option value="Super Admin">Super Admin</option>
-                </select>
-
-                <select
-                  value={deptFilter}
-                  onChange={(e) => setDeptFilter(e.target.value)}
-                  className="bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-[9.5px] font-bold text-slate-600 focus:outline-none cursor-pointer hover:bg-slate-50"
-                >
-                  <option value="All">All Departments</option>
-                  <option value="Admissions">Admissions</option>
-                  <option value="MBA Programs">MBA Programs</option>
-                  <option value="Engineering">Engineering</option>
-                  <option value="Marketing">Marketing</option>
-                  <option value="IT">IT</option>
-                  <option value="BBA Programs">BBA Programs</option>
-                </select>
-
-                <select
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
-                  className="bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-[9.5px] font-bold text-slate-600 focus:outline-none cursor-pointer hover:bg-slate-50"
-                >
-                  <option value="All">All Status</option>
-                  <option value="Active">Active</option>
-                  <option value="Inactive">Inactive</option>
-                </select>
-
-                {(roleFilter !== "All" || deptFilter !== "All" || statusFilter !== "All" || tableSearch) && (
-                  <button
-                    onClick={handleResetFilters}
-                    className="text-[9px] font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1.5 border border-blue-100 hover:border-blue-200 bg-blue-50/50 hover:bg-blue-50 px-2 py-1.5 rounded-lg cursor-pointer"
-                  >
-                    <Filter className="w-3 h-3" /> Reset Filters
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* TABLE CONTAINER - Height compliance constraints */}
-            <div className="flex-grow overflow-hidden min-h-0">
-              <table className="w-full text-left border-collapse">
+          <div className="flex-grow min-h-0 bg-white border border-slate-200/80 rounded-2xl flex flex-col overflow-hidden shadow-sm">
+            <div className="flex-grow overflow-x-auto min-h-0">
+              <table className="w-full text-left border-collapse min-w-[800px]">
                 <thead>
-                  <tr className="border-b border-slate-100 text-slate-400 uppercase text-[8.5px] font-extrabold tracking-wider bg-slate-50/30">
-                    <th className="py-2.5 px-4 w-[40px]">
+                  <tr className="border-b border-slate-200 text-slate-500 uppercase text-[12px] font-semibold tracking-wider bg-[#F8FAFC]">
+                    <th className="py-4 px-5 w-[50px]">
                       <input
                         type="checkbox"
                         checked={
@@ -741,27 +789,27 @@ function UsersContent() {
                             setSelectedUserIds((prev) => prev.filter((id) => !pageIds.has(id)));
                           }
                         }}
-                        className="rounded border-slate-350 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                        className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer w-4 h-4"
                       />
                     </th>
-                    <th className="px-4 py-2.5">User</th>
-                    <th className="px-4 py-2.5">Role</th>
-                    <th className="px-4 py-2.5">Department</th>
-                    <th className="px-4 py-2.5">Email</th>
-                    <th className="px-4 py-2.5">Phone</th>
-                    <th className="px-4 py-2.5 w-[85px]">Status</th>
-                    <th className="px-4 py-2.5 w-[140px]">Last Login</th>
-                    <th className="px-4 py-2.5 w-[75px] text-center">Actions</th>
+                    <th className="px-5 py-4 text-[12px] font-semibold text-slate-500 uppercase tracking-wider bg-[#F8FAFC]">User</th>
+                    <th className="px-5 py-4 text-[12px] font-semibold text-slate-500 uppercase tracking-wider bg-[#F8FAFC]">Role</th>
+                    <th className="px-5 py-4 text-[12px] font-semibold text-slate-500 uppercase tracking-wider bg-[#F8FAFC]">Department</th>
+                    <th className="px-5 py-4 text-[12px] font-semibold text-slate-500 uppercase tracking-wider bg-[#F8FAFC]">Email</th>
+                    <th className="px-5 py-4 text-[12px] font-semibold text-slate-500 uppercase tracking-wider bg-[#F8FAFC]">Phone</th>
+                    <th className="px-5 py-4 text-[12px] font-semibold text-slate-500 uppercase tracking-wider bg-[#F8FAFC] w-[100px]">Status</th>
+                    <th className="px-5 py-4 text-[12px] font-semibold text-slate-500 uppercase tracking-wider bg-[#F8FAFC] w-[150px]">Last Login</th>
+                    <th className="px-5 py-4 text-[12px] font-semibold text-slate-500 uppercase tracking-wider bg-[#F8FAFC] w-[80px] text-center">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-slate-100 bg-white">
                   {paginatedUsers.map((item) => (
                     <tr 
                       key={item.id}
                       onClick={() => setViewPopupItem(item)}
-                      className="hover:bg-slate-50/70 transition-colors duration-150 cursor-pointer group"
+                      className="hover:bg-[#F8FAFC] transition-colors duration-150 cursor-pointer group"
                     >
-                      <td className="py-2.5 px-4" onClick={(e) => e.stopPropagation()}>
+                      <td className="py-4 px-5" onClick={(e) => e.stopPropagation()}>
                         <input
                           type="checkbox"
                           checked={selectedUserIds.includes(item.id)}
@@ -773,65 +821,74 @@ function UsersContent() {
                               setSelectedUserIds((prev) => prev.filter((id) => id !== item.id));
                             }
                           }}
-                          className="rounded border-slate-350 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                          className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer w-4 h-4"
                         />
                       </td>
-                      <td className="px-4 py-2.5">
-                        <div className="flex items-center gap-2.5">
-                          <div className={`w-6.5 h-6.5 rounded-full border flex items-center justify-center font-bold text-[10px] flex-shrink-0 ${getAvatarStyle(item.avatar)}`}>
-                            {getCleanInitials(item.name, item.avatar)}
+                      <td className="px-5 py-4">
+                        <div className="flex items-center gap-3">
+                          <div className="w-9 h-9 rounded-full border overflow-hidden flex items-center justify-center flex-shrink-0">
+                            {item.avatar && item.avatar.length > 3 ? (
+                              <img src={item.avatar} alt={item.name} className="w-full h-full object-cover" />
+                            ) : (
+                              <div className={`w-full h-full flex items-center justify-center font-bold text-[12px] ${getAvatarStyle(item.avatar)}`}>
+                                {getCleanInitials(item.name, item.avatar)}
+                              </div>
+                            )}
                           </div>
                           <div className="min-w-0 leading-tight">
-                            <span className="font-extrabold text-slate-800 block truncate group-hover:text-blue-600 transition-colors">{item.name}</span>
-                            <span className="text-[8.5px] text-slate-400 block font-semibold truncate mt-0.5">{item.email}</span>
+                            <span className="text-[14px] font-semibold text-slate-800 block truncate group-hover:text-[#613AF5] transition-colors">{item.name}</span>
+                            <span className="text-[12px] text-slate-500 block truncate mt-0.5">{item.email}</span>
                           </div>
                         </div>
                       </td>
-                      <td className="px-4 py-2.5">
-                        <span className={`px-2.5 py-0.5 rounded-full text-[8.5px] font-extrabold border ${getRoleBadgeStyle(item.role)}`}>
+                      <td className="px-5 py-4">
+                        <span className={`px-2.5 py-0.5 rounded-full text-[12px] font-medium border inline-block ${getRoleBadgeStyle(item.role)}`}>
                           {item.role}
                         </span>
                       </td>
-                      <td className="px-4 py-2.5 text-slate-700 font-bold">{item.department}</td>
-                      <td className="px-4 py-2.5 text-slate-500 font-medium">{item.email}</td>
-                      <td className="px-4 py-2.5 text-slate-500 font-semibold">{item.phone}</td>
-                      <td className="px-4 py-2.5">
-                        <div className="flex items-center gap-1.5">
-                          <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${item.status === "Active" ? "bg-emerald-500 animate-pulse" : "bg-rose-500"}`}></span>
-                          <span className={`font-bold text-[9px] ${item.status === "Active" ? "text-emerald-700" : "text-rose-700"}`}>{item.status}</span>
-                        </div>
+                      <td className="px-5 py-4 text-[14px] font-semibold text-slate-800">{item.department}</td>
+                      <td className="px-5 py-4 text-[14px] font-normal text-slate-655">{item.email}</td>
+                      <td className="px-5 py-4 text-[14px] font-medium text-slate-655">{item.phone}</td>
+                      <td className="px-5 py-4">
+                        <span className={`px-2.5 py-0.5 rounded-full text-[12px] font-medium border inline-block ${
+                          item.status === "Active"
+                            ? "bg-emerald-50 text-emerald-700 border-emerald-100"
+                            : "bg-rose-50 text-rose-700 border-rose-100"
+                        }`}>
+                          {item.status}
+                        </span>
                       </td>
-                      <td className="px-4 py-2.5 text-slate-400 font-bold">{item.lastLogin}</td>
-                      <td className="px-4 py-2.5 text-center relative" onClick={(e) => e.stopPropagation()}>
+                      <td className="px-5 py-4 text-[12px] text-slate-500 font-medium">{item.lastLogin}</td>
+                      <td className="px-5 py-4 text-center relative" onClick={(e) => e.stopPropagation()}>
                           <div className="flex items-center justify-center">
                             <button 
                               onClick={() => setActiveDropdownId(activeDropdownId === item.id ? null : item.id)}
-                              className="p-1 border border-slate-200/80 rounded-lg hover:bg-slate-50 text-slate-500 hover:text-slate-700 cursor-pointer shadow-sm bg-white"
+                              className="p-1.5 border border-slate-200/80 rounded-lg hover:bg-slate-50 text-slate-500 hover:text-slate-700 cursor-pointer shadow-xs bg-white"
                             >
-                              <MoreHorizontal className="w-3.5 h-3.5" />
+                              <MoreVertical className="w-4 h-4" />
                             </button>
 
                             {activeDropdownId === item.id && (
                               <>
                                 <div className="fixed inset-0 z-10" onClick={() => setActiveDropdownId(null)}></div>
-                                <div className="absolute right-4 top-8 bg-white border border-slate-100 rounded-xl shadow-lg p-1.5 z-20 w-32 text-left space-y-0.5 animate-in fade-in slide-in-from-top-2 duration-150">
+                                <div className="absolute right-4 top-10 bg-white border border-slate-150 rounded-xl shadow-lg p-1.5 z-20 w-36 text-left space-y-0.5 animate-in fade-in slide-in-from-top-2 duration-150">
                                   <button 
                                     onClick={() => {
                                       setViewPopupItem(item);
                                       setActiveDropdownId(null);
                                     }}
-                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[9.5px] transition-colors"
+                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
                                   >
-                                    <Eye className="w-3.5 h-3.5 text-slate-400" /> View
+                                    <Eye className="w-4 h-4 text-slate-400" /> View
                                   </button>
                                   <button 
                                     onClick={() => {
                                       setEditPopupItem({ ...item });
                                       setActiveDropdownId(null);
                                     }}
-                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[9.5px] transition-colors"
+                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
                                   >
-                                    <Pencil className="w-3.5 h-3.5 text-slate-400" /> Edit
+                                    <Pencil className="w-4 h-4 text-slate-400" /> Edit
                                   </button>
                                   <button 
                                     onClick={async () => {
@@ -845,18 +902,18 @@ function UsersContent() {
                                       }
                                       setActiveDropdownId(null);
                                     }}
-                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer font-semibold text-[9.5px] transition-colors"
+                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
                                   >
-                                    <Trash2 className="w-3.5 h-3.5 text-rose-450" /> Delete
+                                    <Trash2 className="w-4 h-4 text-rose-450" /> Delete
                                   </button>
                                   <button 
                                     onClick={() => {
                                       addToast(`Downloading PDF report for ${item.id}`, "success");
                                       setActiveDropdownId(null);
                                     }}
-                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[9.5px] transition-colors"
+                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
                                   >
-                                    <FileText className="w-3.5 h-3.5 text-slate-400" /> Download PDF
+                                    <FileText className="w-4 h-4 text-slate-400" /> Download PDF
                                   </button>
                                 </div>
                               </>
@@ -867,7 +924,7 @@ function UsersContent() {
                   ))}
                   {paginatedUsers.length === 0 && (
                     <tr>
-                      <td colSpan={9} className="text-center py-8 text-slate-400 font-bold">
+                      <td colSpan={9} className="text-center py-12 text-slate-400 font-semibold text-[14px]">
                         No system users found matching filters.
                       </td>
                     </tr>
@@ -877,19 +934,19 @@ function UsersContent() {
             </div>
 
             {/* PAGINATOR CONTROLS */}
-            <div className="p-2.5 border-t border-slate-100 bg-slate-50/10 flex justify-between items-center flex-shrink-0 bg-white">
-              <span className="text-[9.5px] text-slate-400 font-bold">
+            <div className="p-4 border-t border-slate-150 bg-[#F8FAFC] flex justify-between items-center flex-shrink-0">
+              <span className="text-[13px] text-slate-500 font-medium">
                 Showing {filteredUsers.length === 0 ? 0 : (currentPage - 1) * pageSize + 1} to {Math.min(currentPage * pageSize, filteredUsers.length)} of {filteredUsers.length} users
               </span>
 
               <div className="flex items-center gap-4">
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1.5">
                   <button
                     disabled={currentPage === 1}
                     onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                    className="p-1 border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                    className="p-2 border border-slate-200 bg-white rounded-xl hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors shadow-xs"
                   >
-                    <ChevronLeft className="w-3 h-3 text-slate-500" />
+                    <ChevronLeft className="w-4 h-4 text-slate-655" />
                   </button>
 
                   {getPaginatorRange().map((p, idx) => (
@@ -897,12 +954,12 @@ function UsersContent() {
                       key={idx}
                       disabled={p === "..."}
                       onClick={() => typeof p === "number" && setCurrentPage(p)}
-                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-all ${
+                      className={`px-3 py-1 rounded-xl text-[13px] font-semibold transition-all ${
                         p === currentPage
-                          ? "bg-blue-600 text-white shadow-sm"
+                          ? "bg-[#613AF5] text-white shadow-xs"
                           : p === "..."
                           ? "text-slate-400 cursor-default"
-                          : "text-slate-600 border border-slate-200 hover:bg-slate-50 cursor-pointer"
+                          : "text-slate-655 bg-white border border-slate-200 hover:bg-slate-50 cursor-pointer shadow-xs"
                       }`}
                     >
                       {p}
@@ -912,9 +969,9 @@ function UsersContent() {
                   <button
                     disabled={currentPage === totalPages}
                     onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-                    className="p-1 border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                    className="p-2 border border-slate-200 bg-white rounded-xl hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors shadow-xs"
                   >
-                    <ChevronRight className="w-3 h-3 text-slate-500" />
+                    <ChevronRight className="w-4 h-4 text-slate-655" />
                   </button>
                 </div>
 
@@ -924,7 +981,7 @@ function UsersContent() {
                     setPageSize(Number(e.target.value));
                     setCurrentPage(1);
                   }}
-                  className="bg-white border border-slate-200 rounded-lg px-2 py-1 text-[9.5px] font-bold text-slate-600 focus:outline-none cursor-pointer"
+                  className="h-10 bg-white border border-slate-200 rounded-xl px-2.5 text-[13px] font-medium text-slate-655 focus:outline-none cursor-pointer hover:bg-slate-50 transition-colors shadow-xs"
                 >
                   <option value={5}>5 / page</option>
                   <option value={10}>10 / page</option>
@@ -943,517 +1000,605 @@ function UsersContent() {
 
         </div>
       ) : (
-        /* ==================== ADD USER WIZARD VIEW ==================== */
-        <div className="flex-grow flex flex-col min-h-0 overflow-hidden bg-slate-50/40">
-          
+        /* ==================== ADD NEW USER FORM VIEW ==================== */
+        <div className="flex flex-col flex-grow bg-[#f8fafc]">
+
           {/* HEADER ACTION BAR */}
-          <div className="flex justify-between items-center px-4 py-3 bg-white border-b border-slate-100 flex-shrink-0">
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-lg bg-blue-50 border border-blue-100 flex items-center justify-center flex-shrink-0">
-                <Users className="w-4 h-4 text-blue-600" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2 text-[10px] text-slate-400 font-bold">
-                  <span className="hover:text-slate-600 cursor-pointer" onClick={() => setViewMode("list")}>Users</span>
-                  <span>&gt;</span>
-                  <span className="text-slate-700">Add User</span>
-                </div>
-                <h1 className="text-[15px] font-bold text-slate-800 mt-0.5 leading-none">Add User</h1>
-                <p className="text-[9.5px] text-slate-400 font-bold mt-1 tracking-wide">Create a new user and set their role, department and access permissions.</p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setViewMode("list")}
-                className="px-3.5 py-1.5 border border-slate-200 hover:bg-slate-50 text-slate-655 font-bold rounded-lg cursor-pointer transition-colors shadow-sm text-[9.5px]"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                onClick={handleSaveUser}
-                className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg cursor-pointer transition-colors shadow-sm flex items-center gap-1 text-[9.5px]"
-              >
-                Save User
-              </button>
-            </div>
-          </div>
-
-          {/* TWO-COLUMN FORM LAYOUT */}
-          <div className="flex-grow flex min-h-0 overflow-hidden p-4 gap-4">
-            
-            {/* WIZARD LEFT SIDEBAR: STEPS */}
-            <div className="w-[200px] bg-white border border-slate-100 rounded-2xl p-4 shadow-sm flex flex-col gap-4 flex-shrink-0 h-fit">
-              <div className="relative pl-7 space-y-4">
-                {/* Connector line */}
-                <div className="absolute left-[9px] top-2 bottom-2 w-0.5 bg-slate-100"></div>
-
-                {/* Step 1 */}
-                <div className="relative flex items-start gap-3 text-[9.5px]">
-                  <div className="absolute -left-7 w-5 h-5 rounded-full bg-blue-600 border border-blue-600 text-white font-extrabold text-[9px] flex items-center justify-center z-10">
-                    1
-                  </div>
-                  <div>
-                    <div className="font-extrabold text-slate-800 leading-tight">Basic Information</div>
-                    <div className="text-[8.5px] text-slate-400 font-bold mt-0.5">Enter user&apos;s personal details</div>
-                  </div>
-                </div>
-
-                {/* Step 2 */}
-                <div className="relative flex items-start gap-3 text-[9.5px]">
-                  <div className="absolute -left-7 w-5 h-5 rounded-full bg-slate-100 border border-slate-200 text-slate-500 font-extrabold text-[9px] flex items-center justify-center z-10">
-                    2
-                  </div>
-                  <div>
-                    <div className="font-extrabold text-slate-655 leading-tight">Role & Department</div>
-                    <div className="text-[8.5px] text-slate-400 font-bold mt-0.5">Assign role and department</div>
-                  </div>
-                </div>
-
-                {/* Step 3 */}
-                <div className="relative flex items-start gap-3 text-[9.5px]">
-                  <div className="absolute -left-7 w-5 h-5 rounded-full bg-slate-100 border border-slate-200 text-slate-500 font-extrabold text-[9px] flex items-center justify-center z-10">
-                    3
-                  </div>
-                  <div>
-                    <div className="font-extrabold text-slate-655 leading-tight">Permissions</div>
-                    <div className="text-[8.5px] text-slate-400 font-bold mt-0.5">Set access permissions</div>
-                  </div>
-                </div>
-
-                {/* Step 4 */}
-                <div className="relative flex items-start gap-3 text-[9.5px]">
-                  <div className="absolute -left-7 w-5 h-5 rounded-full bg-slate-100 border border-slate-200 text-slate-500 font-extrabold text-[9px] flex items-center justify-center z-10">
-                    4
-                  </div>
-                  <div>
-                    <div className="font-extrabold text-slate-655 leading-tight">Review & Confirm</div>
-                    <div className="text-[8.5px] text-slate-400 font-bold mt-0.5">Review details and create user</div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* WIZARD CENTER PANEL: FORM (Scrollable itself) */}
-            <form 
-              onSubmit={handleSaveUser} 
-              className="flex-1 bg-white border border-slate-100 rounded-2xl p-4 space-y-4 overflow-hiddenshadow-sm min-h-0 text-[10px]"
-            >
-              
-              {/* 1. BASIC INFORMATION */}
-              <div className="space-y-2">
-                <h3 className="text-[10.5px] font-extrabold text-blue-700 uppercase tracking-wider border-b border-slate-100 pb-1.5">
-                  1. Basic Information
-                </h3>
-                
-                <div className="grid grid-cols-3 gap-3">
-                  <div className="space-y-1">
-                    <label className="font-bold text-slate-600">Full Name <span className="text-rose-500">*</span></label>
-                    <input
-                      type="text"
-                      placeholder="Enter full name"
-                      value={formName}
-                      onChange={(e) => setFormName(e.target.value)}
-                      className="w-full bg-slate-50/50 border border-slate-200/80 rounded-lg px-2.5 py-1.5 text-slate-700 placeholder-slate-400 focus:outline-none focus:border-blue-500 transition-colors"
-                      required
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="font-bold text-slate-600">Email Address <span className="text-rose-500">*</span></label>
-                    <input
-                      type="email"
-                      placeholder="Enter email address"
-                      value={formEmail}
-                      onChange={(e) => setFormEmail(e.target.value)}
-                      className="w-full bg-slate-50/50 border border-slate-200/80 rounded-lg px-2.5 py-1.5 text-slate-700 placeholder-slate-400 focus:outline-none focus:border-blue-500 transition-colors"
-                      required
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="font-bold text-slate-600">Phone Number <span className="text-rose-500">*</span></label>
-                    <div className="flex gap-1.5">
-                      <select
-                        value={formCountryCode}
-                        onChange={(e) => setFormCountryCode(e.target.value)}
-                        className="bg-slate-50/50 border border-slate-200/80 rounded-lg px-1 text-slate-655 font-bold focus:outline-none focus:border-blue-500 cursor-pointer"
-                      >
-                        <option value="+91">+91</option>
-                        <option value="+1">+1</option>
-                        <option value="+44">+44</option>
-                      </select>
-                      <input
-                        type="tel"
-                        placeholder="Enter phone number"
-                        value={formPhone}
-                        onChange={(e) => setFormPhone(e.target.value)}
-                        className="flex-1 bg-slate-50/50 border border-slate-200/80 rounded-lg px-2.5 py-1.5 text-slate-700 placeholder-slate-400 focus:outline-none focus:border-blue-500 transition-colors"
-                        required
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-3 gap-3">
-                  <div className="space-y-1">
-                    <label className="font-bold text-slate-600 block">Profile Picture</label>
-                    <div 
-                      onClick={() => addToast("Mock profile photo select loaded", "info")}
-                      className="w-15 h-15 border border-dashed border-slate-200 bg-slate-50/30 hover:bg-blue-50/10 hover:border-blue-200 rounded-xl flex flex-col items-center justify-center cursor-pointer transition-all"
-                    >
-                      <Camera className="w-4 h-4 text-slate-400 mb-1" />
-                      <span className="text-[7.5px] font-extrabold text-blue-600">Upload Photo</span>
-                      <span className="text-[6.5px] text-slate-400 mt-0.5">JPG, PNG up to 2MB</span>
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label className="font-bold text-slate-600 block">Status <span className="text-rose-500">*</span></label>
-                    <select
-                      value={formStatus}
-                      onChange={(e) => setFormStatus(e.target.value as any)}
-                      className="w-full bg-slate-50/50 border border-slate-200/80 rounded-lg px-2 py-1.5 text-slate-655 font-bold focus:outline-none focus:border-blue-500 cursor-pointer"
-                      required
-                    >
-                      <option value="Active">Active</option>
-                      <option value="Inactive">Inactive</option>
-                    </select>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label className="font-bold text-slate-600 block">Date of Joining <span className="text-rose-500">*</span></label>
-                    <input
-                      type="date"
-                      value={formDateOfJoining}
-                      onChange={(e) => setFormDateOfJoining(e.target.value)}
-                      className="w-full bg-slate-50/50 border border-slate-200/80 rounded-lg px-2.5 py-1.5 text-slate-700 focus:outline-none focus:border-blue-500 cursor-pointer"
-                      required
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* 2. ROLE & DEPARTMENT */}
-              <div className="space-y-2 pt-1">
-                <h3 className="text-[10.5px] font-extrabold text-blue-700 uppercase tracking-wider border-b border-slate-100 pb-1.5">
-                  2. Role & Department
-                </h3>
-                
-                <div className="grid grid-cols-3 gap-3">
-                  <div className="space-y-1">
-                    <label className="font-bold text-slate-600">Role <span className="text-rose-500">*</span></label>
-                    <select
-                      value={formRole}
-                      onChange={(e) => setFormRole(e.target.value as any)}
-                      className="w-full bg-slate-50/50 border border-slate-200/80 rounded-lg px-2 py-1.5 text-slate-655 font-bold focus:outline-none focus:border-blue-500 cursor-pointer"
-                      required
-                    >
-                      <option value="Student">Student</option>
-                      <option value="Telecaller">Telecaller</option>
-                      <option value="Counsellor">Counsellor</option>
-                      <option value="Senior Counsellor">Senior Counsellor</option>
-                      <option value="Team Lead">Team Lead</option>
-                      <option value="Marketing Executive">Marketing Executive</option>
-                      <option value="Admission Manager">Admission Manager</option>
-                      <option value="Accountant">Accountant</option>
-                    </select>
-                  </div>
-                  <div className="space-y-1">
-                    <label className="font-bold text-slate-600">Department <span className="text-rose-500">*</span></label>
-                    <select
-                      value={formDept}
-                      onChange={(e) => setFormDept(e.target.value as any)}
-                      className="w-full bg-slate-50/50 border border-slate-200/80 rounded-lg px-2 py-1.5 text-slate-655 font-bold focus:outline-none focus:border-blue-500 cursor-pointer"
-                      required
-                    >
-                      <option value="Admissions">Admissions</option>
-                      <option value="MBA Programs">MBA Programs</option>
-                      <option value="Engineering">Engineering</option>
-                      <option value="Marketing">Marketing</option>
-                      <option value="IT">IT</option>
-                      <option value="BBA Programs">BBA Programs</option>
-                    </select>
-                  </div>
-                  <div className="space-y-1">
-                    <label className="font-bold text-slate-600">Reporting To</label>
-                    <select
-                      value={formReportingTo}
-                      onChange={(e) => setFormReportingTo(e.target.value)}
-                      className="w-full bg-slate-50/50 border border-slate-200/80 rounded-lg px-2 py-1.5 text-slate-655 font-bold focus:outline-none focus:border-blue-500 cursor-pointer"
-                    >
-                      <option value="">Select reporting manager (optional)</option>
-                      <option value="Rohan Das">Rohan Das</option>
-                      <option value="System Admin">System Admin</option>
-                      <option value="Rahul Mehta">Rahul Mehta</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3 col-span-2">
-                  <div className="space-y-1">
-                    <label className="font-bold text-slate-600">Campus <span className="text-rose-500">*</span></label>
-                    <select
-                      value={formCampus}
-                      onChange={(e) => setFormCampus(e.target.value)}
-                      className="w-full bg-slate-50/50 border border-slate-200/80 rounded-lg px-2 py-1.5 text-slate-655 font-bold focus:outline-none focus:border-blue-500 cursor-pointer"
-                      required
-                    >
-                      <option value="Main Campus">Main Campus</option>
-                      <option value="South Campus">South Campus</option>
-                      <option value="North Campus">North Campus</option>
-                    </select>
-                  </div>
-                  <div className="space-y-1">
-                    <label className="font-bold text-slate-600">Program Access (Optional)</label>
-                    <select
-                      value={formProgramAccess}
-                      onChange={(e) => setFormProgramAccess(e.target.value)}
-                      className="w-full bg-slate-50/50 border border-slate-200/80 rounded-lg px-2 py-1.5 text-slate-655 font-bold focus:outline-none focus:border-blue-500 cursor-pointer"
-                    >
-                      <option value="All Programs">All Programs</option>
-                      <option value="MBA Only">MBA Only</option>
-                      <option value="Engineering Only">Engineering Only</option>
-                      <option value="Medical Only">Medical Only</option>
-                    </select>
-                  </div>
-                </div>
-
-                {/* Portal Login Credentials Card */}
-                <div className="bg-violet-50/60 border border-violet-100 rounded-xl p-3 space-y-2 mt-2">
-                  <div className="flex items-center gap-1.5 border-b border-violet-100 pb-1">
-                    <ShieldCheck className="w-3.5 h-3.5 text-violet-600 flex-shrink-0" />
-                    <span className="font-extrabold text-[10px] text-violet-800 uppercase tracking-wider">
-                      Portal Login Credentials
-                    </span>
-                    <span className="ml-auto text-[8px] font-bold text-violet-600 bg-violet-100 px-1.5 py-0.5 rounded-full">
-                      Used for {formRole} login
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                      <label className="font-bold text-slate-600 text-[9px] block">Login Password</label>
-                      <div className="relative">
-                        <Lock className="w-3 h-3 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                        <input
-                          type="password"
-                          placeholder="Min 6 characters"
-                          value={formPassword}
-                          onChange={(e) => setFormPassword(e.target.value)}
-                          className="w-full bg-white border border-slate-200 rounded-lg pl-8 pr-2.5 py-1.5 text-[9.5px] text-slate-800 font-bold focus:outline-none focus:border-violet-500"
-                        />
-                      </div>
-                    </div>
-                    <div className="space-y-1">
-                      <label className="font-bold text-slate-600 text-[9px] block">Confirm Password</label>
-                      <div className="relative">
-                        <Lock className="w-3 h-3 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                        <input
-                          type="password"
-                          placeholder="Re-enter password"
-                          value={formConfirmPassword}
-                          onChange={(e) => setFormConfirmPassword(e.target.value)}
-                          className="w-full bg-white border border-slate-200 rounded-lg pl-8 pr-2.5 py-1.5 text-[9.5px] text-slate-800 font-bold focus:outline-none focus:border-violet-500"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* 3. PERMISSIONS */}
-              <div className="space-y-2 pt-1">
-                <h3 className="text-[10.5px] font-extrabold text-blue-700 uppercase tracking-wider border-b border-slate-100 pb-1.5">
-                  3. Permissions
-                </h3>
-
-                <div className="grid grid-cols-3 gap-4">
-                  {/* Left Column: Access Level Select */}
-                  <div className="space-y-2 border-r border-slate-100 pr-4">
-                    <label className="font-bold text-slate-600 block">Access Level <span className="text-rose-500">*</span></label>
-                    
-                    <div className="space-y-3 pt-1">
-                      {/* Full Access */}
-                      <label className="flex items-start gap-2.5 cursor-pointer">
-                        <input
-                          type="radio"
-                          name="accessLevel"
-                          value="Full Access"
-                          checked={formAccessLevel === "Full Access"}
-                          onChange={() => setFormAccessLevel("Full Access")}
-                          className="mt-0.5 border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
-                        />
-                        <div>
-                          <span className="font-extrabold text-slate-800 leading-tight block">Full Access</span>
-                          <span className="text-[8.5px] text-slate-400 font-bold block mt-0.5 leading-tight">User will have access to all modules and features</span>
-                        </div>
-                      </label>
-
-                      {/* Custom Access */}
-                      <label className="flex items-start gap-2.5 cursor-pointer">
-                        <input
-                          type="radio"
-                          name="accessLevel"
-                          value="Custom Access"
-                          checked={formAccessLevel === "Custom Access"}
-                          onChange={() => setFormAccessLevel("Custom Access")}
-                          className="mt-0.5 border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
-                        />
-                        <div>
-                          <span className="font-extrabold text-slate-800 leading-tight block">Custom Access</span>
-                          <span className="text-[8.5px] text-slate-400 font-bold block mt-0.5 leading-tight">User will have specific module and feature access</span>
-                        </div>
-                      </label>
-
-                      {/* View Only */}
-                      <label className="flex items-start gap-2.5 cursor-pointer">
-                        <input
-                          type="radio"
-                          name="accessLevel"
-                          value="View Only"
-                          checked={formAccessLevel === "View Only"}
-                          onChange={() => setFormAccessLevel("View Only")}
-                          className="mt-0.5 border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
-                        />
-                        <div>
-                          <span className="font-extrabold text-slate-800 leading-tight block">View Only</span>
-                          <span className="text-[8.5px] text-slate-400 font-bold block mt-0.5 leading-tight">User will have read-only access</span>
-                        </div>
-                      </label>
-                    </div>
-                  </div>
-
-                  {/* Center & Right Column: Modules List */}
-                  <div className="col-span-2 space-y-2">
-                    <label className="font-bold text-slate-600 block">Modules</label>
-                    <div className="grid grid-cols-2 gap-2 pt-1.5">
-                      {[
-                        "Leads", "Enquiries", "Applications", "Admissions", 
-                        "Communications", "Tasks", "Documents", "Reports & Analytics", "Settings"
-                      ].map((mod) => (
-                        <label key={mod} className="flex items-center gap-2 cursor-pointer p-1 rounded hover:bg-slate-50 transition-colors">
-                          <input
-                            type="checkbox"
-                            checked={formModules.includes(mod)}
-                            onChange={() => toggleModuleSelection(mod)}
-                            disabled={formAccessLevel === "Full Access" || formAccessLevel === "View Only"}
-                            className="rounded border-slate-350 text-blue-600 focus:ring-blue-500 cursor-pointer disabled:opacity-50"
-                          />
-                          <span className="font-bold text-slate-700">{mod}</span>
-                        </label>
-                      ))}
-                    </div>
-                    
-                    <button 
-                      type="button"
-                      onClick={() => addToast("Custom permissions settings opened", "info")}
-                      className="text-[9px] font-extrabold text-blue-600 hover:text-blue-800 flex items-center gap-1 mt-2.5 cursor-pointer"
-                    >
-                      <Shield className="w-3 h-3" /> Customize Permissions
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* 4. REVIEW & CONFIRM */}
-              <div className="space-y-1 pt-1">
-                <h3 className="text-[10.5px] font-extrabold text-blue-700 uppercase tracking-wider border-b border-slate-100 pb-1">
-                  4. Review & Confirm
-                </h3>
-                <div className="p-3 bg-slate-50 border border-slate-100 rounded-xl">
-                  <p className="text-[9.5px] text-slate-500 leading-relaxed font-semibold">
-                    Please review all the details before creating the user. By saving, this user account will be generated on the system and credentials will be dispatched to their primary email address.
-                  </p>
-                </div>
-              </div>
-
-            </form>
-
-            {/* WIZARD RIGHT SIDEBAR: PREVIEW & SUMMARIES */}
-            <div className="w-[240px] flex flex-col gap-3 min-h-0 overflow-hidden flex-shrink-0">
-              
-              {/* USER SUMMARY CARD */}
-              <div className="bg-white border border-slate-100 rounded-2xl p-3 shadow-sm flex-shrink-0">
-                <span className="font-extrabold text-slate-800 text-[10px] uppercase tracking-wider block mb-2.5 border-b border-slate-50 pb-1">
-                  User Summary
-                </span>
-
-                <div className="space-y-2.5 text-[9.5px]">
-                  <div className="flex justify-between items-center py-0.5">
-                    <span className="text-slate-400 font-bold">Full Name</span>
-                    <span className="text-slate-800 font-extrabold truncate max-w-[130px]">{formName || "-"}</span>
-                  </div>
-                  <div className="flex justify-between items-center py-0.5">
-                    <span className="text-slate-400 font-bold">Email</span>
-                    <span className="text-slate-700 font-bold truncate max-w-[130px]">{formEmail || "-"}</span>
-                  </div>
-                  <div className="flex justify-between items-center py-0.5">
-                    <span className="text-slate-400 font-bold">Phone</span>
-                    <span className="text-slate-700 font-bold">{formPhone ? `${formCountryCode} ${formPhone}` : "-"}</span>
-                  </div>
-                  <div className="flex justify-between items-center py-0.5">
-                    <span className="text-slate-400 font-bold">Role</span>
-                    <span className="text-slate-850 font-bold">{formRole}</span>
-                  </div>
-                  <div className="flex justify-between items-center py-0.5">
-                    <span className="text-slate-400 font-bold">Department</span>
-                    <span className="text-slate-850 font-bold">{formDept}</span>
-                  </div>
-                  <div className="flex justify-between items-center py-0.5">
-                    <span className="text-slate-400 font-bold">Campus</span>
-                    <span className="text-slate-850 font-bold">{formCampus}</span>
-                  </div>
-                  <div className="flex justify-between items-center py-0.5">
-                    <span className="text-slate-400 font-bold">Status</span>
-                    <span className={`px-2 py-0.5 rounded-full text-[8.5px] font-extrabold border ${formStatus === "Active" ? "bg-emerald-50 text-emerald-700 border-emerald-100" : "bg-rose-50 text-rose-700 border-rose-100"}`}>
-                      {formStatus}
-                    </span>
-                  </div>
-                  <div className="flex justify-between items-center py-0.5">
-                    <span className="text-slate-400 font-bold">Access Level</span>
-                    <span className="text-slate-850 font-bold">{formAccessLevel}</span>
-                  </div>
-                  <div className="flex justify-between items-center py-0.5">
-                    <span className="text-slate-400 font-bold">Date of Joining</span>
-                    <span className="text-slate-850 font-bold">
-                      {formDateOfJoining ? new Date(formDateOfJoining).toLocaleDateString("en-GB", { day: '2-digit', month: 'short', year: 'numeric' }) : "-"}
-                    </span>
-                  </div>
-                  <div className="flex justify-between items-center py-0.5">
-                    <span className="text-slate-400 font-bold">Reporting To</span>
-                    <span className="text-slate-850 font-bold truncate max-w-[130px]">{formReportingTo || "-"}</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* POST-SAVE INFO NOTE */}
-              <div className="p-3 bg-blue-50/60 border border-blue-100/40 rounded-2xl flex gap-2.5 items-start shadow-sm flex-shrink-0">
-                <Info className="w-4 h-4 text-blue-500 flex-shrink-0 mt-0.5" />
-                <p className="text-[9.5px] font-bold text-blue-700 leading-normal">
-                  Once created, the user will receive a welcome email with login credentials.
-                </p>
-              </div>
-
-              {/* BOTTOM ACTIONS CANCEL/SAVE */}
-              <div className="mt-auto bg-white border border-slate-100 rounded-2xl p-2.5 flex justify-between items-center gap-2 flex-shrink-0">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 px-6 py-5 bg-white border-b border-slate-200 shadow-sm flex-shrink-0">
+            <div className="min-w-0">
+              <nav className="flex items-center gap-1 mb-2">
                 <button
                   type="button"
                   onClick={() => setViewMode("list")}
-                  className="flex-1 px-3 py-1.5 border border-slate-200 hover:bg-slate-50 text-slate-655 font-bold rounded-lg cursor-pointer transition-all text-[9.5px] text-center"
+                  className="text-[13px] font-semibold text-[#613AF5] hover:text-[#4f2de8] transition-colors cursor-pointer"
                 >
-                  Cancel
+                  Users
                 </button>
-                <button
-                  type="submit"
-                  onClick={handleSaveUser}
-                  className="flex-1 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg cursor-pointer transition-all text-[9.5px] text-center"
-                >
-                  Save User
-                </button>
-              </div>
+                <span className="text-slate-400 text-[13px] mx-0.5">/</span>
+                <span className="text-[13px] font-semibold text-slate-500">Add User</span>
+              </nav>
+              <h1 className="text-[24px] font-bold text-[#07104d] leading-[1.25] tracking-tight">Add User</h1>
+              <p className="text-[14px] font-normal text-slate-500 mt-1">Create a new user and configure access.</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setFormName("");
+                setFormEmail("");
+                setFormPhone("");
+                setFormPassword("");
+                setFormConfirmPassword("");
+                setProfileImageFile(null);
+                setProfileImagePreview("");
+                setCurrentStep(1);
+                setViewMode("list");
+              }}
+              className="h-10 px-5 border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold rounded-xl cursor-pointer transition-colors shadow-sm text-[14px] self-end sm:self-center"
+            >
+              Cancel
+            </button>
+          </div>
+
+          {/* STEP PROGRESS NAVIGATION */}
+          <div className="bg-white border-b border-slate-200 px-6 py-4 flex-shrink-0">
+            <div className="max-w-4xl mx-auto flex items-center justify-between gap-2 overflow-x-auto py-1 scrollbar-thin">
+              {[
+                { step: 1, label: "Basic Information" },
+                { step: 2, label: "Role & Department" },
+                { step: 3, label: "Permissions" },
+                { step: 4, label: "Review & Confirm" }
+              ].map((item, idx) => {
+                const isCompleted = currentStep > item.step;
+                const isActive = currentStep === item.step;
+                return (
+                  <React.Fragment key={item.step}>
+                    {idx > 0 && (
+                      <div className={`h-0.5 w-12 flex-shrink-0 ${isCompleted ? 'bg-emerald-500' : 'bg-slate-100'}`} />
+                    )}
+                    <div className="flex items-center gap-2 flex-shrink-0">
+                      <div className={`w-6 h-6 rounded-full flex items-center justify-center font-bold text-[11px] border transition-all ${
+                        isCompleted
+                          ? "bg-emerald-50 border-emerald-200 text-emerald-600"
+                          : isActive
+                          ? "bg-[#613AF5]/15 border-[#613AF5]/30 text-[#613AF5]"
+                          : "bg-slate-50 border-slate-200 text-slate-400"
+                      }`}>
+                        {isCompleted ? <Check className="w-3.5 h-3.5" /> : item.step}
+                      </div>
+                      <span className={`text-[13px] font-semibold ${isActive ? "text-[#613AF5]" : isCompleted ? "text-emerald-700" : "text-slate-400"}`}>
+                        {item.label}
+                      </span>
+                    </div>
+                  </React.Fragment>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* WIZARD CONTENT AREA */}
+          <div className="max-w-4xl mx-auto p-6 w-full flex-grow">
+            <div className="space-y-6">
+
+              {/* STEP 1: BASIC INFORMATION */}
+              {currentStep === 1 && (
+                <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+                  <div className="flex items-center gap-2.5 px-6 py-4 border-b border-slate-100">
+                    <User className="w-4.5 h-4.5 text-[#613AF5]" />
+                    <h3 className="text-[15px] font-semibold text-slate-800">1. Basic Information</h3>
+                  </div>
+                  <div className="p-6 space-y-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                      <div className="space-y-1.5">
+                        <label className="text-[13px] font-medium text-slate-700">Full Name <span className="text-rose-500">*</span></label>
+                        <input
+                          type="text"
+                          placeholder="Enter user full name"
+                          value={formName}
+                          onChange={(e) => setFormName(e.target.value)}
+                          className="w-full h-[42px] bg-white border border-slate-200 rounded-xl px-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] transition-colors"
+                          required
+                        />
+                        <p className="text-[11px] text-slate-400 font-normal">Please enter the user&apos;s full name.</p>
+                      </div>
+                      <div className="space-y-1.5">
+                        <label className="text-[13px] font-medium text-slate-700">Email Address <span className="text-rose-500">*</span></label>
+                        <input
+                          type="email"
+                          placeholder="Enter email address"
+                          value={formEmail}
+                          onChange={(e) => setFormEmail(e.target.value)}
+                          className="w-full h-[42px] bg-white border border-slate-200 rounded-xl px-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] transition-colors"
+                          required
+                        />
+                        <p className="text-[11px] text-slate-400 font-normal">Portal login credentials will be dispatched here.</p>
+                      </div>
+                      <div className="space-y-1.5">
+                        <label className="text-[13px] font-medium text-slate-700">Phone Number <span className="text-rose-500">*</span></label>
+                        <div className="flex gap-2">
+                          <select
+                            value={formCountryCode}
+                            onChange={(e) => setFormCountryCode(e.target.value)}
+                            className="h-[42px] bg-white border border-slate-200 rounded-xl px-2.5 text-[14px] text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] cursor-pointer transition-colors"
+                          >
+                            <option value="+91">+91</option>
+                            <option value="+1">+1</option>
+                            <option value="+44">+44</option>
+                          </select>
+                          <input
+                            type="tel"
+                            placeholder="Phone number"
+                            value={formPhone}
+                            onChange={(e) => setFormPhone(e.target.value)}
+                            className="flex-grow h-[42px] bg-white border border-slate-200 rounded-xl px-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] transition-colors"
+                            required
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                      <div className="space-y-1.5">
+                        <label className="text-[13px] font-medium text-slate-700">Status <span className="text-rose-500">*</span></label>
+                        <select
+                          value={formStatus}
+                          onChange={(e) => setFormStatus(e.target.value as any)}
+                          className="w-full h-[42px] bg-white border border-slate-200 rounded-xl px-3.5 text-[14px] text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] cursor-pointer transition-colors"
+                        >
+                          <option value="Active">Active</option>
+                          <option value="Inactive">Inactive</option>
+                        </select>
+                      </div>
+                      <div className="space-y-1.5">
+                        <label className="text-[13px] font-medium text-slate-700">Date of Joining <span className="text-rose-500">*</span></label>
+                        <input
+                          type="date"
+                          value={formDateOfJoining}
+                          onChange={(e) => setFormDateOfJoining(e.target.value)}
+                          className="w-full h-[42px] bg-white border border-slate-200 rounded-xl px-3.5 text-[14px] text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] cursor-pointer transition-colors"
+                          required
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <label className="text-[13px] font-medium text-slate-700 block">Profile Picture</label>
+                        <div className="flex items-center gap-3">
+                          <div className="w-12 h-12 rounded-xl border border-slate-200 overflow-hidden bg-slate-50 flex items-center justify-center flex-shrink-0 shadow-sm">
+                            {profileImagePreview ? (
+                              <img src={profileImagePreview} alt="Preview" className="w-full h-full object-cover" />
+                            ) : (
+                              <User className="w-5 h-5 text-slate-400" />
+                            )}
+                          </div>
+                          <div className="flex flex-col gap-1">
+                            <div className="flex gap-2">
+                              <label className="px-3 py-1.5 bg-[#613AF5] hover:bg-[#4f2de8] text-white text-[12px] font-semibold rounded-xl cursor-pointer transition-colors shadow-sm">
+                                Upload Photo
+                                <input
+                                  type="file"
+                                  accept="image/jpeg,image/png,image/webp"
+                                  className="hidden"
+                                  onChange={(e) => {
+                                    const file = e.target.files?.[0];
+                                    if (file) {
+                                      if (file.size > 5 * 1024 * 1024) {
+                                        addToast("Image size must be less than 5 MB", "warning");
+                                        return;
+                                      }
+                                      setProfileImageFile(file);
+                                      setProfileImagePreview(URL.createObjectURL(file));
+                                    }
+                                  }}
+                                />
+                              </label>
+                              {profileImagePreview && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setProfileImageFile(null);
+                                    setProfileImagePreview("");
+                                  }}
+                                  className="px-3 py-1.5 border border-slate-200 hover:bg-slate-50 text-slate-655 text-[12px] font-semibold rounded-xl cursor-pointer transition-colors shadow-sm"
+                                >
+                                  Remove
+                                </button>
+                              )}
+                            </div>
+                            <span className="text-[10px] text-slate-400 font-medium">Max 5MB</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex justify-end pt-4 border-t border-slate-100">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!formName.trim()) {
+                            addToast("Please enter Full Name", "warning");
+                            return;
+                          }
+                          if (!formEmail.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formEmail.trim())) {
+                            addToast("Please enter a valid Email Address", "warning");
+                            return;
+                          }
+                          if (!formPhone.trim()) {
+                            addToast("Please enter Phone Number", "warning");
+                            return;
+                          }
+                          setCurrentStep(2);
+                        }}
+                        className="px-5 h-10 bg-[#613AF5] hover:bg-[#4f2de8] text-white font-semibold rounded-xl cursor-pointer transition-colors shadow-sm flex items-center gap-1 text-[14px]"
+                      >
+                        Next step
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* STEP 2: ROLE & DEPARTMENT */}
+              {currentStep === 2 && (
+                <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+                  <div className="flex items-center gap-2.5 px-6 py-4 border-b border-slate-100">
+                    <Briefcase className="w-4.5 h-4.5 text-[#613AF5]" />
+                    <h3 className="text-[15px] font-semibold text-slate-800">2. Role &amp; Department</h3>
+                  </div>
+                  <div className="p-6 space-y-5">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                      <div className="space-y-1.5">
+                        <label className="text-[13px] font-medium text-slate-700">Role <span className="text-rose-500">*</span></label>
+                        <select
+                          value={formRole}
+                          onChange={(e) => setFormRole(e.target.value as any)}
+                          className="w-full h-[42px] bg-white border border-slate-200 rounded-xl px-3.5 text-[14px] text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] cursor-pointer transition-colors"
+                          required
+                        >
+                          <option value="Telecaller">Telecaller</option>
+                          <option value="Counsellor">Counsellor</option>
+                          <option value="Senior Counsellor">Senior Counsellor</option>
+                          <option value="Team Lead">Team Lead</option>
+                          <option value="Marketing Executive">Marketing Executive</option>
+                          <option value="Admission Manager">Admission Manager</option>
+                          <option value="Super Admin">Super Admin</option>
+                        </select>
+                      </div>
+                      <div className="space-y-1.5">
+                        <label className="text-[13px] font-medium text-slate-700">Department <span className="text-rose-500">*</span></label>
+                        <select
+                          value={formDept}
+                          onChange={(e) => setFormDept(e.target.value as any)}
+                          className="w-full h-[42px] bg-white border border-slate-200 rounded-xl px-3.5 text-[14px] text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] cursor-pointer transition-colors"
+                          required
+                        >
+                          <option value="Admissions">Admissions</option>
+                          <option value="MBA Programs">MBA Programs</option>
+                          <option value="Engineering">Engineering</option>
+                          <option value="Marketing">Marketing</option>
+                          <option value="IT">IT</option>
+                          <option value="BBA Programs">BBA Programs</option>
+                        </select>
+                      </div>
+                      <div className="space-y-1.5">
+                        <label className="text-[13px] font-medium text-slate-700">Reporting To</label>
+                        <input
+                          type="text"
+                          placeholder="e.g. Senior Manager Name"
+                          value={formReportingTo}
+                          onChange={(e) => setFormReportingTo(e.target.value)}
+                          className="w-full h-[42px] bg-white border border-slate-200 rounded-xl px-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] transition-colors"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className="space-y-1.5">
+                        <label className="text-[13px] font-medium text-slate-700">Campus Location <span className="text-rose-500">*</span></label>
+                        <select
+                          value={formCampus}
+                          onChange={(e) => setFormCampus(e.target.value)}
+                          className="w-full h-[42px] bg-white border border-slate-200 rounded-xl px-3.5 text-[14px] text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] cursor-pointer transition-colors"
+                          required
+                        >
+                          <option value="Main Campus">Main Campus</option>
+                          <option value="South Campus">South Campus</option>
+                          <option value="North Campus">North Campus</option>
+                        </select>
+                      </div>
+                      <div className="space-y-1.5">
+                        <label className="text-[13px] font-medium text-slate-700">Program Access</label>
+                        <select
+                          value={formProgramAccess}
+                          onChange={(e) => setFormProgramAccess(e.target.value)}
+                          className="w-full h-[42px] bg-white border border-slate-200 rounded-xl px-3.5 text-[14px] text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] cursor-pointer transition-colors"
+                        >
+                          <option value="All Programs">All Programs</option>
+                          <option value="MBA Only">MBA Only</option>
+                          <option value="Engineering Only">Engineering Only</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="border-t border-slate-100 pt-4 space-y-3">
+                      <h4 className="text-[14px] font-semibold text-slate-800 flex items-center gap-1.5">
+                        <Key className="w-4 h-4 text-slate-400" /> Portal Login Credentials
+                      </h4>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div className="space-y-1.5">
+                          <label className="text-[13px] font-medium text-slate-700">Login Password</label>
+                          <input
+                            type="password"
+                            placeholder="Set secure password"
+                            value={formPassword}
+                            onChange={(e) => setFormPassword(e.target.value)}
+                            className="w-full h-[42px] bg-white border border-slate-200 rounded-xl px-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] transition-colors"
+                          />
+                          <p className="text-[11px] text-slate-400 font-normal">Minimum length of 6 characters required.</p>
+                        </div>
+                        <div className="space-y-1.5">
+                          <label className="text-[13px] font-medium text-slate-700">Confirm Password</label>
+                          <input
+                            type="password"
+                            placeholder="Re-enter password"
+                            value={formConfirmPassword}
+                            onChange={(e) => setFormConfirmPassword(e.target.value)}
+                            className="w-full h-[42px] bg-white border border-slate-200 rounded-xl px-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] transition-colors"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex justify-between items-center pt-4 border-t border-slate-100">
+                      <button
+                        type="button"
+                        onClick={() => setCurrentStep(1)}
+                        className="h-10 px-5 border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold rounded-xl cursor-pointer transition-colors shadow-sm text-[14px]"
+                      >
+                        Previous
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (formPassword || formConfirmPassword) {
+                            if (formPassword.trim().length < 6) {
+                              addToast("Password must be at least 6 characters long", "warning");
+                              return;
+                            }
+                            if (formPassword !== formConfirmPassword) {
+                              addToast("Passwords do not match", "warning");
+                              return;
+                            }
+                          }
+                          setCurrentStep(3);
+                        }}
+                        className="px-5 h-10 bg-[#613AF5] hover:bg-[#4f2de8] text-white font-semibold rounded-xl cursor-pointer transition-colors shadow-sm flex items-center gap-1 text-[14px]"
+                      >
+                        Next step
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* STEP 3: PERMISSIONS */}
+              {currentStep === 3 && (
+                <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+                  <div className="flex items-center gap-2.5 px-6 py-4 border-b border-slate-100">
+                    <Layers className="w-4.5 h-4.5 text-[#613AF5]" />
+                    <h3 className="text-[15px] font-semibold text-slate-800">3. System Access Permissions</h3>
+                  </div>
+                  <div className="p-6 space-y-6">
+                    <div className="space-y-3">
+                      <label className="text-[14px] font-semibold text-slate-700 block">Access Level</label>
+                      <div className="flex flex-col sm:flex-row gap-3">
+                        {[
+                          { level: "Full Access", desc: "Unrestricted module permissions" },
+                          { level: "Custom Access", desc: "Select specific modules below" },
+                          { level: "View Only", desc: "Read-only access to assigned modules" }
+                        ].map((item) => (
+                          <label key={item.level} className="flex-1 p-4 border border-slate-200 rounded-xl flex items-start gap-2.5 cursor-pointer hover:bg-slate-50/50 transition-all">
+                            <input
+                              type="radio"
+                              name="accessLevel"
+                              checked={formAccessLevel === item.level}
+                              onChange={() => {
+                                setFormAccessLevel(item.level as any);
+                                if (item.level === "Full Access") {
+                                  setFormModules([
+                                    "Leads", "Enquiries", "Applications", "Admissions", 
+                                    "Communications", "Tasks", "Documents", "Reports & Analytics", "Settings"
+                                  ]);
+                                }
+                              }}
+                              className="mt-1 cursor-pointer text-[#613AF5] focus:ring-[#613AF5]"
+                            />
+                            <div>
+                              <span className="text-[13px] font-bold text-slate-800 block">{item.level}</span>
+                              <span className="text-[11px] text-slate-400 block mt-0.5 font-normal leading-normal">{item.desc}</span>
+                            </div>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-3 pt-2">
+                      <label className="text-[14px] font-semibold text-slate-700 block">Modules Permission</label>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 p-4 bg-slate-50/50 border border-slate-200 rounded-2xl">
+                        {[
+                          "Leads", "Enquiries", "Applications", "Admissions", 
+                          "Communications", "Tasks", "Documents", "Reports & Analytics", "Settings"
+                        ].map((mod) => (
+                          <label key={mod} className="flex items-center gap-2.5 cursor-pointer p-2.5 rounded-xl hover:bg-white transition-all border border-transparent hover:border-slate-100">
+                            <input
+                              type="checkbox"
+                              checked={formModules.includes(mod)}
+                              onChange={() => toggleModuleSelection(mod)}
+                              disabled={formAccessLevel === "Full Access" || formAccessLevel === "View Only"}
+                              className="rounded border-slate-300 text-[#613AF5] focus:ring-[#613AF5] cursor-pointer disabled:opacity-50"
+                            />
+                            <span className="text-[13px] font-semibold text-slate-750">{mod}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex justify-between items-center pt-4 border-t border-slate-100">
+                      <button
+                        type="button"
+                        onClick={() => setCurrentStep(2)}
+                        className="h-10 px-5 border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold rounded-xl cursor-pointer transition-colors shadow-sm text-[14px]"
+                      >
+                        Previous
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCurrentStep(4)}
+                        className="px-5 h-10 bg-[#613AF5] hover:bg-[#4f2de8] text-white font-semibold rounded-xl cursor-pointer transition-colors shadow-sm flex items-center gap-1 text-[14px]"
+                      >
+                        Next step
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* STEP 4: REVIEW & CONFIRM */}
+              {currentStep === 4 && (
+                <div className="space-y-5">
+                  <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+                    <div className="flex items-center gap-2.5 px-6 py-4 border-b border-slate-100">
+                      <ShieldCheck className="w-4.5 h-4.5 text-[#613AF5]" />
+                      <h3 className="text-[15px] font-semibold text-slate-800">4. Review &amp; Confirm</h3>
+                    </div>
+                    <div className="p-6 space-y-6">
+
+                      {/* Basic info details */}
+                      <div className="space-y-4">
+                        <h4 className="text-[14px] font-bold text-slate-900 border-b border-slate-100 pb-1.5">Basic Information</h4>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+                          <div>
+                            <span className="text-[12px] text-slate-400 font-medium block">Full Name</span>
+                            <span className="text-[14px] text-slate-800 font-semibold mt-0.5 block">{formName}</span>
+                          </div>
+                          <div>
+                            <span className="text-[12px] text-slate-400 font-medium block">Email Address</span>
+                            <span className="text-[14px] text-slate-800 font-semibold mt-0.5 block">{formEmail}</span>
+                          </div>
+                          <div>
+                            <span className="text-[12px] text-slate-400 font-medium block">Phone Number</span>
+                            <span className="text-[14px] text-slate-800 font-semibold mt-0.5 block">{formCountryCode} {formPhone}</span>
+                          </div>
+                          <div>
+                            <span className="text-[12px] text-slate-400 font-medium block">Status</span>
+                            <span className={`px-2 py-0.5 text-[11px] font-semibold rounded-full border inline-block mt-0.5 ${
+                              formStatus === "Active" ? "bg-emerald-50 text-emerald-700 border-emerald-100" : "bg-rose-50 text-rose-700 border-rose-100"
+                            }`}>{formStatus}</span>
+                          </div>
+                          <div>
+                            <span className="text-[12px] text-slate-400 font-medium block">Date of Joining</span>
+                            <span className="text-[14px] text-slate-800 font-semibold mt-0.5 block">
+                              {formDateOfJoining ? new Date(formDateOfJoining).toLocaleDateString("en-GB", { day: '2-digit', month: 'short', year: 'numeric' }) : "-"}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-[12px] text-slate-400 font-medium block">Profile Picture</span>
+                            <div className="w-10 h-10 rounded-xl border border-slate-200 overflow-hidden bg-slate-50 flex items-center justify-center mt-1.5 shadow-xs">
+                              {profileImagePreview ? (
+                                <img src={profileImagePreview} alt="Preview" className="w-full h-full object-cover" />
+                              ) : (
+                                <User className="w-5 h-5 text-slate-400" />
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Role & Department details */}
+                      <div className="space-y-4 pt-2">
+                        <h4 className="text-[14px] font-bold text-slate-900 border-b border-slate-100 pb-1.5">Role &amp; Department</h4>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+                          <div>
+                            <span className="text-[12px] text-slate-400 font-medium block">Role</span>
+                            <span className="text-[14px] text-slate-800 font-semibold mt-0.5 block">{formRole}</span>
+                          </div>
+                          <div>
+                            <span className="text-[12px] text-slate-400 font-medium block">Department</span>
+                            <span className="text-[14px] text-slate-800 font-semibold mt-0.5 block">{formDept}</span>
+                          </div>
+                          <div>
+                            <span className="text-[12px] text-slate-400 font-medium block">Reporting To</span>
+                            <span className="text-[14px] text-slate-800 font-semibold mt-0.5 block">{formReportingTo || <span className="text-slate-300 font-normal">—</span>}</span>
+                          </div>
+                          <div>
+                            <span className="text-[12px] text-slate-400 font-medium block">Campus Location</span>
+                            <span className="text-[14px] text-slate-800 font-semibold mt-0.5 block">{formCampus}</span>
+                          </div>
+                          <div>
+                            <span className="text-[12px] text-slate-400 font-medium block">Program Access</span>
+                            <span className="text-[14px] text-slate-800 font-semibold mt-0.5 block">{formProgramAccess}</span>
+                          </div>
+                          <div>
+                            <span className="text-[12px] text-slate-400 font-medium block">Credentials</span>
+                            <span className="text-[14px] text-slate-800 font-semibold mt-0.5 block">{formPassword ? "Passwords configured" : "No login password set"}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Permissions details */}
+                      <div className="space-y-4 pt-2">
+                        <h4 className="text-[14px] font-bold text-slate-900 border-b border-slate-100 pb-1.5">Permissions</h4>
+                        <div className="grid grid-cols-1 gap-3">
+                          <div>
+                            <span className="text-[12px] text-slate-400 font-medium block">Access Level</span>
+                            <span className="text-[14px] text-slate-800 font-semibold mt-0.5 block">{formAccessLevel}</span>
+                          </div>
+                          <div>
+                            <span className="text-[12px] text-slate-400 font-medium block">Selected Modules</span>
+                            <div className="flex flex-wrap gap-1.5 mt-2">
+                              {formModules.length === 0 ? (
+                                <span className="text-[12px] text-slate-400 font-semibold">No modules assigned</span>
+                              ) : (
+                                formModules.map((mod) => (
+                                  <span key={mod} className="px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-full text-[12px] font-semibold text-slate-655">{mod}</span>
+                                ))
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Bottom action navigation */}
+                      <div className="flex justify-between items-center pt-5 border-t border-slate-100">
+                        <button
+                          type="button"
+                          onClick={() => setCurrentStep(3)}
+                          disabled={isSaving}
+                          className="h-10 px-5 border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold rounded-xl cursor-pointer transition-colors shadow-sm text-[14px] disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          Previous
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleSaveUser}
+                          disabled={isSaving}
+                          className="px-5 h-10 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl cursor-pointer transition-colors shadow-sm flex items-center gap-1.5 text-[14px] disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          {isSaving ? (
+                            <>
+                              <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                              Creating User...
+                            </>
+                          ) : (
+                            <>
+                              <Check className="w-4 h-4" /> Save User
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
 
             </div>
-
           </div>
 
         </div>
@@ -1477,8 +1622,14 @@ function UsersContent() {
             {/* Content */}
             <div className="p-4 space-y-3.5 text-[10px] overflow-y-auto max-h-[350px]">
               <div className="flex items-center gap-3 border-b border-slate-50 pb-3">
-                <div className={`w-10 h-10 rounded-full border flex items-center justify-center font-bold text-[13px] ${getAvatarStyle(viewPopupItem.avatar)}`}>
-                  {getCleanInitials(viewPopupItem.name, viewPopupItem.avatar)}
+                <div className="w-10 h-10 rounded-full border overflow-hidden flex items-center justify-center flex-shrink-0">
+                  {viewPopupItem.avatar && viewPopupItem.avatar.length > 3 ? (
+                    <img src={viewPopupItem.avatar} alt={viewPopupItem.name} className="w-full h-full object-cover" />
+                  ) : (
+                    <div className={`w-full h-full flex items-center justify-center font-bold text-[13px] ${getAvatarStyle(viewPopupItem.avatar)}`}>
+                      {getCleanInitials(viewPopupItem.name, viewPopupItem.avatar)}
+                    </div>
+                  )}
                 </div>
                 <div className="min-w-0 leading-tight">
                   <span className="font-extrabold text-[12.5px] text-slate-800 block truncate">{viewPopupItem.name}</span>
@@ -1587,7 +1738,7 @@ function UsersContent() {
                 <label className="font-bold text-slate-600">Full Name</label>
                 <input
                   type="text"
-                  value={editPopupItem.name}
+                  value={editPopupItem.name ?? ""}
                   onChange={(e) => setEditPopupItem({ ...editPopupItem, name: e.target.value })}
                   className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 focus:outline-none focus:border-blue-500"
                   required
@@ -1599,7 +1750,7 @@ function UsersContent() {
                   <label className="font-bold text-slate-600">Email Address</label>
                   <input
                     type="email"
-                    value={editPopupItem.email}
+                    value={editPopupItem.email ?? ""}
                     onChange={(e) => setEditPopupItem({ ...editPopupItem, email: e.target.value })}
                     className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 focus:outline-none focus:border-blue-500"
                     required
@@ -1609,7 +1760,7 @@ function UsersContent() {
                   <label className="font-bold text-slate-600">Phone Number</label>
                   <input
                     type="text"
-                    value={editPopupItem.phone}
+                    value={editPopupItem.phone ?? ""}
                     onChange={(e) => setEditPopupItem({ ...editPopupItem, phone: e.target.value })}
                     className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 focus:outline-none focus:border-blue-500"
                     required
@@ -1685,7 +1836,7 @@ function UsersContent() {
                   <label className="font-bold text-slate-600">Reporting To</label>
                   <input
                     type="text"
-                    value={editPopupItem.reportingTo}
+                    value={editPopupItem.reportingTo ?? ""}
                     onChange={(e) => setEditPopupItem({ ...editPopupItem, reportingTo: e.target.value })}
                     className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 focus:outline-none focus:border-blue-500"
                   />

@@ -2,9 +2,13 @@
 
 import React, { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
+import PageHeader from "@/components/ui/PageHeader";
+import EduSelect from "@/components/ui/EduSelect";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import CSVImporter, { FieldDefinition } from "@/app/components/CSVImporter";
 import { exportToCSV } from "@/app/components/csvUtils";
+import { jsPDF } from "jspdf";
+import "jspdf-autotable";
 import {
   Search,
   Plus,
@@ -16,6 +20,7 @@ import {
   ChevronRight,
   Check,
   X,
+  Clock,
   ChevronDown,
   Phone,
   Mail,
@@ -32,12 +37,14 @@ import {
   Pencil,
   Trash2,
   AlertCircle,
+  Info,
   MoreHorizontal
 } from "lucide-react";
 import { PieChart, Pie, Cell, ResponsiveContainer } from "recharts";
 
 interface FollowUp {
   id: string;
+  lead_id?: number | null;
   name: string;
   email: string;
   phone: string;
@@ -50,12 +57,14 @@ interface FollowUp {
   assignedTo: string;
   avatar: string;
   staffAvatar: string;
+  remarks?: string;
 }
 
 import { supabase } from "@/lib/supabaseClient";
 
 interface FollowUp {
   id: string;
+  lead_id?: number | null;
   name: string;
   email: string;
   phone: string;
@@ -68,6 +77,7 @@ interface FollowUp {
   assignedTo: string;
   avatar: string;
   staffAvatar: string;
+  remarks?: string;
 }
 
 export default function FollowUpsPage() {
@@ -120,6 +130,7 @@ export default function FollowUpsPage() {
         if (flatData) {
           const mappedFlat: FollowUp[] = flatData.map((row: any) => ({
             id: row.id,
+            lead_id: row.lead_id,
             name: row.name || "Student Lead",
             email: row.email || "-",
             phone: row.phone || "-",
@@ -131,7 +142,8 @@ export default function FollowUpsPage() {
             status: row.status || "Pending",
             assignedTo: row.assigned_to || "Neha Sharma",
             avatar: row.name ? row.name[0].toUpperCase() : "S",
-            staffAvatar: row.assigned_to ? row.assigned_to.split(" ").map((n: string) => n[0]).join("").toUpperCase() : "NS"
+            staffAvatar: row.assigned_to ? row.assigned_to.split(" ").map((n: string) => n[0]).join("").toUpperCase() : "NS",
+            remarks: row.remarks || ""
           }));
           setFollowUps(mappedFlat);
           return;
@@ -154,6 +166,7 @@ export default function FollowUpsPage() {
 
           return {
             id: row.id,
+            lead_id: row.lead_id,
             name: studentName,
             email: studentEmail,
             phone: studentPhone,
@@ -165,7 +178,8 @@ export default function FollowUpsPage() {
             status: row.status || "Pending",
             assignedTo: assignedTo,
             avatar: studentName ? studentName[0].toUpperCase() : "S",
-            staffAvatar: assignedTo.split(" ").map((n: string) => n[0]).join("").toUpperCase()
+            staffAvatar: assignedTo.split(" ").map((n: string) => n[0]).join("").toUpperCase(),
+            remarks: row.remarks || ""
           };
         });
         setFollowUps(mapped);
@@ -201,7 +215,137 @@ export default function FollowUpsPage() {
     }
   };
 
+  const handleDownloadPDF = (item: FollowUp) => {
+    try {
+      const doc = new jsPDF();
+      
+      // Theme colors
+      const primaryColor = "#613AF5";
+      const secondaryColor = "#1e293b";
+      
+      // Header Banner
+      doc.setFillColor(97, 58, 245); // Violet primary
+      doc.rect(0, 0, 210, 30, "F");
+      
+      doc.setTextColor(255, 255, 255);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(22);
+      doc.text("EDUCRM", 15, 20);
+      
+      doc.setFontSize(10);
+      doc.setFont("helvetica", "normal");
+      doc.text("ADMISSION MANAGER PORTAL", 145, 20);
+      
+      // Document Title
+      doc.setTextColor(30, 41, 59);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(16);
+      doc.text("Follow Up Details", 15, 45);
+      
+      // Info Details Banner
+      doc.setFontSize(9);
+      doc.setFont("helvetica", "normal");
+      doc.setTextColor(100, 116, 139);
+      doc.text(`Generated on: ${new Date().toLocaleString()}`, 15, 52);
+      doc.text(`Follow-Up ID: ${item.id}`, 140, 52);
+      
+      // Horizontal Line
+      doc.setDrawColor(226, 232, 240);
+      doc.line(15, 57, 195, 57);
+      
+      // Grid Information
+      // Section 1: Lead Details
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(11);
+      doc.setTextColor(97, 58, 245);
+      doc.text("PROSPECT / LEAD INFORMATION", 15, 68);
+      
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(9);
+      doc.setTextColor(71, 85, 105);
+      
+      // Details list
+      const leadDetailsList = [
+        { label: "Student Name:", value: item.name },
+        { label: "Email Address:", value: item.email },
+        { label: "Contact Number:", value: `+91 ${item.phone}` },
+        { label: "Course Preference:", value: item.course }
+      ];
+      
+      let y = 76;
+      leadDetailsList.forEach((det) => {
+        doc.setFont("helvetica", "bold");
+        doc.text(det.label, 15, y);
+        doc.setFont("helvetica", "normal");
+        doc.text(det.value, 55, y);
+        y += 7;
+      });
+      
+      y += 5;
+      // Section 2: Follow Up Details
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(11);
+      doc.setTextColor(97, 58, 245);
+      doc.text("FOLLOW UP INFORMATION", 15, y);
+      
+      y += 8;
+      const followUpDetailsList = [
+        { label: "Type / Channel:", value: item.type },
+        { label: "Related To:", value: item.relatedTo || "---" },
+        { label: "Scheduled Date:", value: item.date },
+        { label: "Scheduled Time:", value: item.time },
+        { label: "Assigned Counsellor:", value: item.assignedTo },
+        { label: "Current Status:", value: item.status }
+      ];
+      
+      followUpDetailsList.forEach((det) => {
+        doc.setFont("helvetica", "bold");
+        doc.text(det.label, 15, y);
+        doc.setFont("helvetica", "normal");
+        doc.text(det.value, 55, y);
+        y += 7;
+      });
+      
+      y += 5;
+      // Section 3: Notes / Remarks
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(11);
+      doc.setTextColor(97, 58, 245);
+      doc.text("CONVERSATION SUMMARY / NOTES", 15, y);
+      
+      y += 8;
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(9.5);
+      doc.setTextColor(71, 85, 105);
+      
+      const remarksText = item.remarks || "No conversation notes available.";
+      const splitRemarks = doc.splitTextToSize(remarksText, 180);
+      doc.text(splitRemarks, 15, y);
+      
+      // Footer
+      const pageCount = (doc as any).internal.getNumberOfPages();
+      for (let i = 1; i <= pageCount; i++) {
+        doc.setPage(i);
+        doc.setFontSize(8);
+        doc.setTextColor(148, 163, 184);
+        doc.text("EduCRM AI Admission Manager • Confidential CRM Export Report", 15, 287);
+        doc.text(`Page ${i} of ${pageCount}`, 180, 287);
+      }
+      
+      // Save PDF
+      doc.save(`EDUCRM_Follow_Up_${item.id}.pdf`);
+      addToast("PDF report generated successfully!", "success");
+    } catch (err: any) {
+      console.error("Error generating PDF:", err);
+      addToast("Failed to generate PDF report.", "error");
+    }
+  };
+
   const handleExportFollowUps = () => {
+    if (!followUps || followUps.length === 0) {
+      addToast("No data available. There is no data to export.", "warning");
+      return;
+    }
     const exportHeaders = [
       { key: "id", label: "Follow-Up ID" },
       { key: "name", label: "Prospect Name" },
@@ -221,9 +365,13 @@ export default function FollowUpsPage() {
   
   // Table Filters
   const [statusFilter, setStatusFilter] = useState("All");
+  const [typeFilter, setTypeFilter] = useState("All");
+  const [assignedFilter, setAssignedFilter] = useState("All");
+
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(9); // Default 5 items per page - No scroll constraint
+  const [pageSize, setPageSize] = useState(5); // Default 5 items per page — 5 visible rows
   const [isMounted, setIsMounted] = useState(false);
+  const [showFilterPanel, setShowFilterPanel] = useState(false);
 
   // Popup States for View & Edit
   const [viewPopupItem, setViewPopupItem] = useState<FollowUp | null>(null);
@@ -292,9 +440,13 @@ export default function FollowUpsPage() {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchQuery, statusFilter]);
+  }, [searchQuery, statusFilter, typeFilter, assignedFilter]);
 
   // Form State
+  const [formOutcomeIntent, setFormOutcomeIntent] = useState("Very Interested");
+  const [formStep, setFormStep] = useState<"form" | "review">("form");
+  const [formErrors, setFormErrors] = useState<Record<string, string>>({});
+  const [isSaving, setIsSaving] = useState(false);
   const [formName, setFormName] = useState("");
   const [formEmail, setFormEmail] = useState("");
   const [formPhone, setFormPhone] = useState("");
@@ -307,66 +459,147 @@ export default function FollowUpsPage() {
   const [formStatus, setFormStatus] = useState<"Pending" | "Completed" | "Overdue" | "Upcoming">("Pending");
   const [formNotes, setFormNotes] = useState("");
 
-  const handleSaveFollowUp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formName || !formEmail) {
-      addToast("Please fill in Student Name and Email", "warning");
+  const validateStep1 = () => {
+    const newErrors: Record<string, string> = {};
+    if (!formName.trim()) newErrors.name = "Student / Lead Name is required";
+    if (!formEmail.trim()) {
+      newErrors.email = "Student Email is required";
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formEmail.trim())) {
+      newErrors.email = "Please enter a valid email address";
+    }
+    if (!formPhone.trim()) {
+      newErrors.phone = "Contact Number is required";
+    } else if (formPhone.length !== 10) {
+      newErrors.phone = "Contact Number must be exactly 10 digits";
+    }
+    if (!formType) newErrors.type = "Follow Up Type is required";
+    if (!formDate) newErrors.date = "Date is required";
+    if (!formTime) newErrors.time = "Time is required";
+    if (!formAssigned) newErrors.assigned = "Assigned Staff is required";
+    if (!formStatus) newErrors.status = "Status is required";
+    if (!formNotes.trim()) newErrors.notes = "Notes / Conversation Summary is required";
+
+    setFormErrors(newErrors);
+    return Object.keys(newErrors).length === 0;
+  };
+
+  const formatTime12h = (time24: string) => {
+    if (!time24) return "---";
+    if (time24.includes("AM") || time24.includes("PM")) return time24;
+    const parts = time24.split(":");
+    if (parts.length < 2) return time24;
+    const hour = parseInt(parts[0], 10);
+    const minStr = parts[1];
+    const ampm = hour >= 12 ? "PM" : "AM";
+    const hour12 = hour % 12 || 12;
+    return `${hour12}:${minStr} ${ampm}`;
+  };
+
+  const formatDateDisplay = (dateStr: string) => {
+    if (!dateStr) return "---";
+    const d = new Date(dateStr);
+    if (isNaN(d.getTime())) return dateStr;
+    return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  };
+
+  const handleSaveFollowUp = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (isSaving) return;
+
+    if (!validateStep1()) {
+      addToast("Please fill in all required fields correctly", "warning");
       return;
     }
 
+    setIsSaving(true);
     try {
-      if (editPopupItem) {
-        // Edit mode
-        const { error } = await supabase
-          .from("follow_ups")
-          .update({
-            name: formName,
-            email: formEmail,
-            phone: formPhone,
-            type: formType,
-            related_to: formRelatedTo,
-            course: formCourse,
-            date: formDate,
-            time: formTime,
-            status: formStatus,
-            assigned_to: formAssigned
-          })
-          .eq("id", editPopupItem.id);
+      // 1. Search for an existing lead matching the email or phone number
+      let leadId = null;
+      const cleanEmail = formEmail.trim();
+      const cleanPhone = formPhone.trim();
 
-        if (error) throw error;
-        addToast("Follow Up details updated successfully!", "success");
-      } else {
-        // Add mode
-        const { error } = await supabase
-          .from("follow_ups")
-          .insert({
-            name: formName,
-            email: formEmail,
-            phone: formPhone || "-",
-            type: formType,
-            related_to: formRelatedTo || "",
-            course: formCourse,
-            date: formDate || new Date().toLocaleDateString("en-GB"),
-            time: formTime || "12:00 PM",
-            status: formStatus,
-            assigned_to: formAssigned
-          });
+      const { data: existingLeads, error: searchError } = await supabase
+        .from("leads")
+        .select("id")
+        .or(`email.eq.${cleanEmail},phone.eq.${cleanPhone}`)
+        .limit(1);
 
-        if (error) throw error;
-        addToast("Follow Up created successfully!", "success");
+      if (searchError) {
+        console.warn("Search lead warning:", searchError);
       }
+
+      if (existingLeads && existingLeads.length > 0) {
+        leadId = existingLeads[0].id;
+        // Update existing lead's course and counsellor
+        await supabase
+          .from("leads")
+          .update({
+            counsellor: formAssigned,
+            course: formCourse
+          })
+          .eq("id", leadId);
+      } else {
+        // Create a new lead first
+        const { data: newLead, error: insertLeadError } = await supabase
+          .from("leads")
+          .insert({
+            name: formName.trim(),
+            email: cleanEmail,
+            phone: cleanPhone,
+            course: formCourse,
+            status: "Follow up",
+            counsellor: formAssigned
+          })
+          .select("id")
+          .single();
+
+        if (insertLeadError) throw insertLeadError;
+        if (newLead) {
+          leadId = newLead.id;
+        }
+      }
+
+      // 2. Combine date and time for scheduled_at ISO timestamp
+      let scheduledAtIso = null;
+      if (formDate && formTime) {
+        const dateObj = new Date(`${formDate}T${formTime}`);
+        if (!isNaN(dateObj.getTime())) {
+          scheduledAtIso = dateObj.toISOString();
+        }
+      }
+      if (!scheduledAtIso) {
+        scheduledAtIso = new Date().toISOString();
+      }
+
+      // 3. Insert follow_up record matching database schema exactly
+      const { error } = await supabase
+        .from("follow_ups")
+        .insert({
+          lead_id: leadId,
+          scheduled_at: scheduledAtIso,
+          type: formType,
+          status: formStatus,
+          remarks: formNotes.trim()
+        });
+
+      if (error) throw error;
+      addToast("Follow Up created successfully!", "success");
+
+      // Reset form variables
+      setFormName("");
+      setFormEmail("");
+      setFormPhone("");
+      setFormRelatedTo("");
+      setFormNotes("");
+      setFormStep("form");
+      setViewMode("list");
     } catch (err: any) {
       addToast(`Error saving follow up: ${err.message}`, "error");
+    } finally {
+      setIsSaving(false);
     }
-
-    setFormName("");
-    setFormEmail("");
-    setFormPhone("");
-    setFormRelatedTo("");
-    setFormNotes("");
-    setEditPopupItem(null);
-    setViewMode("list");
   };
+
   // //show card
   //   const handleshowcard = (id: number) => {
   //   const lead = paginatedLeadsList.find((item) => item.id === id);
@@ -457,6 +690,10 @@ export default function FollowUpsPage() {
     return followUps.filter((item) => {
       // Status
       if (statusFilter !== "All" && item.status !== statusFilter) return false;
+      // Type
+      if (typeFilter !== "All" && item.type !== typeFilter) return false;
+      // Assigned To
+      if (assignedFilter !== "All" && item.assignedTo !== assignedFilter) return false;
       // Search Query
       if (searchQuery) {
         const q = searchQuery.toLowerCase();
@@ -470,7 +707,7 @@ export default function FollowUpsPage() {
       }
       return true;
     });
-  }, [followUps, searchQuery, statusFilter]);
+  }, [followUps, searchQuery, statusFilter, typeFilter, assignedFilter]);
 
   // Pagination
   const totalPages = Math.max(1, Math.ceil(filteredFollowUps.length / pageSize));
@@ -554,547 +791,398 @@ export default function FollowUpsPage() {
   ], [stats]);
 
   return (
-    <div className="w-full h-full flex flex-col bg-[#f8fafc] text-[11px] overflow-y-auto leading-tight font-sans relative">
+    <div className="flex-grow flex flex-col bg-slate-50/40 relative font-sans">
       
       {/* Toast Notification */}
       {toast && (
-        <div className="fixed bottom-5 right-5 z-[100]">
-          <div className={`flex items-center gap-3 px-4 py-3 rounded-xl shadow-md text-white font-semibold border text-[12.5px] animate-slide-in ${
-            toast.type === "success"
-              ? "bg-emerald-600 border-emerald-500"
-              : toast.type === "warning"
-              ? "bg-amber-600 border-amber-500"
-              : "bg-blue-600 border-blue-500"
-          }`}>
-            {toast.type === "success" && <Check className="w-4 h-4 flex-shrink-0" />}
-            <span>{toast.message}</span>
-            <button onClick={() => setToast(null)} className="ml-2 hover:opacity-85 text-white/80 hover:text-white cursor-pointer">
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
+        <div className={`fixed bottom-4 right-4 z-50 flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold shadow-lg transition-all duration-300 animate-in fade-in slide-in-from-bottom-4 ${
+          toast.type === "success" ? "bg-emerald-50 text-emerald-800 border border-emerald-100" :
+          toast.type === "warning" ? "bg-amber-50 text-amber-800 border border-amber-100" :
+          "bg-blue-50 text-blue-800 border border-blue-100"
+        }`}>
+          <AlertCircle className="w-4 h-4 text-slate-500" />
+          <span>{toast.message}</span>
         </div>
       )}
 
       {viewMode === "list" ? (
-        /* ==================== LIST VIEW ==================== */
-        <div className="flex-grow p-4 flex flex-col min-h-0 overflow-hidden space-y-3">
+        <div className="flex-grow p-4 flex flex-col min-h-0 overflow-hidden space-y-4">
           
-          {/* SUB HEADER */}
-          <div className="flex justify-between items-center flex-shrink-0">
-            <div>
-              <h1 className="text-[16px] font-extrabold text-slate-800 leading-none">Follow Ups</h1>
-              <p className="text-[10px] text-slate-400 font-bold mt-1 tracking-wide">Track and manage all follow ups to ensure timely communication and better conversions.</p>
-            </div>
-            <div className="flex items-center gap-2">
-              <button 
-                onClick={() => setIsImportOpen(true)}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 text-slate-655 font-bold rounded-lg hover:bg-slate-50 cursor-pointer shadow-sm text-[9.5px]"
-              >
-                <Upload className="w-3.5 h-3.5 text-slate-400" />
-                Import Follow Ups
-              </button>
-              <button 
-                onClick={handleExportFollowUps}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 text-slate-655 font-bold rounded-lg hover:bg-slate-50 cursor-pointer shadow-sm text-[9.5px]"
-              >
-                <Download className="w-3.5 h-3.5 text-slate-400" />
-                Export Follow Ups
-              </button>
-              {/* <button 
-                onClick={() => addToast("Advanced filters settings opened", "info")}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 text-slate-650 font-bold rounded-lg hover:bg-slate-50 cursor-pointer shadow-sm text-[9.5px]"
-              >
-                <Filter className="w-3.5 h-3.5 text-slate-400" />
-                Filters
-              </button> */}
-              <button 
-                onClick={() => setViewMode("add")}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg cursor-pointer shadow-sm text-[9.5px]"
-              >
-                <Plus className="w-3.5 h-3.5 text-white" />
-                Add Follow Up
-              </button>
-            </div>
-          </div>
+          {/* Breadcrumb & Header Title */}
+          <PageHeader
+            title="Follow Ups"
+            description="Track, coordinate, and log all prospect interactions to accelerate admissions conversion rates."
+            breadcrumbs={[
+              { label: "Dashboard", href: "/admission-manager/dashboard" },
+              { label: "Follow Ups" }
+            ]}
+            actions={
+              <div className="flex items-center gap-2">
+                <button 
+                  onClick={() => setIsImportOpen(true)}
+                  className="h-10 px-4 border border-slate-200 bg-white hover:bg-slate-50 text-slate-655 rounded-xl text-[14px] font-semibold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
+                >
+                  <Upload className="w-4 h-4 text-slate-400" /> Import Follow Ups
+                </button>
+                <button 
+                  onClick={handleExportFollowUps}
+                  className="h-10 px-4 border border-slate-200 bg-white hover:bg-slate-50 text-slate-655 rounded-xl text-[14px] font-semibold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
+                >
+                  <Download className="w-4 h-4 text-slate-400" /> Export Follow Ups
+                </button>
+                <button 
+                  onClick={() => setViewMode("add")}
+                  className="h-10 px-4 bg-[#613AF5] hover:bg-[#4f2de8] text-white rounded-xl text-[14px] font-semibold flex items-center gap-1.5 cursor-pointer shadow-xs hover:scale-[1.02] active:scale-[0.98] transition-all"
+                >
+                  <Plus className="w-4 h-4" /> Add Follow Up
+                </button>
+              </div>
+            }
+            className="py-3 mb-2"
+          />
 
-          {/* KPI ROW */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 flex-shrink-0">
-            {/* KPI 1: Total */}
+          {/* KPI Summary Row (Horizontal Style with custom colored border hovers) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 flex-shrink-0">
+            {/* KPI 1: Total Follow Ups */}
             <div 
-              onClick={() => setStatusFilter("All")}
-              className="bg-white border border-slate-100 rounded-xl p-3 flex items-center justify-start gap-1 shadow-sm relative overflow-hidden transition-all duration-300 ease-out hover:border-violet-400 hover:shadow-[0_0_12px_rgba(109,40,217,0.15)] hover:scale-[1.02] cursor-pointer"
+              className="bg-white border border-slate-200/60 rounded-2xl p-3.5 flex items-center justify-start gap-3 shadow-sm relative overflow-hidden transition-colors duration-200 hover:border-violet-400 min-h-[96px]"
             >
-              <div className="w-9 h-9 rounded-xl bg-violet-50 flex items-center justify-center border border-violet-100/60 shadow-sm flex-shrink-0">
-                <Users className="w-4.5 h-4.5 text-violet-600" />
+              <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 shadow-xs flex-shrink-0">
+                <Users className="w-5 h-5" />
               </div>
-              <div className="space-y-1">
-                <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">Total Follow Ups</span>
-                <span className="text-[14px] font-semibold text-slate-800 block leading-tight">{stats.total.toLocaleString()}</span>
-                <span className="text-slate-400 text-[8.5px] font-bold block">All Time</span>
+              <div className="space-y-0.5">
+                <span className="text-[16px] font-semibold text-slate-800 block leading-tight">{stats.total.toLocaleString()}</span>
+                <span className="text-[13px] font-semibold text-slate-500 block">Total Follow Ups</span>
               </div>
-              
             </div>
 
             {/* KPI 2: Completed */}
             <div 
-              onClick={() => setStatusFilter("Completed")}
-              className="bg-white border border-slate-100 rounded-xl p-3 flex items-center justify-start gap-1 shadow-sm relative overflow-hidden transition-all duration-300 ease-out hover:border-emerald-400 hover:shadow-[0_0_12px_rgba(16,185,129,0.15)] hover:scale-[1.02] cursor-pointer"
+              className="bg-white border border-slate-200/60 rounded-2xl p-3.5 flex items-center justify-start gap-3 shadow-sm relative overflow-hidden transition-colors duration-200 hover:border-emerald-400 min-h-[96px]"
             >
-              <div className="w-9 h-9 rounded-xl bg-emerald-50 flex items-center justify-center border border-emerald-100/60 shadow-sm flex-shrink-0">
-                <UserCheck className="w-4.5 h-4.5 text-emerald-600" />
+              <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 shadow-xs flex-shrink-0">
+                <UserCheck className="w-5 h-5" />
               </div>
-              <div className="space-y-1">
-                <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">Completed</span>
-                <span className="text-[14px] font-semibold text-slate-800 block leading-tight">{stats.completed.toLocaleString()}</span>
-                <span className="text-[8.5px] font-bold text-emerald-600 block">
-                  {stats.total > 0 ? ((stats.completed / stats.total) * 100).toFixed(1) : "0.0"}% of total
-                </span>
+              <div className="space-y-0.5">
+                <span className="text-[16px] font-semibold text-slate-800 block leading-tight">{stats.completed.toLocaleString()}</span>
+                <span className="text-[13px] font-semibold text-slate-500 block">Completed</span>
               </div>
-              
             </div>
 
             {/* KPI 3: Pending */}
             <div 
-              onClick={() => setStatusFilter("Pending")}
-              className="bg-white border border-slate-100 rounded-xl p-3 flex items-center justify-start gap-1 shadow-sm relative overflow-hidden transition-all duration-300 ease-out hover:border-amber-400 hover:shadow-[0_0_12px_rgba(245,158,11,0.15)] hover:scale-[1.02] cursor-pointer"
+              className="bg-white border border-slate-200/60 rounded-2xl p-3.5 flex items-center justify-start gap-3 shadow-sm relative overflow-hidden transition-colors duration-200 hover:border-amber-400 min-h-[96px]"
             >
-              <div className="w-9 h-9 rounded-xl bg-amber-50 flex items-center justify-center border border-amber-100/60 shadow-sm flex-shrink-0">
-                <Calendar className="w-4.5 h-4.5 text-amber-600" />
+              <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100/60 shadow-xs flex-shrink-0">
+                <Calendar className="w-5 h-5" />
               </div>
-              <div className="space-y-1">
-                <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">Pending</span>
-                <span className="text-[14px] font-semibold text-slate-800 block leading-tight">{stats.pending.toLocaleString()}</span>
-                <span className="text-[8.5px] font-bold text-amber-600 block">
-                  {stats.total > 0 ? ((stats.pending / stats.total) * 100).toFixed(1) : "0.0"}% of total
-                </span>
+              <div className="space-y-0.5">
+                <span className="text-[16px] font-semibold text-slate-800 block leading-tight">{stats.pending.toLocaleString()}</span>
+                <span className="text-[13px] font-semibold text-slate-500 block">Pending</span>
               </div>
-              
             </div>
 
             {/* KPI 4: Overdue */}
             <div 
-              onClick={() => setStatusFilter("Overdue")}
-              className="bg-white border border-slate-100 rounded-xl p-3 flex items-center justify-start gap-1 shadow-sm relative overflow-hidden transition-all duration-300 ease-out hover:border-rose-400 hover:shadow-[0_0_12px_rgba(244,63,94,0.15)] hover:scale-[1.02] cursor-pointer"
+              className="bg-white border border-slate-200/60 rounded-2xl p-3.5 flex items-center justify-start gap-3 shadow-sm relative overflow-hidden transition-colors duration-200 hover:border-rose-400 min-h-[96px]"
             >
-              <div className="w-9 h-9 rounded-xl bg-rose-50 flex items-center justify-center border border-rose-100/60 shadow-sm flex-shrink-0">
-                <AlertCircle className="w-4.5 h-4.5 text-rose-600" />
+              <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center border border-rose-100/60 shadow-xs flex-shrink-0">
+                <AlertCircle className="w-5 h-5" />
               </div>
-              <div className="space-y-1">
-                <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">Overdue</span>
-                <span className="text-[14px] font-semibold text-slate-800 block leading-tight">{stats.overdue.toLocaleString()}</span>
-                <span className="text-[8.5px] font-bold text-rose-600 block">
-                  {stats.total > 0 ? ((stats.overdue / stats.total) * 100).toFixed(1) : "0.0"}% of total
-                </span>
+              <div className="space-y-0.5">
+                <span className="text-[16px] font-semibold text-slate-800 block leading-tight">{stats.overdue.toLocaleString()}</span>
+                <span className="text-[13px] font-semibold text-slate-500 block">Overdue</span>
               </div>
-              
             </div>
 
             {/* KPI 5: Upcoming */}
             <div 
-              onClick={() => setStatusFilter("Upcoming")}
-              className="bg-white border border-slate-100 rounded-xl p-3 flex items-center justify-start gap-1 shadow-sm relative overflow-hidden transition-all duration-300 ease-out hover:border-blue-400 hover:shadow-[0_0_12px_rgba(59,130,246,0.15)] hover:scale-[1.02] cursor-pointer"
+              className="bg-white border border-slate-200/60 rounded-2xl p-3.5 flex items-center justify-start gap-3 shadow-sm relative overflow-hidden transition-colors duration-200 hover:border-blue-400 min-h-[96px]"
             >
-              <div className="w-9 h-9 rounded-xl bg-blue-50 flex items-center justify-center border border-blue-100/60 shadow-sm flex-shrink-0">
-                <TrendingUp className="w-4.5 h-4.5 text-blue-600" />
+              <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 shadow-xs flex-shrink-0">
+                <TrendingUp className="w-5 h-5" />
               </div>
-              <div className="space-y-1">
-                <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">Upcoming</span>
-                <span className="text-[14px] font-semibold text-slate-800 block leading-tight">{stats.upcoming.toLocaleString()}</span>
-                <span className="text-[8.5px] font-bold text-blue-600 block">
-                  {stats.total > 0 ? ((stats.upcoming / stats.total) * 100).toFixed(1) : "0.0"}% of total
-                </span>
+              <div className="space-y-0.5">
+                <span className="text-[16px] font-semibold text-slate-800 block leading-tight">{stats.upcoming.toLocaleString()}</span>
+                <span className="text-[13px] font-semibold text-slate-500 block">Upcoming</span>
               </div>
-              
             </div>
           </div>
 
-          {/* TABLE & SIDEBAR GRID */}
-          <div className="flex-grow min-h-0 flex gap-3 overflow-hidden">
+          {/* FULL-WIDTH CONTENT PANEL */}
+          <div className="flex flex-grow min-h-0 overflow-hidden gap-4">
             
-            {/* LEFT SIDE: TABLE CARD */}
-            <div className="flex-1 bg-white border border-slate-100 rounded-2xl flex flex-col min-h-0 overflow-hidden shadow-sm">
-              
-              {/* FILTERS & SEARCH ACTIONS ROW */}
-              <div className="flex items-center justify-between gap-3 p-2.5 border-b border-slate-50 bg-slate-50/20 flex-shrink-0">
-                <div className="relative flex-1 max-w-md">
-                  <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
-                  <input
-                    type="text"
-                    placeholder="Search by student name, email, phone, course, or ID..."
-                    value={tableSearch}
-                    onChange={(e) => handleTableSearchChange(e.target.value)}
-                    className="w-full bg-white border border-slate-200 rounded-lg pl-8 pr-8 py-1.5 text-[9.5px] text-slate-700 placeholder-slate-400 focus:outline-none focus:border-blue-500 transition-colors"
-                  />
-                  {tableSearch && (
-                    <button
-                      onClick={() => handleTableSearchChange("")}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-655"
-                    >
-                      <X className="w-3 h-3" />
-                    </button>
-                  )}
-                </div>
+            {/* Main List Panel — flex vertical */}
+            <div className="flex-1 flex flex-col gap-3 overflow-hidden h-full">
 
-                <div className="flex items-center gap-2">
-                  {statusFilter !== "All" && (
-                    <button
-                      onClick={() => setStatusFilter("All")}
-                      className="text-[9px] font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1.5 border border-blue-100 hover:border-blue-200 bg-blue-50/50 hover:bg-blue-50 px-2 py-1.5 rounded-lg cursor-pointer"
-                    >
-                      <Filter className="w-3 h-3" /> Clear KPI Filter ({statusFilter})
-                    </button>
-                  )}
-                  <span className="text-[9px] text-slate-450 font-bold">
-                    Showing {paginatedFollowUps.length} of {filteredFollowUps.length} records
-                  </span>
+              {/* SEARCH AND FILTERS BAR */}
+              <div className="bg-white border border-slate-200/85 rounded-2xl p-4 shadow-sm flex-shrink-0">
+                <div className="flex items-center gap-3 flex-wrap sm:flex-nowrap">
+                  {/* Search Input (flex-1) */}
+                  <div className="relative flex-1 min-w-[200px]">
+                    <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+                    <input 
+                      type="text"
+                      placeholder="Search by student name, email, phone..."
+                      value={tableSearch}
+                      onChange={(e) => handleTableSearchChange(e.target.value)}
+                      className="w-full h-11 bg-white border border-slate-200 rounded-xl pl-10 pr-10 py-2.5 text-[14px] text-slate-855 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] transition-colors"
+                    />
+                    {tableSearch && (
+                      <button
+                        onClick={() => handleTableSearchChange("")}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-655 cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Status Filter */}
+                  <EduSelect
+                    value={statusFilter}
+                    onChange={(val) => { setStatusFilter(val); setCurrentPage(1); }}
+                    options={[
+                      { value: "All", label: "All Statuses" },
+                      { value: "Completed", label: "Completed" },
+                      { value: "Pending", label: "Pending" },
+                      { value: "Overdue", label: "Overdue" },
+                      { value: "Upcoming", label: "Upcoming" }
+                    ]}
+                    placeholder="All Statuses"
+                    className="w-[160px] flex-shrink-0"
+                  />
+
+                  {/* Type Filter */}
+                  <EduSelect
+                    value={typeFilter}
+                    onChange={(val) => { setTypeFilter(val); setCurrentPage(1); }}
+                    options={[
+                      { value: "All", label: "All Types" },
+                      { value: "Phone Call", label: "Phone Call" },
+                      { value: "Email", label: "Email" },
+                      { value: "WhatsApp", label: "WhatsApp" },
+                      { value: "SMS", label: "SMS" }
+                    ]}
+                    placeholder="All Types"
+                    className="w-[150px] flex-shrink-0"
+                  />
+
+                  {/* Assigned To Filter */}
+                  <EduSelect
+                    value={assignedFilter}
+                    onChange={(val) => { setAssignedFilter(val); setCurrentPage(1); }}
+                    options={[
+                      { value: "All", label: "All Staff" },
+                      { value: "Neha Sharma", label: "Neha Sharma" },
+                      { value: "Rahul Verma", label: "Rahul Verma" },
+                      { value: "Pooja Mehta", label: "Pooja Mehta" },
+                      { value: "Vikram Patel", label: "Vikram Patel" }
+                    ]}
+                    placeholder="All Staff"
+                    className="w-[160px] flex-shrink-0"
+                  />
+
+                  {/* Result Count (shrink-0) */}
+                  <div className="flex-shrink-0 bg-violet-50 text-[#613AF5] border border-[#613AF5]/20 rounded-xl px-4 h-11 flex items-center justify-center font-semibold text-[13px]">
+                    {filteredFollowUps.length} Follow Ups
+                  </div>
                 </div>
               </div>
 
-              {/* TABLE CONTAINER - Strictly no scroll constraint */}
-              <div className="flex-grow overflow-hidden min-h-0">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="bg-slate-50 border-b border-slate-100 sticky top-0 z-10">
-                      <th className="py-2.5 px-3 text-[9px] font-extrabold text-slate-400 uppercase tracking-wider">
-                    <input
-                      type="checkbox"
-                      className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
-                    />
-                  </th>
-                  
-                      <th className="py-2.5 px-3 text-[9px] font-extrabold text-slate-400 uppercase tracking-wider">Follow Up ID</th>
-                      <th className="py-2.5 px-2 text-[9px] font-extrabold text-slate-400 uppercase tracking-wider">Student / Lead</th>
-                      <th className="py-2.5 px-2 text-[9px] font-extrabold text-slate-400 uppercase tracking-wider">Type</th>
-                      <th className="py-2.5 px-2 text-[9px] font-extrabold text-slate-400 uppercase tracking-wider">Related To</th>
-                      <th className="py-2.5 px-2 text-[9px] font-extrabold text-slate-400 uppercase tracking-wider">Follow Up Date & Time</th>
-                      <th className="py-2.5 px-2 text-[9px] font-extrabold text-slate-400 uppercase tracking-wider">Status</th>
-                      <th className="py-2.5 px-2 text-[9px] font-extrabold text-slate-400 uppercase tracking-wider">Assigned To</th>
-                      <th className="py-2.5 px-3 text-[9px] font-extrabold text-slate-400 uppercase tracking-wider text-right pr-4">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-50">
-                    {paginatedFollowUps.length === 0 ? (
-                      <tr>
-                        <td colSpan={8} className="py-8 text-center text-slate-400 font-bold">
-                          No follow-ups found. Try clearing filter settings.
-                        </td>
+              {/* TABLE CONTAINER CARD */}
+              <div className="flex-1 min-h-0 bg-white border border-slate-200/80 rounded-2xl flex flex-col overflow-hidden shadow-sm">
+                <div className="overflow-x-auto overflow-y-auto max-h-[340px] flex-grow">
+                  <table className="w-full text-left border-collapse min-w-[1000px]">
+                    <thead className="sticky top-0 z-10">
+                      <tr className="border-b border-slate-200 text-slate-500 uppercase text-[12px] font-semibold tracking-wider bg-[#F8FAFC]">
+                        <th className="py-3 px-5 w-[120px]">Follow Up ID</th>
+                        <th className="py-3 px-5">Student / Lead</th>
+                        <th className="py-3 px-5">Type</th>
+                        <th className="py-3 px-5">Related To</th>
+                        <th className="py-3 px-5">Follow Up Date & Time</th>
+                        <th className="py-3 px-5 w-[100px]">Status</th>
+                        <th className="py-3 px-5">Assigned To</th>
+                        <th className="py-3 px-5 text-center w-[80px]">Actions</th>
                       </tr>
-                    ) : (
-                      paginatedFollowUps.map((item) => (
-                        <tr 
-                          key={item.id}
-                          // onClick={() => router.push("/admission-manager/leads")}
-                          className="hover:bg-slate-50/70 transition-colors duration-150 cursor-pointer"
-                        >
-                          <td className="py-[4.5px] px-3">
-                        <input
-                          type="checkbox"
-                          
-                          className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
-                        />
-                      </td>
-                          <td className="py-[4.5px] px-3">
-                            <span className="font-semibold text-blue-650 text-[10.5px]">{item.id}</span>
-                          </td>
-                          <td className="py-[4.5px] px-2">
-                            <div className="leading-tight">
-                              <span className="font-semibold text-slate-800 text-[11px] block">{item.name}</span>
-                              <span className="text-slate-400 text-[8.5px] block font-semibold">{item.email}</span>
-                              <span className="text-slate-450 text-[8.5px] block">{item.phone}</span>
-                            </div>
-                          </td>
-                          <td className="py-[4.5px] px-2">
-                            <div className="flex items-center gap-1.5 font-semibold text-slate-650 text-[10px]">
-                              {getTypeIcon(item.type)}
-                              <span>{item.type}</span>
-                            </div>
-                          </td>
-                          <td className="py-[4.5px] px-2">
-                            <div className="leading-tight">
-                              <span className="font-semibold text-slate-700 text-[10px] block">{item.relatedTo}</span>
-                              <span className="text-slate-400 text-[9px] font-semibold block">{item.course}</span>
-                            </div>
-                          </td>
-                          <td className="py-[4.5px] px-2">
-                            <div className="leading-tight">
-                              <span className="font-semibold text-slate-700 text-[10px] block">{item.date}</span>
-                              <span className="text-slate-400 text-[9px] font-semibold block">{item.time}</span>
-                            </div>
-                          </td>
-                          <td className="py-[4.5px] px-2">
-                            <span className={`px-2 py-0.5 rounded text-[8.5px] font-bold border ${getStatusStyle(item.status)}`}>
-                              {item.status}
-                            </span>
-                          </td>
-                          <td className="py-[4.5px] px-2">
-                            <div className="flex items-center gap-2">
-                              <div className={`w-5 h-5 rounded-full border ${getAvatarStyle(item.assignedTo)} flex items-center justify-center text-[8.5px] font-extrabold shadow-sm`}>
-                                {item.staffAvatar}
-                              </div>
-                              <span className="font-semibold text-slate-655 text-[10px]">{item.assignedTo}</span>
-                            </div>
-                          </td>
-                          <td className="py-[4.5px] px-3 text-right pr-4 relative" onClick={(e) => e.stopPropagation()}>
-                            <div className="flex items-center justify-end">
-                              <button 
-                                onClick={() => setActiveDropdownId(activeDropdownId === item.id ? null : item.id)}
-                                className="p-1 border border-slate-200/80 rounded-lg hover:bg-slate-50 text-slate-500 hover:text-slate-700 cursor-pointer shadow-sm bg-white"
-                              >
-                                <MoreHorizontal className="w-3.5 h-3.5" />
-                              </button>
-
-                              {activeDropdownId === item.id && (
-                                <>
-                                  <div className="fixed inset-0 z-10" onClick={() => setActiveDropdownId(null)}></div>
-                                  <div className="absolute right-4 top-8 bg-white border border-slate-100 rounded-xl shadow-lg p-1.5 z-20 w-32 text-left space-y-0.5 animate-in fade-in slide-in-from-top-2 duration-150">
-                                    <button 
-                                      onClick={() => {
-                                        setViewPopupItem(item);
-                                        setActiveDropdownId(null);
-                                      }}
-                                      className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[9.5px] transition-colors"
-                                    >
-                                      <Eye className="w-3.5 h-3.5 text-slate-400" /> View
-                                    </button>
-                                    <button 
-                                      onClick={() => {
-                                        setEditPopupItem({ ...item });
-                                        setActiveDropdownId(null);
-                                      }}
-                                      className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[9.5px] transition-colors"
-                                    >
-                                      <Pencil className="w-3.5 h-3.5 text-slate-400" /> Edit
-                                    </button>
-                                    <button 
-                                      onClick={async () => {
-                                        try {
-                                          const { error } = await supabase.from("follow_ups").delete().eq("id", item.id);
-                                          if (error) throw error;
-                                          setFollowUps((prev) => prev.filter((f) => f.id !== item.id));
-                                          addToast("Follow up deleted!", "success");
-                                        } catch (err: any) {
-                                          addToast(`Error deleting follow up: ${err.message}`, "error");
-                                        }
-                                        setActiveDropdownId(null);
-                                      }}
-                                      className="w-full flex items-center gap-2 px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer font-semibold text-[9.5px] transition-colors"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5 text-rose-450" /> Delete
-                                    </button>
-                                    <button 
-                                      onClick={() => {
-                                        addToast(`Downloading PDF report for ${item.id}`, "success");
-                                        setActiveDropdownId(null);
-                                      }}
-                                      className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[9.5px] transition-colors"
-                                    >
-                                      <FileText className="w-3.5 h-3.5 text-slate-400" /> Download PDF
-                                    </button>
-                                  </div>
-                                </>
-                              )}
-                            </div>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {paginatedFollowUps.length === 0 ? (
+                        <tr>
+                          <td colSpan={9} className="py-12 text-center text-slate-400 font-semibold text-[14px]">
+                            No Follow Ups found.
                           </td>
                         </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
+                      ) : (
+                        paginatedFollowUps.map((item) => (
+                          <tr 
+                            key={item.id} 
+                            className="hover:bg-[#F8FAFC] text-slate-655 transition-colors duration-150 text-[13px] cursor-pointer">
+                            <td className="py-3.5 px-5 font-semibold text-slate-800">
+                              {item.id}
+                            </td>
+                            <td className="py-3.5 px-5">
+                              <div className="leading-tight">
+                                <span className="font-semibold text-slate-800 block text-[13px] truncate">{item.name}</span>
+                                <span className="text-slate-450 text-[12px] font-normal block mt-0.5 truncate">{item.email}</span>
+                                <span className="text-slate-400 text-[12px] font-normal block mt-0.5 truncate">{item.phone}</span>
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-5">
+                              <div className="flex items-center gap-1.5 font-semibold text-slate-650">
+                                {getTypeIcon(item.type)}
+                                <span>{item.type}</span>
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-5">
+                              <div className="leading-tight">
+                                <span className="font-semibold text-slate-700 block">{item.relatedTo}</span>
+                                <span className="text-slate-400 text-[12px] font-normal block mt-0.5">{item.course}</span>
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-5">
+                              <div className="leading-tight">
+                                <span className="font-semibold text-slate-700 block">{item.date}</span>
+                                <span className="text-slate-400 text-[12px] font-normal block mt-0.5">{item.time}</span>
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-5">
+                              <span className={`inline-block px-2.5 py-0.5 rounded-full text-[12px] font-medium border ${getStatusStyle(item.status)}`}>
+                                {item.status}
+                              </span>
+                            </td>
+                            <td className="py-3.5 px-5">
+                              <div className="flex items-center gap-2">
+                                <div className={`w-6 h-6 rounded-full border ${getAvatarStyle(item.assignedTo)} flex items-center justify-center text-[9px] font-bold shadow-sm`}>
+                                  {item.staffAvatar}
+                                </div>
+                                <span className="text-slate-700 font-medium">{item.assignedTo}</span>
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-5 text-center relative" onClick={(e) => e.stopPropagation()}>
+                              <div className="flex items-center justify-center">
+                                <button 
+                                  onClick={() => setActiveDropdownId(activeDropdownId === item.id ? null : item.id)}
+                                  className="p-1.5 border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-500 hover:text-slate-700 cursor-pointer shadow-xs bg-white"
+                                >
+                                  <MoreHorizontal className="w-4 h-4" />
+                                </button>
 
-              {/* PAGINATOR - Strict 5 items page default */}
-              <div className="flex items-center justify-between px-4 py-2 border-t border-slate-50 flex-shrink-0 bg-white">
-                <span className="text-[10px] text-slate-400 font-bold">
-                  Showing {(currentPage - 1) * pageSize + 1} to {Math.min(currentPage * pageSize, filteredFollowUps.length)} of {filteredFollowUps.length} follow ups
-                </span>
-                
-                <div className="flex items-center gap-4">
-                  <div className="flex items-center gap-1">
-                    <button
-                      disabled={currentPage === 1}
-                      onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                      className="p-1 border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
-                    >
-                      <ChevronLeft className="w-3 h-3 text-slate-500" />
-                    </button>
+                                {activeDropdownId === item.id && (
+                                  <>
+                                    <div className="fixed inset-0 z-10" onClick={() => setActiveDropdownId(null)}></div>
+                                    <div className="absolute right-3 top-10 bg-white border border-slate-150 rounded-xl shadow-lg p-1.5 z-20 w-36 text-left space-y-0.5 animate-in fade-in slide-in-from-top-2 duration-150">
+                                      <button 
+                                        onClick={() => {
+                                          setViewPopupItem(item);
+                                          setActiveDropdownId(null);
+                                        }}
+                                        className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+                                      >
+                                        <Eye className="w-4 h-4 text-slate-400" /> View Details
+                                      </button>
+                                      <button 
+                                        onClick={() => {
+                                          setEditPopupItem({ ...item });
+                                          setActiveDropdownId(null);
+                                        }}
+                                        className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+                                      >
+                                        <Pencil className="w-4 h-4 text-slate-400" /> Edit Details
+                                      </button>
+                                      <button 
+                                        onClick={async () => {
+                                          try {
+                                            const { error } = await supabase.from("follow_ups").delete().eq("id", item.id);
+                                            if (error) throw error;
+                                            setFollowUps((prev) => prev.filter((f) => f.id !== item.id));
+                                            addToast("Follow up deleted!", "success");
+                                          } catch (err: any) {
+                                            addToast(`Error deleting follow up: ${err.message}`, "error");
+                                          }
+                                          setActiveDropdownId(null);
+                                        }}
+                                        className="w-full flex items-center gap-2 px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+                                      >
+                                        <Trash2 className="w-4 h-4 text-rose-550" /> Delete
+                                      </button>
+                                      <button 
+                                        onClick={() => {
+                                          handleDownloadPDF(item);
+                                          setActiveDropdownId(null);
+                                        }}
+                                        className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+                                      >
+                                        <FileText className="w-4 h-4 text-slate-400" /> Download PDF
+                                      </button>
+                                    </div>
+                                  </>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
 
-                    {getPaginatorRange().map((p, idx) => (
+                {/* Table Footer */}
+                <div className="flex items-center justify-between p-4 border-t border-slate-150 bg-[#F8FAFC] flex-shrink-0">
+                  <span className="text-[13px] font-semibold text-slate-500">
+                    Showing {(currentPage - 1) * pageSize + 1} to {Math.min(currentPage * pageSize, filteredFollowUps.length)} of {filteredFollowUps.length} entries
+                  </span>
+                  
+                  <div className="flex items-center gap-4">
+                    <div className="flex items-center gap-1.5">
                       <button
-                        key={idx}
-                        disabled={p === "..."}
-                        onClick={() => typeof p === "number" && setCurrentPage(p)}
-                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-all ${
-                          p === currentPage
-                            ? "bg-blue-600 text-white shadow-sm"
-                            : p === "..."
-                            ? "text-slate-400 cursor-default"
-                            : "text-slate-600 border border-slate-200 hover:bg-slate-50 cursor-pointer"
-                        }`}
+                        disabled={currentPage === 1}
+                        onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                        className="p-2 border border-slate-200 bg-white rounded-xl hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors shadow-xs"
                       >
-                        {p}
+                        <ChevronLeft className="w-4 h-4 text-slate-655" />
                       </button>
-                    ))}
+                      
+                      {getPaginatorRange().map((p, idx) => (
+                        <button
+                          key={idx}
+                          disabled={p === "..."}
+                          onClick={() => typeof p === "number" && setCurrentPage(p)}
+                          className={`w-8 h-8 flex items-center justify-center rounded-xl text-[13px] font-semibold transition-all ${
+                            p === currentPage
+                              ? "bg-[#613AF5] text-white shadow-xs"
+                              : p === "..."
+                              ? "text-slate-400 cursor-default"
+                              : "text-slate-600 border border-slate-200 bg-white hover:bg-slate-50 cursor-pointer"
+                          }`}
+                        >
+                          {p}
+                        </button>
+                      ))}
 
-                    <button
-                      disabled={currentPage === totalPages}
-                      onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-                      className="p-1 border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                      <button
+                        disabled={currentPage === totalPages}
+                        onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                        className="p-2 border border-slate-200 bg-white rounded-xl hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors shadow-xs"
+                      >
+                        <ChevronRight className="w-4 h-4 text-slate-655" />
+                      </button>
+                    </div>
+
+                    <select
+                      value={pageSize}
+                      onChange={(e) => {
+                        setPageSize(Number(e.target.value));
+                        setCurrentPage(1);
+                      }}
+                      className="h-10 bg-white border border-slate-200 rounded-xl px-2.5 text-[13px] font-medium text-slate-655 focus:outline-none cursor-pointer hover:bg-slate-50 transition-colors shadow-xs"
                     >
-                      <ChevronRight className="w-3 h-3 text-slate-500" />
-                    </button>
+                      <option value={5}>5 / page</option>
+                      <option value={10}>10 / page</option>
+                      <option value={15}>15 / page</option>
+                      <option value={20}>20 / page</option>
+                    </select>
                   </div>
-
-                  <select
-                    value={pageSize}
-                    onChange={(e) => {
-                      setPageSize(Number(e.target.value));
-                      setCurrentPage(1);
-                    }}
-                    className="bg-white border border-slate-200 rounded-lg px-2 py-1 text-[9.5px] font-bold text-slate-600 focus:outline-none cursor-pointer"
-                  >
-                    <option value={5}>5 / page</option>
-                    <option value={10}>10 / page</option>
-                    <option value={15}>15 / page</option>
-                    <option value={20}>20 / page</option>
-                  </select>
-                </div>
-              </div>
-
-            </div>
-
-            {/* RIGHT: ANALYTICAL SIDEBAR */}
-            <div className="w-[280px] flex flex-col gap-3 min-h-0 flex-shrink-0">
-              
-              {/* Donut: Follow Ups by Status */}
-              <div 
-                onClick={() => addToast("Viewing detailed status breakdown", "info")}
-                className="flex-1 bg-white border border-slate-100 rounded-2xl p-3 flex flex-col min-h-0 overflow-hidden shadow-sm relative transition-all duration-300 ease-out hover:border-violet-400 hover:shadow-[0_0_12px_rgba(109,40,217,0.2)] hover:scale-[1.01] cursor-pointer"
-              >
-                <h3 className="font-extrabold text-[11px] text-slate-800 mb-1 flex-shrink-0">Follow Ups by Status</h3>
-                <div className="flex-grow flex items-center justify-between gap-1 min-h-0">
-                  <div className="w-24 h-24 relative flex-shrink-0">
-                    {isMounted && (
-                      <ResponsiveContainer width="100%" height="100%">
-                        <PieChart>
-                          <Pie
-                            data={donutData}
-                            cx="50%"
-                            cy="50%"
-                            innerRadius={30}
-                            outerRadius={45}
-                            paddingAngle={2}
-                            dataKey="value"
-                          >
-                            {donutData.map((entry, index) => (
-                              <Cell key={`cell-${index}`} fill={entry.color} />
-                            ))}
-                          </Pie>
-                        </PieChart>
-                      </ResponsiveContainer>
-                    )}
-                    <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                      <span className="text-[12px] font-extrabold text-slate-800">{stats.total}</span>
-                      <span className="text-[7.5px] font-bold text-slate-400 uppercase leading-none">Total</span>
-                    </div>
-                  </div>
-
-                  <div className="flex-1 space-y-1 overflow-hidden max-h-24">
-                    {donutData.map((src, i) => (
-                      <div key={i} className="flex items-center justify-between text-[9px] font-bold leading-none py-0.5 border-b border-slate-50 last:border-0">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <div className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ backgroundColor: src.color }} />
-                          <span className="text-slate-500 truncate">{src.name}</span>
-                        </div>
-                        <div className="flex items-center gap-1 flex-shrink-0 pl-1 text-slate-700">
-                          <span>{src.value.toLocaleString()}</span>
-                          <span className="text-[8px] font-medium text-slate-400">({stats.total > 0 ? ((src.value / stats.total) * 100).toFixed(1) : "0.0"}%)</span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              {/* Custom horizontal progress bars: Follow Ups by Type */}
-              <div 
-                onClick={() => addToast("WhatsApp / Call campaigns loaded", "info")}
-                className="h-[120px] bg-white border border-slate-100 rounded-2xl p-3 flex flex-col justify-between shadow-sm flex-shrink-0 transition-all duration-300 ease-out hover:border-violet-400 hover:shadow-[0_0_12px_rgba(109,40,217,0.2)] hover:scale-[1.01] cursor-pointer"
-              >
-                <h3 className="font-extrabold text-[11px] text-slate-800 mb-1 flex-shrink-0">Follow Ups by Type</h3>
-                <div className="space-y-1.5 flex-grow overflow-hidden">
-                  {typeCounts.map((type) => (
-                    <div key={type.name} className="space-y-0.5">
-                      <div className="flex justify-between text-[9px] font-bold text-slate-600 leading-none">
-                        <span>{type.name}</span>
-                        <span className="text-slate-800 font-extrabold">{type.val} <span className="text-slate-400 font-normal">({type.percent}%)</span></span>
-                      </div>
-                      <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
-                        <div className={`h-full rounded-full ${type.color}`} style={{ width: `${type.percent}%` }} />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* List: Upcoming Follow Ups */}
-              <div 
-                onClick={() => router.push("/admission-manager/follow-ups")}
-                className="h-[115px] bg-white border border-slate-100 rounded-2xl p-3 flex flex-col shadow-sm flex-shrink-0 transition-all duration-300 ease-out hover:border-violet-400 hover:shadow-[0_0_12px_rgba(109,40,217,0.2)] hover:scale-[1.01] cursor-pointer"
-              >
-                <div className="flex justify-between items-center mb-1 flex-shrink-0">
-                  <h3 className="font-extrabold text-[11px] text-slate-800">Upcoming Follow Ups</h3>
-                  <span className="text-[8.5px] font-bold text-violet-600 hover:text-violet-800">View All</span>
-                </div>
-                
-                <div className="space-y-1.5 overflow-hidden flex-grow">
-                  {upcomingList.length === 0 ? (
-                    <span className="text-[9px] text-slate-400 font-bold flex items-center justify-center h-full">No upcoming follow-ups</span>
-                  ) : (
-                    upcomingList.map((item, idx) => (
-                      <div key={idx} className="flex justify-between items-center text-[9.5px] font-bold border-b border-slate-50 pb-1 last:border-0 last:pb-0">
-                        <div className="leading-none min-w-0">
-                          <span className="text-slate-700 block truncate">{item.name}</span>
-                          <span className="text-[8px] text-slate-400 font-semibold">{item.course}</span>
-                        </div>
-                        <span className="text-[9px] text-slate-500 font-extrabold flex-shrink-0">{item.date}</span>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-
-              {/* Grid: Quick Actions */}
-              <div className="bg-white border border-slate-100 rounded-2xl p-3 flex flex-col shadow-sm flex-shrink-0">
-                <h3 className="font-extrabold text-[11px] text-slate-800 mb-1.5 flex-shrink-0">Quick Actions</h3>
-                <div className="grid grid-cols-2 gap-2">
-                  <button 
-                    onClick={() => setViewMode("add")}
-                    className="flex flex-col items-center justify-center p-2 rounded-xl border border-slate-100 hover:border-violet-250 bg-slate-50/50 hover:bg-violet-50/20 text-center cursor-pointer transition-all duration-200"
-                  >
-                    <Plus className="w-4 h-4 text-blue-600 mb-1" />
-                    <span className="text-[8.5px] font-bold text-slate-700 leading-none">Add Follow Up</span>
-                  </button>
-                  <button 
-                    onClick={handleExportFollowUps}
-                    className="flex flex-col items-center justify-center p-2 rounded-xl border border-slate-100 hover:border-violet-250 bg-slate-50/50 hover:bg-violet-50/20 text-center cursor-pointer transition-all duration-200"
-                  >
-                    <Download className="w-4 h-4 text-violet-600 mb-1" />
-                    <span className="text-[8.5px] font-bold text-slate-700 leading-none">Export CSV</span>
-                  </button>
-                  <button 
-                    onClick={() => { setStatusFilter("Overdue"); addToast("Filtered table by Overdue tasks", "info"); }}
-                    className="flex flex-col items-center justify-center p-2 rounded-xl border border-slate-100 hover:border-violet-250 bg-slate-50/50 hover:bg-violet-50/20 text-center cursor-pointer transition-all duration-200"
-                  >
-                    <AlertCircle className="w-4 h-4 text-rose-600 mb-1" />
-                    <span className="text-[8.5px] font-bold text-slate-700 leading-none">Overdue Tasks</span>
-                  </button>
-                  <button 
-                    onClick={() => addToast("Opening calendar scheduler...", "info")}
-                    className="flex flex-col items-center justify-center p-2 rounded-xl border border-slate-100 hover:border-violet-250 bg-slate-50/50 hover:bg-violet-50/20 text-center cursor-pointer transition-all duration-200"
-                  >
-                    <Calendar className="w-4 h-4 text-amber-600 mb-1" />
-                    <span className="text-[8.5px] font-bold text-slate-700 leading-none">Scheduler Calendar</span>
-                  </button>
                 </div>
               </div>
 
@@ -1104,365 +1192,514 @@ export default function FollowUpsPage() {
 
           {/* Footer Info strip */}
           <div className="flex justify-between items-center text-[9px] font-extrabold text-slate-400 border-t border-slate-100 pt-2 flex-shrink-0">
-            <span>© 2026 EduCRM AI. All rights reserved.</span>
+            <span>┬⌐ 2026 EduCRM AI. All rights reserved.</span>
             <span>Version 2.5.1</span>
           </div>
 
         </div>
       ) : (
         /* ==================== ADD NEW FOLLOW UP FORM VIEW ==================== */
-        <div className="flex-grow p-4 flex flex-col min-h-0 overflow-hidden space-y-3">
+        <div className="flex-grow p-4 flex flex-col min-h-0 overflow-hidden space-y-3 relative font-sans">
           
           {/* Form Header */}
           <div className="flex justify-between items-center flex-shrink-0">
             <div>
               <div className="flex items-center gap-1.5 text-slate-400 font-bold text-[9px]">
-                <Link href="/admission-manager/follow-ups" onClick={(e) => { e.preventDefault(); setViewMode("list"); }} className="hover:text-blue-600">Follow Ups</Link>
+                <Link href="/admission-manager/follow-ups" onClick={(e) => { e.preventDefault(); setViewMode("list"); setFormStep("form"); }} className="hover:text-blue-600">Follow Ups</Link>
                 <span>&gt;</span>
                 <span className="text-slate-500 font-extrabold">Add Follow Up</span>
               </div>
-              <h1 className="text-[16px] font-extrabold text-slate-800 leading-none mt-1">Add New Follow Up</h1>
-              <p className="text-[10px] text-slate-400 font-bold mt-1 tracking-wide">Fill in the details below to create a new follow up activity.</p>
+              <h1 className="text-[20px] font-bold text-slate-800 leading-none mt-1">Add New Follow Up</h1>
+              <p className="text-[12px] text-slate-405 font-medium mt-1 tracking-wide">
+                {formStep === "form" 
+                  ? "Fill in the details below to create a new follow up activity." 
+                  : "Review the follow up details before saving."}
+              </p>
             </div>
-            <button 
-              onClick={() => setViewMode("list")}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 text-slate-655 font-bold rounded-lg hover:bg-slate-50 cursor-pointer shadow-sm text-[9.5px]"
-            >
-              Back to Follow Ups
-            </button>
           </div>
 
           {/* Form Grid Body */}
           <div className="flex-grow min-h-0 flex gap-3 overflow-hidden">
             
-            {/* Left Column: Form Fields */}
-            <form onSubmit={handleSaveFollowUp} className="flex-1 bg-white border border-slate-100 rounded-2xl p-4 flex flex-col justify-between overflow-y-auto shadow-sm">
-              <div className="space-y-4">
-                
-                {/* Section 1: Follow Up Info */}
-                <div>
-                  <h4 className="font-extrabold text-slate-800 border-b border-slate-50 pb-1.5 text-[11px] uppercase tracking-wider mb-2.5">Follow Up Information</h4>
-                  <div className="grid grid-cols-3 gap-3">
-                    <div className="space-y-1">
-                      <label className="text-[9.5px] font-bold text-slate-500">Student / Lead Name <span className="text-rose-500">*</span></label>
-                      <input 
-                        type="text" 
-                        required
-                        placeholder="Search by name or type..."
-                        value={formName}
-                        onChange={(e) => setFormName(e.target.value)}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-[10px] font-bold text-slate-700 placeholder-slate-400 focus:outline-none focus:border-violet-500 transition-colors"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-[9.5px] font-bold text-slate-500">Student Email <span className="text-rose-500">*</span></label>
-                      <input 
-                        type="email" 
-                        required
-                        placeholder="Enter email address..."
-                        value={formEmail}
-                        onChange={(e) => setFormEmail(e.target.value)}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-[10px] font-bold text-slate-700 placeholder-slate-400 focus:outline-none focus:border-violet-500 transition-colors"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-[9.5px] font-bold text-slate-500">Contact Number</label>
-                      <input 
-                        type="text" 
-                        placeholder="+91 99999 88888"
-                        value={formPhone}
-                        onChange={(e) => setFormPhone(e.target.value)}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-[10px] font-bold text-slate-700 placeholder-slate-400 focus:outline-none focus:border-violet-500 transition-colors"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-[9.5px] font-bold text-slate-500">Related To</label>
-                      <input 
-                        type="text" 
-                        placeholder="e.g. ADM-2025-1890"
-                        value={formRelatedTo}
-                        onChange={(e) => setFormRelatedTo(e.target.value)}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-[10px] font-bold text-slate-700 placeholder-slate-400 focus:outline-none focus:border-violet-500 transition-colors"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-[9.5px] font-bold text-slate-500">Course Preference</label>
-                      <select 
-                        value={formCourse}
-                        onChange={(e) => setFormCourse(e.target.value)}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-[10px] font-bold text-slate-700 focus:outline-none cursor-pointer"
-                      >
-                        <option>B.Tech (CSE)</option>
-                        <option>MBA</option>
-                        <option>BBA</option>
-                        <option>BCA</option>
-                        <option>B.Sc (Data Science)</option>
-                        <option>B.Tech (ECE)</option>
-                      </select>
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-[9.5px] font-bold text-slate-500">Follow Up Type <span className="text-rose-500">*</span></label>
-                      <select 
-                        value={formType}
-                        onChange={(e) => setFormType(e.target.value as any)}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-[10px] font-bold text-slate-700 focus:outline-none cursor-pointer"
-                      >
-                        <option>Phone Call</option>
-                        <option>WhatsApp</option>
-                        <option>Email</option>
-                        <option>SMS</option>
-                      </select>
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-[9.5px] font-bold text-slate-500">Date <span className="text-rose-500">*</span></label>
-                      <input 
-                        type="date" 
-                        required
-                        value={formDate}
-                        onChange={(e) => setFormDate(e.target.value)}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-[10px] font-bold text-slate-700 focus:outline-none"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-[9.5px] font-bold text-slate-500">Time <span className="text-rose-500">*</span></label>
-                      <input 
-                        type="text" 
-                        required
-                        placeholder="e.g. 11:30 AM"
-                        value={formTime}
-                        onChange={(e) => setFormTime(e.target.value)}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-[10px] font-bold text-slate-700 focus:outline-none"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-[9.5px] font-bold text-slate-500">Assigned Staff <span className="text-rose-500">*</span></label>
-                      <select 
-                        value={formAssigned}
-                        onChange={(e) => setFormAssigned(e.target.value)}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-[10px] font-bold text-slate-700 focus:outline-none cursor-pointer"
-                      >
-                        <option>Neha Sharma</option>
-                        <option>Rahul Verma</option>
-                        <option>Pooja Mehta</option>
-                        <option>Vikram Patel</option>
-                      </select>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Section 2: Communication Details */}
-                <div>
-                  <h4 className="font-extrabold text-slate-800 border-b border-slate-50 pb-1.5 text-[11px] uppercase tracking-wider mb-2.5">Communication Details</h4>
-                  <div className="space-y-2">
-                    <div className="grid grid-cols-2 gap-3">
-                      <div className="space-y-1">
-                        <label className="text-[9.5px] font-bold text-slate-500">Status <span className="text-rose-500">*</span></label>
-                        <select 
-                          value={formStatus}
-                          onChange={(e) => setFormStatus(e.target.value as any)}
-                          className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-[10px] font-bold text-slate-700 focus:outline-none cursor-pointer"
-                        >
-                          <option>Pending</option>
-                          <option>Completed</option>
-                          <option>Overdue</option>
-                          <option>Upcoming</option>
-                        </select>
-                      </div>
-                      <div className="space-y-1">
-                        <label className="text-[9.5px] font-bold text-slate-500">Outcome Intent</label>
-                        <select className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-[10px] font-bold text-slate-700 focus:outline-none cursor-pointer">
-                          <option>Very Interested</option>
-                          <option>Interested</option>
-                          <option>Neutral</option>
-                          <option>Not Interested</option>
-                        </select>
-                      </div>
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-[9.5px] font-bold text-slate-500">Notes / Conversation Summary <span className="text-rose-500">*</span></label>
-                      <textarea 
-                        rows={3}
-                        required
-                        placeholder="Enter details of conversation..."
-                        value={formNotes}
-                        onChange={(e) => setFormNotes(e.target.value)}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-[10px] font-bold text-slate-700 placeholder-slate-400 focus:outline-none focus:border-violet-500 transition-colors resize-none"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-              </div>
-
-              {/* Form Save buttons */}
-              <div className="flex justify-end gap-2 pt-4 border-t border-slate-50 mt-4 flex-shrink-0">
-                <button 
-                  type="button" 
-                  onClick={() => setViewMode("list")}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-655 font-bold rounded-lg text-[10px] transition-colors cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button 
-                  type="submit" 
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-[10px] shadow-sm transition-colors cursor-pointer"
-                >
-                  Save Follow Up
-                </button>
-              </div>
-
-            </form>
-
-            {/* Right Column: Tips & Preview */}
-            <div className="w-[280px] flex flex-col gap-3 min-h-0 flex-shrink-0">
-              
-              {/* Quick Tips */}
-              <div className="bg-white border border-slate-100 rounded-2xl p-3 shadow-sm flex-shrink-0">
-                <h3 className="font-extrabold text-[11px] text-slate-800 border-b border-slate-50 pb-1.5 mb-2 flex-shrink-0">Quick Tips</h3>
-                <ul className="space-y-2 text-[10px] text-slate-500 font-medium list-disc list-inside">
-                  <li>Select the correct follow up type to ensure tracking metrics are accurate.</li>
-                  <li>Write clear and concise notes for better transition records.</li>
-                  <li>Schedule the next follow up immediately to keep lead momentum.</li>
-                  <li>Fields marked with <span className="text-rose-500 font-extrabold">*</span> are strictly required.</li>
-                </ul>
-              </div>
-
-              {/* Follow Up Live Preview */}
-              <div className="flex-1 bg-white border border-slate-100 rounded-2xl p-3 shadow-sm flex flex-col min-h-0 overflow-hidden">
-                <h3 className="font-extrabold text-[11px] text-slate-800 border-b border-slate-50 pb-1.5 mb-2.5 flex-shrink-0">Follow Up Preview</h3>
-                <div className="bg-[#f8fafc] border border-slate-150 rounded-xl p-3 flex-grow overflow-y-auto space-y-3">
-                  <div className="flex items-center justify-between border-b border-slate-200/60 pb-2">
-                    <span className="text-[7.5px] font-extrabold text-blue-600 bg-blue-50 border border-blue-100/80 px-1.5 py-0.5 rounded uppercase leading-none">Live Card</span>
-                    <span className="text-[8.5px] font-bold text-slate-400">Preview Mode</span>
-                  </div>
+            {formStep === "form" ? (
+              /* ==================== STEP 1: FORM ENTRY ==================== */
+              <div className="flex-1 bg-white border border-slate-200/80 rounded-2xl p-6 flex flex-col justify-between overflow-y-auto shadow-sm">
+                <div className="space-y-6">
                   
-                  <div className="space-y-2 text-[10.5px]">
-                    <div className="flex justify-between">
-                      <span className="text-slate-450 font-bold">Student:</span>
-                      <span className="font-extrabold text-slate-800 text-right max-w-[140px] truncate">{formName || "---"}</span>
+                  {/* Section 1: Follow Up Info */}
+                  <div>
+                    <h4 className="text-[16px] font-semibold text-slate-850 tracking-wider uppercase border-b border-slate-100 pb-2 mb-4">Follow Up Information</h4>
+                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+                      
+                      <div className="space-y-1.5">
+                        <label className="text-[12px] font-semibold text-slate-700 block">Student / Lead Name <span className="text-rose-500">*</span></label>
+                        <input 
+                          type="text" 
+                          placeholder="Search by name or type..."
+                          value={formName}
+                          onChange={(e) => {
+                            setFormName(e.target.value);
+                            if (formErrors.name) setFormErrors(prev => ({ ...prev, name: "" }));
+                          }}
+                          className={`w-full h-10 border rounded-xl px-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/15 focus:border-[#613AF5] transition-colors ${
+                            formErrors.name ? "border-rose-400 bg-rose-50/10" : "border-slate-200 bg-slate-50/50"
+                          }`}
+                        />
+                        {formErrors.name && <span className="text-[10px] font-bold text-rose-500 block leading-none">{formErrors.name}</span>}
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="text-[12px] font-semibold text-slate-700 block">Student Email <span className="text-rose-500">*</span></label>
+                        <input 
+                          type="email" 
+                          placeholder="Enter email address..."
+                          value={formEmail}
+                          onChange={(e) => {
+                            setFormEmail(e.target.value);
+                            if (formErrors.email) setFormErrors(prev => ({ ...prev, email: "" }));
+                          }}
+                          className={`w-full h-10 border rounded-xl px-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/15 focus:border-[#613AF5] transition-colors ${
+                            formErrors.email ? "border-rose-400 bg-rose-50/10" : "border-slate-200 bg-slate-50/50"
+                          }`}
+                        />
+                        {formErrors.email && <span className="text-[10px] font-bold text-rose-500 block leading-none">{formErrors.email}</span>}
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="text-[12px] font-semibold text-slate-700 block">Contact Number <span className="text-rose-500">*</span></label>
+                        <div className="relative flex items-center">
+                          <span className="absolute left-3.5 text-[14px] text-slate-500 font-semibold font-sans">+91</span>
+                          <input 
+                            type="text" 
+                            placeholder="9876543210"
+                            value={formPhone}
+                            onChange={(e) => {
+                              const digits = e.target.value.replace(/\D/g, "");
+                              if (digits.length <= 10) {
+                                setFormPhone(digits);
+                                if (formErrors.phone) setFormErrors(prev => ({ ...prev, phone: "" }));
+                              }
+                            }}
+                            className={`w-full h-10 border rounded-xl pl-12 pr-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/15 focus:border-[#613AF5] transition-colors font-sans tracking-wide ${
+                              formErrors.phone ? "border-rose-400 bg-rose-50/10" : "border-slate-200 bg-slate-50/50"
+                            }`}
+                          />
+                        </div>
+                        {formErrors.phone && <span className="text-[10px] font-bold text-rose-500 block leading-none">{formErrors.phone}</span>}
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="text-[12px] font-semibold text-slate-700 block">Related To</label>
+                        <input 
+                          type="text" 
+                          placeholder="e.g. ADM-2025-1890"
+                          value={formRelatedTo}
+                          onChange={(e) => setFormRelatedTo(e.target.value)}
+                          className="w-full h-10 border border-slate-200 bg-slate-50/50 rounded-xl px-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/15 focus:border-[#613AF5] transition-colors"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <EduSelect
+                          label="Course Preference"
+                          placeholder="Select course..."
+                          value={formCourse}
+                          options={[
+                            { value: "B.Tech (CSE)", label: "B.Tech (CSE)" },
+                            { value: "MBA", label: "MBA" },
+                            { value: "BBA", label: "BBA" },
+                            { value: "BCA", label: "BCA" },
+                            { value: "B.Sc (Data Science)", label: "B.Sc (Data Science)" },
+                            { value: "B.Tech (ECE)", label: "B.Tech (ECE)" }
+                          ]}
+                          onChange={(val) => setFormCourse(val)}
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <EduSelect
+                          label="Follow Up Type *"
+                          placeholder="Select type..."
+                          value={formType}
+                          options={[
+                            { value: "Phone Call", label: "Phone Call" },
+                            { value: "WhatsApp", label: "WhatsApp" },
+                            { value: "Email", label: "Email" },
+                            { value: "SMS", label: "SMS" }
+                          ]}
+                          onChange={(val) => {
+                            setFormType(val as any);
+                            if (formErrors.type) setFormErrors(prev => ({ ...prev, type: "" }));
+                          }}
+                          error={formErrors.type}
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="text-[12px] font-semibold text-slate-700 block">Date <span className="text-rose-500">*</span></label>
+                        <div className="relative">
+                          <input 
+                            type="date" 
+                            value={formDate}
+                            onChange={(e) => {
+                              setFormDate(e.target.value);
+                              if (formErrors.date) setFormErrors(prev => ({ ...prev, date: "" }));
+                            }}
+                            className={`w-full h-10 border rounded-xl px-3.5 pr-10 text-[14px] text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/15 focus:border-[#613AF5] transition-all ${
+                              formErrors.date ? "border-rose-400 bg-rose-50/10" : "border-slate-200 bg-slate-50/50"
+                            }`}
+                          />
+                        </div>
+                        {formErrors.date && <span className="text-[10px] font-bold text-rose-500 block leading-none">{formErrors.date}</span>}
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="text-[12px] font-semibold text-slate-700 block">Time <span className="text-rose-500">*</span></label>
+                        <div className="relative">
+                          <input 
+                            type="time" 
+                            value={formTime}
+                            onChange={(e) => {
+                              setFormTime(e.target.value);
+                              if (formErrors.time) setFormErrors(prev => ({ ...prev, time: "" }));
+                            }}
+                            className={`w-full h-10 border rounded-xl px-3.5 pr-10 text-[14px] text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/15 focus:border-[#613AF5] transition-all ${
+                              formErrors.time ? "border-rose-400 bg-rose-50/10" : "border-slate-200 bg-slate-50/50"
+                            }`}
+                          />
+                        </div>
+                        {formErrors.time && <span className="text-[10px] font-bold text-rose-500 block leading-none">{formErrors.time}</span>}
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <EduSelect
+                          label="Assigned Staff *"
+                          placeholder="Select assigned counsellor..."
+                          value={formAssigned}
+                          options={[
+                            { value: "Neha Sharma", label: "Neha Sharma" },
+                            { value: "Rahul Verma", label: "Rahul Verma" },
+                            { value: "Pooja Mehta", label: "Pooja Mehta" },
+                            { value: "Vikram Patel", label: "Vikram Patel" }
+                          ]}
+                          onChange={(val) => {
+                            setFormAssigned(val);
+                            if (formErrors.assigned) setFormErrors(prev => ({ ...prev, assigned: "" }));
+                          }}
+                          error={formErrors.assigned}
+                        />
+                      </div>
+
                     </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-450 font-bold">Email:</span>
-                      <span className="font-extrabold text-slate-700 text-right max-w-[140px] truncate">{formEmail || "---"}</span>
+                  </div>
+
+                  {/* Section 2: Communication Details */}
+                  <div>
+                    <h4 className="text-[16px] font-semibold text-slate-855 tracking-wider uppercase border-b border-slate-100 pb-2 mb-4">Communication Details</h4>
+                    <div className="space-y-4">
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                        <div className="space-y-1.5">
+                          <EduSelect
+                            label="Status *"
+                            placeholder="Select status..."
+                            value={formStatus}
+                            options={[
+                              { value: "Pending", label: "Pending" },
+                              { value: "Completed", label: "Completed" },
+                              { value: "Overdue", label: "Overdue" },
+                              { value: "Upcoming", label: "Upcoming" }
+                            ]}
+                            onChange={(val) => {
+                              setFormStatus(val as any);
+                              if (formErrors.status) setFormErrors(prev => ({ ...prev, status: "" }));
+                            }}
+                            error={formErrors.status}
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <EduSelect
+                            label="Outcome Intent"
+                            placeholder="Select intent..."
+                            value={formOutcomeIntent}
+                            options={[
+                              { value: "Very Interested", label: "Very Interested" },
+                              { value: "Interested", label: "Interested" },
+                              { value: "Neutral", label: "Neutral" },
+                              { value: "Not Interested", label: "Not Interested" }
+                            ]}
+                            onChange={(val) => setFormOutcomeIntent(val)}
+                          />
+                        </div>
+                      </div>
+                      
+                      <div className="space-y-1.5">
+                        <label className="text-[12px] font-semibold text-slate-700 block">Notes / Conversation Summary <span className="text-rose-500">*</span></label>
+                        <textarea 
+                          rows={4}
+                          placeholder="Enter details of conversation..."
+                          value={formNotes}
+                          onChange={(e) => {
+                            setFormNotes(e.target.value);
+                            if (formErrors.notes) setFormErrors(prev => ({ ...prev, notes: "" }));
+                          }}
+                          className={`w-full border rounded-xl px-3.5 py-2.5 text-[14px] text-slate-800 placeholder-slate-450 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/15 focus:border-[#613AF5] transition-colors resize-none ${
+                            formErrors.notes ? "border-rose-400 bg-rose-50/10" : "border-slate-200 bg-slate-50/50"
+                          }`}
+                        />
+                        {formErrors.notes && <span className="text-[10px] font-bold text-rose-500 block leading-none">{formErrors.notes}</span>}
+                      </div>
                     </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-450 font-bold">Type:</span>
-                      <span className="font-extrabold text-slate-800">{formType}</span>
+                  </div>
+
+                </div>
+
+                {/* Form Buttons */}
+                <div className="flex justify-end gap-3 pt-5 border-t border-slate-100 mt-6 flex-shrink-0">
+                  <button 
+                    type="button" 
+                    onClick={() => { setViewMode("list"); setFormStep("form"); }}
+                    className="h-11 px-5 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold rounded-xl text-[14px] shadow-xs cursor-pointer transition-all active:scale-95"
+                  >
+                    Cancel
+                  </button>
+                  <button 
+                    type="button" 
+                    onClick={() => {
+                      if (validateStep1()) {
+                        setFormStep("review");
+                      } else {
+                        addToast("Please correct the form fields highlighted in red", "warning");
+                      }
+                    }}
+                    className="h-11 px-6 bg-[#613AF5] hover:bg-[#4f2de8] text-white font-semibold rounded-xl text-[14px] shadow-sm hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center justify-center cursor-pointer"
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            ) : (
+              /* ==================== STEP 2: REVIEW / PREVIEW ==================== */
+              <div className="flex-1 bg-white border border-slate-200/80 rounded-2xl p-6 flex flex-col justify-between overflow-y-auto shadow-sm">
+                <div className="space-y-8">
+                  
+                  {/* Review Section 1: Follow Up Info */}
+                  <div>
+                    <h4 className="text-[16px] font-semibold text-slate-850 tracking-wider uppercase border-b border-slate-100 pb-2 mb-4">Follow Up Information</h4>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4">
+                      
+                      <div className="flex flex-col py-1 border-b border-slate-55">
+                        <span className="text-[12px] font-semibold text-slate-450 uppercase tracking-wide">Student / Lead Name</span>
+                        <span className="text-[14px] font-semibold text-slate-805 mt-0.5">{formName}</span>
+                      </div>
+
+                      <div className="flex flex-col py-1 border-b border-slate-55">
+                        <span className="text-[12px] font-semibold text-slate-455 uppercase tracking-wide">Student Email</span>
+                        <span className="text-[14px] font-semibold text-slate-805 mt-0.5">{formEmail}</span>
+                      </div>
+
+                      <div className="flex flex-col py-1 border-b border-slate-55">
+                        <span className="text-[12px] font-semibold text-slate-455 uppercase tracking-wide">Contact Number</span>
+                        <span className="text-[14px] font-semibold text-slate-805 mt-0.5 font-sans">+91 {formPhone}</span>
+                      </div>
+
+                      <div className="flex flex-col py-1 border-b border-slate-55">
+                        <span className="text-[12px] font-semibold text-slate-455 uppercase tracking-wide">Related To</span>
+                        <span className="text-[14px] font-semibold text-slate-805 mt-0.5">{formRelatedTo || "---"}</span>
+                      </div>
+
+                      <div className="flex flex-col py-1 border-b border-slate-55">
+                        <span className="text-[12px] font-semibold text-slate-455 uppercase tracking-wide">Course Preference</span>
+                        <span className="text-[14px] font-semibold text-slate-855 mt-0.5">{formCourse}</span>
+                      </div>
+
+                      <div className="flex flex-col py-1 border-b border-slate-55">
+                        <span className="text-[12px] font-semibold text-slate-455 uppercase tracking-wide">Follow Up Type</span>
+                        <span className="text-[14px] font-semibold text-slate-805 mt-0.5 flex items-center gap-1.5">
+                          {getTypeIcon(formType)}
+                          <span>{formType}</span>
+                        </span>
+                      </div>
+
+                      <div className="flex flex-col py-1 border-b border-slate-55">
+                        <span className="text-[12px] font-semibold text-slate-455 uppercase tracking-wide">Date</span>
+                        <span className="text-[14px] font-semibold text-slate-805 mt-0.5">{formatDateDisplay(formDate)}</span>
+                      </div>
+
+                      <div className="flex flex-col py-1 border-b border-slate-55">
+                        <span className="text-[12px] font-semibold text-slate-455 uppercase tracking-wide">Time</span>
+                        <span className="text-[14px] font-semibold text-slate-805 mt-0.5 font-sans">{formatTime12h(formTime)}</span>
+                      </div>
+
+                      <div className="flex flex-col py-1 border-b border-slate-55">
+                        <span className="text-[12px] font-semibold text-slate-455 uppercase tracking-wide">Assigned Staff</span>
+                        <span className="text-[14px] font-semibold text-slate-805 mt-0.5">{formAssigned}</span>
+                      </div>
+
                     </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-450 font-bold">Date & Time:</span>
-                      <span className="font-extrabold text-slate-800">{formDate || "---"} at {formTime || "---"}</span>
+                  </div>
+
+                  {/* Review Section 2: Communication Details */}
+                  <div>
+                    <h4 className="text-[16px] font-semibold text-slate-850 tracking-wider uppercase border-b border-slate-100 pb-2 mb-4">Communication Details</h4>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4 mb-4">
+                      
+                      <div className="flex flex-col py-1 border-b border-slate-55">
+                        <span className="text-[12px] font-semibold text-slate-455 uppercase tracking-wide">Status</span>
+                        <div className="mt-1">
+                          <span className={`inline-block px-3 py-0.5 rounded-full text-[12px] font-semibold border ${getStatusStyle(formStatus)}`}>
+                            {formStatus}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col py-1 border-b border-slate-55">
+                        <span className="text-[12px] font-semibold text-slate-455 uppercase tracking-wide">Outcome Intent</span>
+                        <span className="text-[14px] font-semibold text-slate-805 mt-0.5">{formOutcomeIntent}</span>
+                      </div>
+
                     </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-450 font-bold">Assigned:</span>
-                      <span className="font-extrabold text-slate-800">{formAssigned}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-450 font-bold">Status:</span>
-                      <span className={`px-1.5 py-0.5 rounded text-[8px] font-extrabold border ${getStatusStyle(formStatus)}`}>
-                        {formStatus}
-                      </span>
-                    </div>
-                    
-                    <div className="border-t border-slate-200/60 pt-2 space-y-1">
-                      <span className="text-slate-450 font-bold block">Conversation Notes:</span>
-                      <p className="text-[10px] text-slate-500 font-medium italic leading-relaxed bg-white border border-slate-100 rounded-lg p-2 min-h-12">
-                        {formNotes || "No conversation summary details typed yet..."}
+
+                    <div className="flex flex-col bg-slate-50 border border-slate-150 p-4 rounded-xl mt-4">
+                      <span className="text-[12px] font-semibold text-slate-455 uppercase tracking-wide">Notes / Conversation Summary</span>
+                      <p className="text-[14px] text-slate-700 leading-relaxed font-medium italic mt-1.5 whitespace-pre-line">
+                        {formNotes}
                       </p>
                     </div>
                   </div>
+
+                </div>
+
+                {/* Review Action Buttons */}
+                <div className="flex justify-end gap-3 pt-5 border-t border-slate-100 mt-6 flex-shrink-0 font-sans">
+                  <button 
+                    type="button" 
+                    onClick={() => setFormStep("form")}
+                    className="h-11 px-5 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold rounded-xl text-[14px] shadow-xs cursor-pointer transition-all active:scale-95"
+                  >
+                    Edit
+                  </button>
+                  <button 
+                    type="button" 
+                    disabled={isSaving}
+                    onClick={() => handleSaveFollowUp()}
+                    className="h-11 px-6 bg-[#613AF5] hover:bg-[#4f2de8] text-white font-semibold rounded-xl text-[14px] shadow-sm hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center justify-center cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {isSaving ? "Saving Follow Up..." : "Save Follow Up"}
+                  </button>
                 </div>
               </div>
-
-              {/* Need Help */}
-              <div className="bg-gradient-to-tr from-violet-600 to-indigo-600 text-white rounded-2xl p-3 shadow-md flex items-center justify-between flex-shrink-0">
-                <div className="space-y-0.5">
-                  <h4 className="font-extrabold text-[11px] leading-tight">Need Help?</h4>
-                  <p className="text-[9.5px] text-white/80 font-medium leading-none">Learn how to manage follow ups.</p>
-                </div>
-                <button onClick={() => addToast("Help Center link clicked", "info")} className="bg-white/20 hover:bg-white/30 text-white text-[9.5px] font-extrabold px-2.5 py-1.5 rounded-lg border border-white/10 transition-colors">
-                  FAQ
-                </button>
-              </div>
-
-            </div>
+            )}
 
           </div>
 
         </div>
-      )}
-
-      {/* POPUP MODALS */}
+      )}{/* POPUP MODALS */}
       {/* View Follow Up Modal */}
       {viewPopupItem && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-[150] flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-100 w-full max-w-md shadow-xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-[150] flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-100 w-full max-w-2xl shadow-xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
             {/* Header */}
-            <div className="flex justify-between items-center px-4 py-3 bg-slate-50 border-b border-slate-100">
-              <div>
-                <span className="text-[9px] font-extrabold text-blue-600 bg-blue-50 border border-blue-100 px-2 py-0.5 rounded-full">{viewPopupItem.id}</span>
-                <h3 className="text-[12.5px] font-bold text-slate-800 mt-1">Follow Up Details</h3>
+            <div className="flex justify-between items-center px-6 py-4 bg-slate-50 border-b border-slate-100 flex-shrink-0">
+              <div className="flex items-center gap-2.5">
+                <h3 className="text-[16px] font-bold text-slate-800">Follow Up Details</h3>
+                <span className="text-[10px] font-semibold text-blue-600 bg-blue-50 border border-blue-100 px-2.5 py-0.5 rounded-full">{viewPopupItem.id}</span>
               </div>
               <button onClick={() => setViewPopupItem(null)} className="p-1 rounded-lg hover:bg-slate-200 text-slate-400 hover:text-slate-600 cursor-pointer transition-colors">
-                <X className="w-4 h-4" />
+                <X className="w-4.5 h-4.5" />
               </button>
             </div>
-            {/* Content */}
-            <div className="p-4 space-y-3.5 text-[10px] overflow-y-auto max-h-[350px]">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-slate-450 font-bold uppercase tracking-wider text-[8px] block">Student Name</label>
-                  <span className="text-slate-800 font-extrabold text-[11px] block mt-0.5">{viewPopupItem.name}</span>
+            {/* Content (Scrollable) */}
+            <div className="p-6 space-y-6 overflow-y-auto max-h-[calc(85vh-120px)]">
+              {/* Profile Card Header */}
+              <div className="flex items-center gap-4 bg-slate-50/50 p-4 rounded-2xl border border-slate-100">
+                <div className={`w-12 h-12 rounded-2xl border ${getAvatarStyle(viewPopupItem.name)} flex items-center justify-center text-[16px] font-bold shadow-sm`}>
+                  {viewPopupItem.avatar}
                 </div>
-                <div>
-                  <label className="text-slate-450 font-bold uppercase tracking-wider text-[8px] block">Follow Up ID</label>
-                  <span className="text-slate-700 font-bold block mt-0.5">{viewPopupItem.id}</span>
+                <div className="leading-tight">
+                  <h4 className="text-[16px] font-bold text-slate-800">{viewPopupItem.name}</h4>
+                  <span className="text-slate-500 text-[12px] font-medium mt-0.5 block">{viewPopupItem.course} Interested</span>
                 </div>
-                <div className="col-span-2">
-                  <div className="grid grid-cols-2 gap-2 bg-slate-50/50 p-2 rounded-xl border border-slate-100">
-                    <div>
-                      <label className="text-slate-400 font-bold text-[8px] block">Email</label>
-                      <span className="text-slate-700 font-bold text-[9.5px] truncate block mt-0.5">{viewPopupItem.email}</span>
+              </div>
+
+              {/* Info sections in grid */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                
+                {/* Left side: Contact Info & Status */}
+                <div className="space-y-5">
+                  <div className="bg-slate-50/30 p-4 rounded-xl border border-slate-100 space-y-3.5">
+                    <h5 className="text-[11px] font-extrabold text-[#613AF5] uppercase tracking-wider">Contact Information</h5>
+                    <div className="space-y-2">
+                      <div>
+                        <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide">Email Address</span>
+                        <span className="text-[13px] font-semibold text-slate-700 block mt-0.5 truncate">{viewPopupItem.email}</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide">Contact Number</span>
+                        <span className="text-[13px] font-semibold text-slate-700 block mt-0.5 font-sans">+91 {viewPopupItem.phone}</span>
+                      </div>
                     </div>
-                    <div>
-                      <label className="text-slate-400 font-bold text-[8px] block">Phone</label>
-                      <span className="text-slate-700 font-bold text-[9.5px] block mt-0.5">{viewPopupItem.phone}</span>
+                  </div>
+
+                  <div className="bg-slate-50/30 p-4 rounded-xl border border-slate-100 space-y-3.5">
+                    <h5 className="text-[11px] font-extrabold text-[#613AF5] uppercase tracking-wider">Assignment & Status</h5>
+                    <div className="space-y-3">
+                      <div>
+                        <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide block">Assigned Counsellor</span>
+                        <div className="flex items-center gap-2 mt-1">
+                          <div className={`w-6 h-6 rounded-full border ${getAvatarStyle(viewPopupItem.assignedTo)} flex items-center justify-center text-[9px] font-bold shadow-xs`}>
+                            {viewPopupItem.staffAvatar}
+                          </div>
+                          <span className="text-slate-700 font-semibold text-[13px]">{viewPopupItem.assignedTo}</span>
+                        </div>
+                      </div>
+                      <div>
+                        <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide block">Current Status</span>
+                        <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border inline-block mt-1 ${getStatusStyle(viewPopupItem.status)}`}>
+                          {viewPopupItem.status}
+                        </span>
+                      </div>
                     </div>
                   </div>
                 </div>
-                <div>
-                  <label className="text-slate-455 font-bold uppercase tracking-wider text-[8px] block">Type / Channel</label>
-                  <span className="text-slate-700 font-bold mt-0.5 flex items-center gap-1.5">
-                    {getTypeIcon(viewPopupItem.type)} {viewPopupItem.type}
-                  </span>
+
+                {/* Right side: Follow Up Info */}
+                <div className="bg-slate-50/30 p-4 rounded-xl border border-slate-100 space-y-3.5">
+                  <h5 className="text-[11px] font-extrabold text-[#613AF5] uppercase tracking-wider">Follow Up Information</h5>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="col-span-2">
+                      <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide">Type / Channel</span>
+                      <span className="text-slate-700 font-semibold text-[13px] mt-0.5 flex items-center gap-1.5">
+                        {getTypeIcon(viewPopupItem.type)} {viewPopupItem.type}
+                      </span>
+                    </div>
+                    <div className="col-span-2">
+                      <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide">Related To</span>
+                      <span className="text-slate-700 font-semibold text-[13px] block mt-0.5">{viewPopupItem.relatedTo || "---"}</span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide">Scheduled Date</span>
+                      <span className="text-slate-700 font-semibold text-[13px] block mt-0.5">{viewPopupItem.date}</span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide">Scheduled Time</span>
+                      <span className="text-slate-700 font-semibold text-[13px] block mt-0.5 font-sans">{viewPopupItem.time}</span>
+                    </div>
+                  </div>
                 </div>
-                <div>
-                  <label className="text-slate-455 font-bold uppercase tracking-wider text-[8px] block">Related To</label>
-                  <span className="text-slate-700 font-bold block mt-0.5">{viewPopupItem.relatedTo}</span>
-                </div>
-                <div>
-                  <label className="text-slate-455 font-bold uppercase tracking-wider text-[8px] block">Course Interested</label>
-                  <span className="text-slate-700 font-bold block mt-0.5">{viewPopupItem.course}</span>
-                </div>
-                <div>
-                  <label className="text-slate-455 font-bold uppercase tracking-wider text-[8px] block">Schedule Date & Time</label>
-                  <span className="text-slate-750 font-semibold block mt-0.5">{viewPopupItem.date} at {viewPopupItem.time}</span>
-                </div>
-                <div>
-                  <label className="text-slate-455 font-bold uppercase tracking-wider text-[8px] block">Assigned Counsellor</label>
-                  <span className="text-slate-700 font-bold block mt-0.5">{viewPopupItem.assignedTo}</span>
-                </div>
-                <div>
-                  <label className="text-slate-455 font-bold uppercase tracking-wider text-[8px] block">Status</label>
-                  <span className={`px-2 py-0.5 rounded text-[8.5px] font-bold border inline-block mt-0.5 ${getStatusStyle(viewPopupItem.status)}`}>
-                    {viewPopupItem.status}
-                  </span>
-                </div>
+
+              </div>
+
+              {/* Conversation summary */}
+              <div className="bg-slate-50/30 p-4 rounded-xl border border-slate-100 space-y-2">
+                <span className="text-[11px] font-extrabold text-[#613AF5] uppercase tracking-wider block">Notes / Conversation Summary</span>
+                <p className="text-[13px] text-slate-700 font-medium leading-relaxed italic whitespace-pre-line mt-1 bg-white p-3 rounded-lg border border-slate-100">
+                  {viewPopupItem.remarks || "No conversation summary notes added yet."}
+                </p>
               </div>
             </div>
             {/* Footer */}
-            <div className="bg-slate-50 border-t border-slate-100 px-4 py-2.5 flex justify-end">
-              <button onClick={() => setViewPopupItem(null)} className="px-4 py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold rounded-lg cursor-pointer transition-colors text-[10px]">
+            <div className="bg-slate-50 border-t border-slate-100 px-6 py-4 flex justify-end flex-shrink-0">
+              <button onClick={() => setViewPopupItem(null)} className="h-10 px-5 bg-slate-200 hover:bg-slate-300 text-slate-700 font-semibold rounded-xl cursor-pointer transition-colors text-[13px] active:scale-95">
                 Close
               </button>
             </div>
@@ -1472,161 +1709,250 @@ export default function FollowUpsPage() {
 
       {/* Edit Follow Up Modal */}
       {editPopupItem && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-[150] flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-100 w-full max-w-md shadow-xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-[150] flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-100 w-full max-w-2xl shadow-xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
             {/* Header */}
-            <div className="flex justify-between items-center px-4 py-3 bg-slate-50 border-b border-slate-100">
-              <div>
-                <span className="text-[9px] font-extrabold text-blue-600 bg-blue-50 border border-blue-100 px-2 py-0.5 rounded-full">{editPopupItem.id}</span>
-                <h3 className="text-[12.5px] font-bold text-slate-800 mt-1">Edit Follow Up Details</h3>
+            <div className="flex justify-between items-center px-6 py-4 bg-slate-50 border-b border-slate-100 flex-shrink-0">
+              <div className="flex items-center gap-2.5">
+                <h3 className="text-[16px] font-bold text-slate-800">Edit Follow Up Details</h3>
+                <span className="text-[10px] font-semibold text-blue-600 bg-blue-50 border border-blue-100 px-2.5 py-0.5 rounded-full">{editPopupItem.id}</span>
               </div>
               <button onClick={() => setEditPopupItem(null)} className="p-1 rounded-lg hover:bg-slate-200 text-slate-400 hover:text-slate-600 cursor-pointer transition-colors">
-                <X className="w-4 h-4" />
+                <X className="w-4.5 h-4.5" />
               </button>
             </div>
-            {/* Content */}
+            {/* Content (Scrollable form) */}
             <form onSubmit={async (e) => {
               e.preventDefault();
               try {
-                const { error } = await supabase
+                // Determine lead ID
+                let leadId = editPopupItem.lead_id;
+                if (!leadId) {
+                  // Search lead
+                  const { data: existingLeads } = await supabase
+                    .from("leads")
+                    .select("id")
+                    .or(`email.eq.${editPopupItem.email.trim()},phone.eq.${editPopupItem.phone.trim()}`)
+                    .limit(1);
+
+                  if (existingLeads && existingLeads.length > 0) {
+                    leadId = existingLeads[0].id;
+                  } else {
+                    const { data: newLead } = await supabase
+                      .from("leads")
+                      .insert({
+                        name: editPopupItem.name.trim(),
+                        email: editPopupItem.email.trim(),
+                        phone: editPopupItem.phone.trim(),
+                        course: editPopupItem.course,
+                        counsellor: editPopupItem.assignedTo,
+                        status: "Follow up"
+                      })
+                      .select("id")
+                      .single();
+
+                    if (newLead) leadId = newLead.id;
+                  }
+                }
+
+                // Update lead details
+                if (leadId) {
+                  await supabase
+                    .from("leads")
+                    .update({
+                      name: editPopupItem.name.trim(),
+                      email: editPopupItem.email.trim(),
+                      phone: editPopupItem.phone.trim(),
+                      course: editPopupItem.course,
+                      counsellor: editPopupItem.assignedTo
+                    })
+                    .eq("id", leadId);
+                }
+
+                // Combine date & time into scheduled_at timestamptz
+                let finalScheduledAt = new Date().toISOString();
+                const combined = `${editPopupItem.date} ${editPopupItem.time}`;
+                const parsedDateObj = new Date(combined);
+                if (!isNaN(parsedDateObj.getTime())) {
+                  finalScheduledAt = parsedDateObj.toISOString();
+                } else {
+                  const parsedOnlyDate = new Date(editPopupItem.date);
+                  if (!isNaN(parsedOnlyDate.getTime())) {
+                    finalScheduledAt = parsedOnlyDate.toISOString();
+                  }
+                }
+
+                // Update follow_up record
+                const { error: followUpErr } = await supabase
                   .from("follow_ups")
                   .update({
-                    name: editPopupItem.name,
-                    email: editPopupItem.email,
-                    phone: editPopupItem.phone,
+                    lead_id: leadId,
                     type: editPopupItem.type,
-                    related_to: editPopupItem.relatedTo,
-                    course: editPopupItem.course,
                     status: editPopupItem.status,
-                    date: editPopupItem.date,
-                    time: editPopupItem.time,
-                    assigned_to: editPopupItem.assignedTo
+                    scheduled_at: finalScheduledAt,
+                    remarks: (editPopupItem.remarks || "").trim()
                   })
                   .eq("id", editPopupItem.id);
 
-                if (error) throw error;
-                addToast(`Follow Up ${editPopupItem.id} updated!`, "success");
+                if (followUpErr) throw followUpErr;
+                addToast(`Follow Up details updated successfully!`, "success");
+                fetchFollowUps(); // Refresh table
               } catch (err: any) {
                 addToast(`Error updating follow up: ${err.message}`, "error");
               }
               setEditPopupItem(null);
-            }} className="p-4 space-y-3 text-[10px] overflow-y-auto max-h-[360px]">
-              <div className="space-y-1">
-                <label className="font-bold text-slate-600">Student Name</label>
-                <input
-                  type="text"
-                  value={editPopupItem.name}
-                  onChange={(e) => setEditPopupItem({ ...editPopupItem, name: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 focus:outline-none focus:border-blue-500"
-                  required
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-600">Email Address</label>
-                  <input
-                    type="email"
-                    value={editPopupItem.email}
-                    onChange={(e) => setEditPopupItem({ ...editPopupItem, email: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 focus:outline-none focus:border-blue-500"
-                    required
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-600">Contact Number</label>
-                  <input
-                    type="text"
-                    value={editPopupItem.phone}
-                    onChange={(e) => setEditPopupItem({ ...editPopupItem, phone: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 focus:outline-none focus:border-blue-500"
-                    required
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-600">Type / Channel</label>
-                  <select
-                    value={editPopupItem.type}
-                    onChange={(e) => setEditPopupItem({ ...editPopupItem, type: e.target.value as any })}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-slate-655 font-bold focus:outline-none focus:border-blue-500 cursor-pointer"
-                  >
-                    <option value="Phone Call">Phone Call</option>
-                    <option value="Email">Email</option>
-                    <option value="WhatsApp">WhatsApp</option>
-                    <option value="SMS">SMS</option>
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-600">Related To</label>
-                  <input
-                    type="text"
-                    value={editPopupItem.relatedTo}
-                    onChange={(e) => setEditPopupItem({ ...editPopupItem, relatedTo: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 focus:outline-none focus:border-blue-500"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-600">Course Interested</label>
-                  <input
-                    type="text"
-                    value={editPopupItem.course}
-                    onChange={(e) => setEditPopupItem({ ...editPopupItem, course: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 focus:outline-none focus:border-blue-500"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-600">Status</label>
-                  <select
-                    value={editPopupItem.status}
-                    onChange={(e) => setEditPopupItem({ ...editPopupItem, status: e.target.value as any })}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-slate-655 font-bold focus:outline-none focus:border-blue-500 cursor-pointer"
-                  >
-                    <option value="Completed">Completed</option>
-                    <option value="Pending">Pending</option>
-                    <option value="Overdue">Overdue</option>
-                    <option value="Upcoming">Upcoming</option>
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-600">Follow Up Date</label>
-                  <input
-                    type="text"
-                    value={editPopupItem.date}
-                    onChange={(e) => setEditPopupItem({ ...editPopupItem, date: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 focus:outline-none focus:border-blue-500"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-600">Time</label>
-                  <input
-                    type="text"
-                    value={editPopupItem.time}
-                    onChange={(e) => setEditPopupItem({ ...editPopupItem, time: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 focus:outline-none focus:border-blue-500"
-                  />
+            }} className="p-6 space-y-6 overflow-y-auto max-h-[calc(85vh-120px)] text-[13px]">
+              
+              {/* Form Section 1: Lead Details */}
+              <div className="space-y-4">
+                <h4 className="text-[12px] font-extrabold text-[#613AF5] uppercase tracking-wider border-b border-slate-100 pb-1.5">Lead Details</h4>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="space-y-1">
+                    <label className="font-semibold text-slate-700 block">Student Name *</label>
+                    <input
+                      type="text"
+                      value={editPopupItem.name}
+                      onChange={(e) => setEditPopupItem({ ...editPopupItem, name: e.target.value })}
+                      className="w-full h-10 bg-slate-50 border border-slate-200 rounded-xl px-3.5 text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/15 focus:border-[#613AF5] transition-colors"
+                      required
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="font-semibold text-slate-700 block">Email Address *</label>
+                    <input
+                      type="email"
+                      value={editPopupItem.email}
+                      onChange={(e) => setEditPopupItem({ ...editPopupItem, email: e.target.value })}
+                      className="w-full h-10 bg-slate-50 border border-slate-200 rounded-xl px-3.5 text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/15 focus:border-[#613AF5] transition-colors"
+                      required
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="font-semibold text-slate-700 block">Contact Number *</label>
+                    <input
+                      type="text"
+                      value={editPopupItem.phone}
+                      onChange={(e) => setEditPopupItem({ ...editPopupItem, phone: e.target.value })}
+                      className="w-full h-10 bg-slate-50 border border-slate-200 rounded-xl px-3.5 text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/15 focus:border-[#613AF5] transition-colors font-sans"
+                      required
+                    />
+                  </div>
                 </div>
               </div>
-              <div className="space-y-1">
-                <label className="font-bold text-slate-600">Assigned Counsellor</label>
-                <select
-                  value={editPopupItem.assignedTo}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    const initials = val.split(" ").map(w => w[0]).join("").toUpperCase();
-                    setEditPopupItem({ ...editPopupItem, assignedTo: val, staffAvatar: initials });
-                  }}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-slate-655 font-bold focus:outline-none focus:border-blue-500 cursor-pointer"
-                >
-                  <option value="Neha Sharma">Neha Sharma</option>
-                  <option value="Rahul Verma">Rahul Verma</option>
-                  <option value="Pooja Mehta">Pooja Mehta</option>
-                  <option value="Vikram Patel">Vikram Patel</option>
-                </select>
+
+              {/* Form Section 2: Follow Up Info */}
+              <div className="space-y-4">
+                <h4 className="text-[12px] font-extrabold text-[#613AF5] uppercase tracking-wider border-b border-slate-100 pb-1.5">Follow Up Details</h4>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="space-y-1">
+                    <label className="font-semibold text-slate-700 block">Type / Channel *</label>
+                    <select
+                      value={editPopupItem.type}
+                      onChange={(e) => setEditPopupItem({ ...editPopupItem, type: e.target.value as any })}
+                      className="w-full h-10 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/15 focus:border-[#613AF5] transition-all cursor-pointer font-semibold text-[13px]"
+                    >
+                      <option value="Phone Call">Phone Call</option>
+                      <option value="Email">Email</option>
+                      <option value="WhatsApp">WhatsApp</option>
+                      <option value="SMS">SMS</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="font-semibold text-slate-700 block">Related To</label>
+                    <input
+                      type="text"
+                      value={editPopupItem.relatedTo}
+                      onChange={(e) => setEditPopupItem({ ...editPopupItem, relatedTo: e.target.value })}
+                      className="w-full h-10 bg-slate-50 border border-slate-200 rounded-xl px-3.5 text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/15 focus:border-[#613AF5] transition-colors"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="font-semibold text-slate-700 block">Course Interested *</label>
+                    <input
+                      type="text"
+                      value={editPopupItem.course}
+                      onChange={(e) => setEditPopupItem({ ...editPopupItem, course: e.target.value })}
+                      className="w-full h-10 bg-slate-50 border border-slate-200 rounded-xl px-3.5 text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/15 focus:border-[#613AF5] transition-colors"
+                      required
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="font-semibold text-slate-700 block">Status *</label>
+                    <select
+                      value={editPopupItem.status}
+                      onChange={(e) => setEditPopupItem({ ...editPopupItem, status: e.target.value as any })}
+                      className="w-full h-10 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/15 focus:border-[#613AF5] transition-all cursor-pointer font-semibold text-[13px]"
+                    >
+                      <option value="Completed">Completed</option>
+                      <option value="Pending">Pending</option>
+                      <option value="Overdue">Overdue</option>
+                      <option value="Upcoming">Upcoming</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="font-semibold text-slate-700 block">Follow Up Date *</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. 17 Aug 2026"
+                      value={editPopupItem.date}
+                      onChange={(e) => setEditPopupItem({ ...editPopupItem, date: e.target.value })}
+                      className="w-full h-10 bg-slate-50 border border-slate-200 rounded-xl px-3.5 text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/15 focus:border-[#613AF5] transition-colors"
+                      required
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="font-semibold text-slate-700 block">Time *</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. 10:30 AM"
+                      value={editPopupItem.time}
+                      onChange={(e) => setEditPopupItem({ ...editPopupItem, time: e.target.value })}
+                      className="w-full h-10 bg-slate-50 border border-slate-200 rounded-xl px-3.5 text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/15 focus:border-[#613AF5] transition-colors"
+                      required
+                    />
+                  </div>
+                </div>
               </div>
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 -mx-4 -mb-4 mt-4 px-4 py-2.5 bg-slate-50">
-                <button type="button" onClick={() => setEditPopupItem(null)} className="px-3.5 py-1.5 border border-slate-200 hover:bg-slate-100 text-slate-655 font-bold rounded-lg cursor-pointer text-[9.5px]">
+
+              {/* Form Section 3: Assignment & Notes */}
+              <div className="space-y-4">
+                <h4 className="text-[12px] font-extrabold text-[#613AF5] uppercase tracking-wider border-b border-slate-100 pb-1.5">Assignment & Notes</h4>
+                <div className="grid grid-cols-1 gap-4">
+                  <div className="space-y-1">
+                    <label className="font-semibold text-slate-700 block">Assigned Counsellor *</label>
+                    <select
+                      value={editPopupItem.assignedTo}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        const initials = val.split(" ").map(w => w[0]).join("").toUpperCase();
+                        setEditPopupItem({ ...editPopupItem, assignedTo: val, staffAvatar: initials });
+                      }}
+                      className="w-full h-10 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/15 focus:border-[#613AF5] transition-all cursor-pointer font-semibold text-[13px]"
+                    >
+                      <option value="Neha Sharma">Neha Sharma</option>
+                      <option value="Rahul Verma">Rahul Verma</option>
+                      <option value="Pooja Mehta">Pooja Mehta</option>
+                      <option value="Vikram Patel">Vikram Patel</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="font-semibold text-slate-700 block">Notes / Conversation Summary</label>
+                    <textarea
+                      rows={3}
+                      value={editPopupItem.remarks || ""}
+                      onChange={(e) => setEditPopupItem({ ...editPopupItem, remarks: e.target.value })}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/15 focus:border-[#613AF5] transition-colors resize-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Action Buttons inside footer */}
+              <div className="flex justify-end gap-3 pt-4 border-t border-slate-100 -mx-6 -mb-6 mt-6 px-6 py-4 bg-slate-50">
+                <button type="button" onClick={() => setEditPopupItem(null)} className="h-10 px-5 border border-slate-200 hover:bg-slate-150 text-slate-700 font-semibold rounded-xl cursor-pointer text-[13px] active:scale-95 bg-white transition-all">
                   Cancel
                 </button>
-                <button type="submit" className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg cursor-pointer text-[9.5px]">
+                <button type="submit" className="h-10 px-6 bg-[#613AF5] hover:bg-[#4f2de8] text-white font-semibold rounded-xl cursor-pointer text-[13px] hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center justify-center">
                   Save Changes
                 </button>
               </div>
@@ -1634,7 +1960,6 @@ export default function FollowUpsPage() {
           </div>
         </div>
       )}
-
       <CSVImporter
         isOpen={isImportOpen}
         onClose={() => setIsImportOpen(false)}

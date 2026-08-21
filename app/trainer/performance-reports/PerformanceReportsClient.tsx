@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { useUIStore } from '@/store/uiStore';
 import { useRouter } from 'next/navigation';
 import { cn } from '@/lib/utils/cn';
 import {
@@ -62,7 +61,6 @@ const iconMap: Record<KPIIconName, LucideIcon> = {
 export default function PerformanceReportsClient({ response }: PerformanceReportsClientProps) {
   const router = useRouter();
   const [isMounted, setIsMounted] = useState(false);
-  const { sidebarOpen } = useUIStore();
 
   const dashboard = response.data;
 

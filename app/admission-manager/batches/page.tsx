@@ -1,23 +1,64 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
+import Link from "next/link";
 import {
   Layers,
   Search,
   Plus,
   Edit2,
   Trash2,
-  Users,
+  Info,
   CheckCircle2,
   Calendar,
-  Clock,
   BookOpen,
   UserCheck,
   Check,
   X,
-  Filter
+  Clock,
+  Users,
+  ChevronRight,
+  MoreVertical,
+  ChevronDown
 } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
+
+const formatTimeTo12Hour = (time24: string): string => {
+  if (!time24) return "";
+  const [hourStr, minStr] = time24.split(":");
+  let hour = parseInt(hourStr);
+  const minute = minStr;
+  const ampm = hour >= 12 ? "PM" : "AM";
+  hour = hour % 12;
+  hour = hour ? hour : 12;
+  const hourFormatted = hour < 10 ? `0${hour}` : `${hour}`;
+  return `${hourFormatted}:${minute} ${ampm}`;
+};
+
+const parseTimeTo24Hour = (time12: string): string => {
+  if (!time12) return "";
+  // Handles formats like 10:00 AM, 2:00 PM, 02:00 PM
+  const match = time12.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+  if (!match) return "";
+  let hour = parseInt(match[1]);
+  const minute = match[2];
+  const ampm = match[3].toUpperCase();
+  if (ampm === "PM" && hour < 12) hour += 12;
+  if (ampm === "AM" && hour === 12) hour = 0;
+  const hourStr = hour < 10 ? `0${hour}` : `${hour}`;
+  return `${hourStr}:${minute}`;
+};
+
+const parseTimingRange = (timingStr: string): { start: string; end: string } => {
+  if (!timingStr) return { start: "10:00", end: "12:00" };
+  const parts = timingStr.split(/[-–]/);
+  if (parts.length < 2) return { start: "10:00", end: "12:00" };
+  return {
+    start: parseTimeTo24Hour(parts[0].trim()),
+    end: parseTimeTo24Hour(parts[1].trim())
+  };
+};
+
 
 interface Batch {
   id: string;
@@ -50,6 +91,119 @@ const AVAILABLE_COURSES = [
   "Cloud Computing"
 ];
 
+interface CustomSelectProps {
+  label: string;
+  value: string;
+  options: string[];
+  isOpen: boolean;
+  onToggle: () => void;
+  onClose: () => void;
+  onChange: (val: string) => void;
+  required?: boolean;
+}
+
+const CustomSelect: React.FC<CustomSelectProps> = ({
+  label,
+  value,
+  options,
+  isOpen,
+  onToggle,
+  onClose,
+  onChange,
+  required = false
+}) => {
+  const [focusedIndex, setFocusedIndex] = useState(-1);
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      if (!isOpen) {
+        onToggle();
+        setFocusedIndex(options.indexOf(value));
+      } else {
+        if (focusedIndex >= 0 && focusedIndex < options.length) {
+          onChange(options[focusedIndex]);
+        }
+        onClose();
+      }
+    } else if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (!isOpen) {
+        onToggle();
+        setFocusedIndex(0);
+      } else {
+        setFocusedIndex((prev) => (prev + 1) % options.length);
+      }
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!isOpen) {
+        onToggle();
+        setFocusedIndex(options.length - 1);
+      } else {
+        setFocusedIndex((prev) => (prev - 1 + options.length) % options.length);
+      }
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      onClose();
+    }
+  };
+
+  return (
+    <div className="relative">
+      <label className="block text-slate-500 mb-1">
+        {label} {required && "*"}
+      </label>
+      <button
+        type="button"
+        onClick={(e) => {
+          e.preventDefault();
+          onToggle();
+        }}
+        onKeyDown={handleKeyDown}
+        className="w-full h-[38px] px-3 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 bg-white flex items-center justify-between text-left cursor-pointer text-slate-800 font-semibold text-xs"
+        aria-haspopup="listbox"
+        aria-expanded={isOpen}
+      >
+        <span>{value}</span>
+        <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`} />
+      </button>
+
+      {isOpen && (
+        <>
+          {/* Backdrop to close dropdown on click outside */}
+          <div className="fixed inset-0 z-[40]" onClick={onClose} />
+          <ul
+            className="absolute left-0 right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-lg py-1 z-[50] max-h-48 overflow-y-auto animate-in fade-in slide-in-from-top-1 duration-100"
+            role="listbox"
+          >
+            {options.map((option, idx) => (
+              <li
+                key={option}
+                role="option"
+                aria-selected={value === option}
+                onClick={() => {
+                  onChange(option);
+                  onClose();
+                }}
+                className={`px-3 py-2 text-xs font-semibold cursor-pointer flex items-center justify-between transition-colors ${
+                  value === option
+                    ? "bg-violet-50 text-[#613AF5]"
+                    : focusedIndex === idx
+                    ? "bg-slate-50 text-slate-900"
+                    : "text-slate-700 hover:bg-slate-50 hover:text-slate-900"
+                }`}
+              >
+                <span>{option}</span>
+                {value === option && <Check className="w-3.5 h-3.5 text-[#613AF5]" />}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+};
+
 export default function AdmissionManagerBatchesPage() {
   const [batches, setBatches] = useState<Batch[]>([]);
   const [loading, setLoading] = useState(true);
@@ -71,8 +225,15 @@ export default function AdmissionManagerBatchesPage() {
   const [formEndDate, setFormEndDate] = useState("");
   const [formStudents, setFormStudents] = useState("0");
   const [formMaxSeats, setFormMaxSeats] = useState("30");
-  const [formTiming, setFormTiming] = useState("10:00 AM - 12:00 PM");
+  const [formTimingStart, setFormTimingStart] = useState("10:00");
+  const [formTimingEnd, setFormTimingEnd] = useState("12:00");
   const [formStatus, setFormStatus] = useState<"Active" | "Upcoming" | "Completed">("Upcoming");
+
+  // Row actions menu dropdown toggle
+  const [activeActionsId, setActiveActionsId] = useState<string | null>(null);
+
+  // Single open dropdown state to coordinate closing other dropdowns
+  const [openDropdown, setOpenDropdown] = useState<"course" | "trainer" | "status" | null>(null);
 
   const triggerToast = (msg: string) => {
     setToastMsg(msg);
@@ -89,69 +250,25 @@ export default function AdmissionManagerBatchesPage() {
 
       if (error) console.warn("Fetch batches notice:", error);
 
-      if (data && data.length > 0) {
+      if (data) {
         setBatches(
           data.map((b: any, idx: number) => ({
             id: b.id || `BTC-${idx + 1}`,
-            name: b.name || b.batch_name || "Batch Name",
+            name: b.title || b.name || b.batch_name || "Batch Name",
             code: b.code || b.batch_code || `BTC-${idx + 101}`,
             course: b.course || "Full Stack Web Development",
-            trainer: b.trainer || b.trainer_name || "Priya Mehta",
+            trainer: b.instructor_name || b.trainer || b.trainer_name || "Priya Mehta",
             branch: b.branch || "New Delhi Branch",
             startDate: b.start_date || "2026-08-01",
             endDate: b.end_date || "2026-11-30",
             students: b.students_count || b.students || 0,
-            maxSeats: b.max_seats || 30,
-            timing: b.timing || "10:00 AM - 12:00 PM",
+            maxSeats: b.max_seats || b.max_students || 30,
+            timing: b.schedule_time || b.timing || "10:00 AM - 12:00 PM",
             status: b.status || "Upcoming"
           }))
         );
       } else {
-        // Default preset data if table is empty
-        setBatches([
-          {
-            id: "BTC-101",
-            name: "Full Stack Web Dev - Batch 4",
-            code: "FSWD-B4",
-            course: "Full Stack Web Development",
-            trainer: "Priya Mehta",
-            branch: "New Delhi Branch",
-            startDate: "2026-08-01",
-            endDate: "2026-11-30",
-            students: 24,
-            maxSeats: 30,
-            timing: "10:00 AM - 12:00 PM",
-            status: "Active"
-          },
-          {
-            id: "BTC-102",
-            name: "Data Science & AI - Batch 2",
-            code: "DSAI-B2",
-            course: "Data Science & AI",
-            trainer: "Kavita Joshi",
-            branch: "New Delhi Branch",
-            startDate: "2026-08-15",
-            endDate: "2026-12-15",
-            students: 18,
-            maxSeats: 25,
-            timing: "02:00 PM - 04:00 PM",
-            status: "Upcoming"
-          },
-          {
-            id: "BTC-103",
-            name: "UI/UX Masterclass - Batch 1",
-            code: "UIUX-B1",
-            course: "UI/UX Design",
-            trainer: "Donia Patel",
-            branch: "New Delhi Branch",
-            startDate: "2026-05-01",
-            endDate: "2026-07-31",
-            students: 20,
-            maxSeats: 20,
-            timing: "09:00 AM - 11:00 AM",
-            status: "Completed"
-          }
-        ]);
+        setBatches([]);
       }
     } catch (err) {
       console.warn("Fetch exception:", err);
@@ -182,7 +299,8 @@ export default function AdmissionManagerBatchesPage() {
     setFormEndDate("");
     setFormStudents("0");
     setFormMaxSeats("30");
-    setFormTiming("10:00 AM - 12:00 PM");
+    setFormTimingStart("10:00");
+    setFormTimingEnd("12:00");
     setFormStatus("Upcoming");
     setShowModal(true);
   };
@@ -198,7 +316,11 @@ export default function AdmissionManagerBatchesPage() {
     setFormEndDate(batch.endDate);
     setFormStudents(batch.students.toString());
     setFormMaxSeats(batch.maxSeats.toString());
-    setFormTiming(batch.timing);
+    
+    const times = parseTimingRange(batch.timing);
+    setFormTimingStart(times.start || "10:00");
+    setFormTimingEnd(times.end || "12:00");
+    
     setFormStatus(batch.status);
     setShowModal(true);
   };
@@ -211,88 +333,94 @@ export default function AdmissionManagerBatchesPage() {
       return;
     }
 
+    // Timing start/end validation
+    const [startHour, startMin] = formTimingStart.split(":").map(Number);
+    const [endHour, endMin] = formTimingEnd.split(":").map(Number);
+    if (endHour < startHour || (endHour === startHour && endMin <= startMin)) {
+      triggerToast("Class timing End Time must be after Start Time");
+      return;
+    }
+
+    // Date validation
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    const tomorrow = new Date(today);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+
+    const startDateVal = new Date(formStartDate);
+    startDateVal.setHours(0, 0, 0, 0);
+
+    const endDateVal = new Date(formEndDate);
+    endDateVal.setHours(0, 0, 0, 0);
+
+    if (endDateVal.getTime() < tomorrow.getTime()) {
+      triggerToast("End Date must be tomorrow or later");
+      return;
+    }
+
+    if (endDateVal.getTime() <= startDateVal.getTime()) {
+      triggerToast("End Date must be after Start Date");
+      return;
+    }
+
+    const finalTiming = `${formatTimeTo12Hour(formTimingStart)} - ${formatTimeTo12Hour(formTimingEnd)}`;
+
     const payload = {
-      name: formName.trim(),
-      batch_name: formName.trim(),
+      title: formName.trim(),
       code: formCode.trim(),
-      batch_code: formCode.trim(),
       course: formCourse,
-      trainer: formTrainer,
-      trainer_name: formTrainer,
-      branch: formBranch,
+      instructor_name: formTrainer,
       start_date: formStartDate,
       end_date: formEndDate,
-      students: parseInt(formStudents) || 0,
-      students_count: parseInt(formStudents) || 0,
       max_seats: parseInt(formMaxSeats) || 30,
-      timing: formTiming,
-      status: formStatus
+      schedule_time: finalTiming,
+      status: formStatus,
+      schedule_days: "Mon, Wed, Fri",
+      duration: "3 Months",
+      date_range: `${formStartDate} to ${formEndDate}`
     };
 
     if (editingBatch) {
-      try {
-        await supabase.from("batches").update(payload).eq("code", editingBatch.code);
-      } catch (err) {
-        console.warn("Update error:", err);
+      const { error } = await supabase
+        .from("batches")
+        .update(payload)
+        .eq("id", editingBatch.id);
+
+      if (error) {
+        console.error("Update error:", error);
+        triggerToast(`Failed to update batch: ${error.message}`);
+        return;
       }
-      setBatches((prev) =>
-        prev.map((b) =>
-          b.code === editingBatch.code
-            ? {
-                ...b,
-                name: formName.trim(),
-                code: formCode.trim(),
-                course: formCourse,
-                trainer: formTrainer,
-                branch: formBranch,
-                startDate: formStartDate,
-                endDate: formEndDate,
-                students: parseInt(formStudents) || 0,
-                maxSeats: parseInt(formMaxSeats) || 30,
-                timing: formTiming,
-                status: formStatus
-              }
-            : b
-        )
-      );
       triggerToast(`Batch "${formName}" updated successfully!`);
     } else {
       const newBatchId = `BTC-${Date.now()}`;
-      try {
-        await supabase.from("batches").insert([{ id: newBatchId, ...payload }]);
-      } catch (err) {
-        console.warn("Insert error:", err);
+      const { error } = await supabase
+        .from("batches")
+        .insert([{ id: newBatchId, ...payload }]);
+
+      if (error) {
+        console.error("Insert error:", error);
+        triggerToast(`Failed to create batch: ${error.message}`);
+        return;
       }
-      const newBatchObj: Batch = {
-        id: newBatchId,
-        name: formName.trim(),
-        code: formCode.trim(),
-        course: formCourse,
-        trainer: formTrainer,
-        branch: formBranch,
-        startDate: formStartDate,
-        endDate: formEndDate,
-        students: parseInt(formStudents) || 0,
-        maxSeats: parseInt(formMaxSeats) || 30,
-        timing: formTiming,
-        status: formStatus
-      };
-      setBatches([newBatchObj, ...batches]);
-      triggerToast(`Batch "${formName}" created and assigned to ${formTrainer}!`);
+      triggerToast(`Batch "${formName}" created successfully!`);
     }
 
     setShowModal(false);
+    fetchBatches();
   };
 
-  const handleDeleteBatch = async (code: string, name: string) => {
-    if (confirm(`Are you sure you want to delete batch "${name}" (${code})?`)) {
-      try {
-        await supabase.from("batches").delete().eq("code", code);
-      } catch (err) {
-        console.warn("Delete error:", err);
+  const handleDeleteBatch = async (id: string, name: string) => {
+    if (confirm(`Are you sure you want to delete batch "${name}"?`)) {
+      const { error } = await supabase.from("batches").delete().eq("id", id);
+      if (error) {
+        console.error("Delete error:", error);
+        triggerToast(`Failed to delete batch: ${error.message}`);
+        return;
       }
-      setBatches((prev) => prev.filter((b) => b.code !== code));
       triggerToast(`Batch "${name}" deleted.`);
+      fetchBatches();
     }
   };
 
@@ -316,213 +444,263 @@ export default function AdmissionManagerBatchesPage() {
   const totalStudents = batches.reduce((acc, b) => acc + b.students, 0);
 
   return (
-    <div className="flex-1 overflow-y-auto bg-[#f8fafc] p-6 space-y-6 select-none font-sans text-slate-800">
+    <div className="flex-grow flex flex-col bg-slate-50/40 relative font-sans">
+      
       {/* Toast Alert */}
       {toastMsg && (
-        <div className="fixed top-4 right-4 z-50 flex items-center gap-2 bg-slate-900 text-white text-xs py-2.5 px-4 rounded-xl shadow-lg animate-bounce">
-          <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+        <div className="fixed bottom-4 right-4 z-50 flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-100 shadow-lg transition-all duration-300 animate-in fade-in slide-in-from-bottom-4">
+          <CheckCircle2 className="w-4 h-4 text-emerald-600" />
           <span>{toastMsg}</span>
         </div>
       )}
 
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-4 rounded-xl border border-slate-100 shadow-3xs">
-        <div className="flex items-center gap-3">
-          <div className="bg-indigo-50 text-[#5c24ff] p-2.5 rounded-xl border border-indigo-100 shadow-2xs flex items-center justify-center flex-shrink-0">
-            <Layers className="h-6 w-6" />
-          </div>
-          <div>
-            <h2 className="text-xl font-extrabold text-indigo-950 font-sora tracking-tight leading-tight">
-              Student Batches Directory
-            </h2>
-            <p className="text-xs text-slate-400 font-medium mt-0.5">
-              Create, update, and manage student batches and assign trainers.
+      <div className="flex-grow p-4 flex flex-col min-h-0 overflow-hidden space-y-4 text-left">
+        
+        {/* Breadcrumb & Header Title */}
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 py-3 mb-2">
+          <div className="flex-1 min-w-0">
+            <nav aria-label="Breadcrumb" className="flex items-center gap-1 mb-1.5 flex-wrap">
+              <div className="flex items-center text-[10px] font-bold">
+                <Link href="/admission-manager/dashboard" className="text-[#613AF5] hover:text-[#4f2de8] transition-colors">Dashboard</Link>
+              </div>
+              <ChevronRight className="w-3 h-3 text-[#94A3B8] mx-0.5" />
+              <span className="text-[10px] font-bold text-[#64748B]">Batches</span>
+            </nav>
+            <h1 className="text-[20px] font-black text-[#07104d] tracking-tight leading-none">
+              Student Batches
+            </h1>
+            <p className="text-[12px] font-semibold text-[#64748B] mt-1.5">
+              Configure batch schedules, assign course trainers, and manage student enrollments.
             </p>
           </div>
+          <div className="flex items-center gap-2 flex-shrink-0 self-end md:self-center">
+            <button 
+              onClick={openCreateModal}
+              className="h-10 px-4 bg-[#613AF5] hover:bg-[#4f2de8] text-white rounded-xl text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer shadow-sm hover:shadow-md active:scale-[0.98] transition-all"
+            >
+              <Plus className="w-4 h-4" /> Create New Batch
+            </button>
+          </div>
         </div>
 
-        <button
-          onClick={openCreateModal}
-          className="flex items-center justify-center gap-2 px-4 py-2 bg-[#5c24ff] hover:bg-[#4d1bd6] text-white text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer"
-        >
-          <Plus className="h-4 w-4" />
-          <span>Create New Batch</span>
-        </button>
-      </div>
-
-      {/* Metrics Cards Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white p-4 rounded-xl border border-slate-200/60 shadow-3xs flex flex-col justify-between">
-          <div className="flex items-center gap-2">
-            <div className="p-1.5 rounded-lg bg-indigo-50 text-[#5c24ff] flex items-center justify-center">
-              <Layers className="h-4 w-4" />
+        {/* KPI Cards */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 flex-shrink-0">
+          {/* Total Batches */}
+          <div 
+            className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md"
+          >
+            <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 flex-shrink-0">
+              <Layers className="w-4.5 h-4.5" />
             </div>
-            <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">Total Batches</span>
-          </div>
-          <div className="mt-3">
-            <h3 className="text-xl font-extrabold text-indigo-950 font-sora">{batches.length}</h3>
-            <p className="text-[9.5px] font-semibold text-emerald-600 mt-0.5">Active & Scheduled</p>
-          </div>
-        </div>
-
-        <div className="bg-white p-4 rounded-xl border border-slate-200/60 shadow-3xs flex flex-col justify-between">
-          <div className="flex items-center gap-2">
-            <div className="p-1.5 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
-              <UserCheck className="h-4 w-4" />
+            <div>
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{batches.length}</span>
+              <span className="text-[12px] font-semibold text-slate-500 block">Total Batches</span>
             </div>
-            <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">Active Batches</span>
           </div>
-          <div className="mt-3">
-            <h3 className="text-xl font-extrabold text-indigo-950 font-sora">{activeCount}</h3>
-            <p className="text-[9.5px] font-semibold text-emerald-600 mt-0.5">Currently Running</p>
-          </div>
-        </div>
 
-        <div className="bg-white p-4 rounded-xl border border-slate-200/60 shadow-3xs flex flex-col justify-between">
-          <div className="flex items-center gap-2">
-            <div className="p-1.5 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
-              <Calendar className="h-4 w-4" />
+          {/* Active Batches */}
+          <div 
+            className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md"
+          >
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0">
+              <UserCheck className="w-4.5 h-4.5" />
             </div>
-            <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">Upcoming Batches</span>
-          </div>
-          <div className="mt-3">
-            <h3 className="text-xl font-extrabold text-indigo-950 font-sora">{upcomingCount}</h3>
-            <p className="text-[9.5px] font-semibold text-amber-600 mt-0.5">Starting Soon</p>
-          </div>
-        </div>
-
-        <div className="bg-white p-4 rounded-xl border border-slate-200/60 shadow-3xs flex flex-col justify-between">
-          <div className="flex items-center gap-2">
-            <div className="p-1.5 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
-              <Users className="h-4 w-4" />
+            <div>
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{activeCount}</span>
+              <span className="text-[12px] font-semibold text-slate-500 block">Active Batches</span>
             </div>
-            <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wide">Total Enrolled</span>
           </div>
-          <div className="mt-3">
-            <h3 className="text-xl font-extrabold text-indigo-950 font-sora">{totalStudents}</h3>
-            <p className="text-[9.5px] font-semibold text-blue-600 mt-0.5">Students in Batches</p>
+
+          {/* Upcoming Batches */}
+          <div 
+            className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-amber-300 hover:shadow-md"
+          >
+            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100/60 flex-shrink-0">
+              <Calendar className="w-4.5 h-4.5" />
+            </div>
+            <div>
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{upcomingCount}</span>
+              <span className="text-[12px] font-semibold text-slate-500 block">Upcoming Batches</span>
+            </div>
+          </div>
+
+          {/* Total Enrolled */}
+          <div 
+            className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-blue-300 hover:shadow-md"
+          >
+            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 flex-shrink-0">
+              <Users className="w-4.5 h-4.5" />
+            </div>
+            <div>
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{totalStudents}</span>
+              <span className="text-[12px] font-semibold text-slate-500 block">Total Enrolled</span>
+            </div>
           </div>
         </div>
-      </div>
 
-      {/* Control Panel: Search & Status Filters */}
-      <div className="bg-white rounded-xl border border-slate-200/80 shadow-3xs p-4 space-y-4">
-        <div className="flex flex-col sm:flex-row gap-3 items-center justify-between">
-          {/* Search Input */}
-          <div className="relative w-full sm:w-80">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-            <input
+        {/* SEARCH AND FILTERS BAR */}
+        <div className="bg-white border border-slate-200/85 rounded-2xl px-4 py-2.5 flex flex-wrap gap-2.5 items-center justify-between shadow-sm flex-shrink-0">
+          <div className="relative w-full sm:w-72 flex-shrink-0">
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
+            <input 
               type="text"
               placeholder="Search by batch name, code, course, trainer..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium outline-none focus:border-indigo-500"
+              className="w-full h-9 bg-white border border-slate-200 rounded-lg pl-10 pr-3 text-[13px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] transition-colors"
             />
           </div>
 
-          {/* Status Tabs */}
-          <div className="flex items-center gap-1.5 bg-slate-100/70 p-1 rounded-xl text-xs font-bold text-slate-500 w-full sm:w-auto overflow-x-auto">
-            {["All", "Active", "Upcoming", "Completed"].map((st) => (
-              <button
-                key={st}
-                onClick={() => setStatusFilter(st)}
-                className={`px-3 py-1 rounded-lg transition-all cursor-pointer whitespace-nowrap ${
-                  statusFilter === st
-                    ? "bg-white text-[#5c24ff] shadow-xs"
-                    : "hover:text-slate-800"
-                }`}
-              >
-                {st}
-              </button>
-            ))}
+          <div className="flex items-center gap-2 flex-wrap">
+            {/* Status Filter Tab Buttons */}
+            <div className="flex items-center gap-0.5 bg-slate-100/70 p-0.5 rounded-lg text-[11px] font-extrabold text-slate-500 border border-slate-200/50 h-9">
+              {["All", "Active", "Upcoming", "Completed"].map((st) => (
+                <button
+                  key={st}
+                  onClick={() => setStatusFilter(st)}
+                  className={`px-3 py-1 rounded-md transition-all cursor-pointer whitespace-nowrap h-full flex items-center ${
+                    statusFilter === st
+                      ? "bg-white text-[#613AF5] shadow-xs"
+                      : "hover:text-slate-800"
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
+
+            <div className="bg-violet-50 text-[#613AF5] border border-[#613AF5]/20 rounded-lg px-3 h-9 flex items-center justify-center font-semibold text-[12px] flex-shrink-0">
+              {filteredBatches.length} Batches
+            </div>
           </div>
+
         </div>
 
-        {/* Batches Table */}
-        {loading ? (
-          <div className="p-12 text-center text-xs text-slate-400 font-semibold">
-            Loading batches from database...
-          </div>
-        ) : filteredBatches.length === 0 ? (
-          <div className="p-12 text-center text-xs text-slate-400 font-medium">
-            No batch records found matching criteria.
-          </div>
-        ) : (
-          <div className="overflow-x-auto border border-slate-100 rounded-xl">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead className="bg-slate-50 text-[10px] font-bold text-slate-400 uppercase border-b border-slate-100">
-                <tr>
-                  <th className="py-3 px-4">Batch Details</th>
-                  <th className="py-3 px-4">Course</th>
-                  <th className="py-3 px-4">Assigned Trainer</th>
-                  <th className="py-3 px-4">Duration & Timing</th>
-                  <th className="py-3 px-4 text-center">Enrollment</th>
-                  <th className="py-3 px-4 text-center">Status</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
+        {/* TABLE CONTAINER CARD */}
+        <div className="bg-white border border-slate-200/80 rounded-2xl flex flex-col overflow-hidden shadow-sm">
+          <div className="overflow-x-auto w-full">
+            <table className="w-full text-left border-collapse min-w-[1000px]">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500 uppercase text-[13px] font-semibold tracking-wider bg-[#F8FAFC]">
+                  <th className="py-2.5 px-5">Batch Details</th>
+                  <th className="py-2.5 px-5">Course</th>
+                  <th className="py-2.5 px-5">Assigned Trainer</th>
+                  <th className="py-2.5 px-5">Duration & Timing</th>
+                  <th className="py-2.5 px-5 text-center">Enrollment</th>
+                  <th className="py-2.5 px-5 text-center w-[120px]">Status</th>
+                  <th className="py-2.5 px-5 text-center w-[100px]">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 font-semibold">
-                {filteredBatches.map((b) => (
-                  <tr key={b.code} className="hover:bg-slate-50/60 transition-colors">
-                    <td className="py-3 px-4">
-                      <div className="font-extrabold text-indigo-950">{b.name}</div>
-                      <div className="text-[10px] text-slate-400 font-mono mt-0.5">{b.code}</div>
-                    </td>
-                    <td className="py-3 px-4 text-slate-700">{b.course}</td>
-                    <td className="py-3 px-4">
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-indigo-50 text-indigo-700 rounded-lg text-[11px] font-bold">
-                        <UserCheck className="h-3 w-3 text-indigo-500" />
-                        {b.trainer}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-slate-600 text-[11px]">
-                      <div>{b.startDate} to {b.endDate || "Ongoing"}</div>
-                      <div className="text-[10px] text-slate-400 mt-0.5">{b.timing}</div>
-                    </td>
-                    <td className="py-3 px-4 text-center">
-                      <span className="font-extrabold text-slate-900">{b.students}</span>
-                      <span className="text-slate-400 text-[10px]"> / {b.maxSeats}</span>
-                    </td>
-                    <td className="py-3 px-4 text-center">
-                      <span
-                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border ${
-                          b.status === "Active"
-                            ? "bg-emerald-50 text-emerald-600 border-emerald-100"
-                            : b.status === "Upcoming"
-                            ? "bg-amber-50 text-amber-600 border-amber-100"
-                            : "bg-slate-100 text-slate-600 border-slate-200"
-                        }`}
-                      >
-                        {b.status}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-right">
-                      <div className="flex items-center justify-end gap-1">
-                        <button
-                          onClick={() => openEditModal(b)}
-                          className="p-1.5 hover:bg-indigo-50 rounded-lg text-slate-400 hover:text-indigo-600 transition-colors cursor-pointer"
-                          title="Edit Batch"
-                        >
-                          <Edit2 className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          onClick={() => handleDeleteBatch(b.code, b.name)}
-                          className="p-1.5 hover:bg-rose-50 rounded-lg text-slate-400 hover:text-rose-600 transition-colors cursor-pointer"
-                          title="Delete Batch"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
+              <tbody className="divide-y divide-slate-100">
+                {loading ? (
+                  <tr>
+                    <td colSpan={7} className="py-12 text-center text-slate-400 font-semibold text-[14px]">
+                      Loading batches from database...
                     </td>
                   </tr>
-                ))}
+                ) : filteredBatches.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-12 text-center text-slate-400 font-semibold text-[14px]">
+                      No batch records found matching criteria.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredBatches.map((b) => (
+                    <tr key={b.id} className="hover:bg-[#F8FAFC] text-slate-655 transition-colors duration-150 text-[12px]">
+                      <td className="py-3 px-5">
+                        <div className="font-semibold text-slate-800 text-[13px] leading-snug">{b.name}</div>
+                        <div className="text-[12px] text-slate-400 font-medium mt-0.5">{b.code}</div>
+                      </td>
+                      <td className="py-3 px-5 text-slate-700 font-semibold text-[12px] max-w-[200px] break-words">{b.course}</td>
+                      <td className="py-3 px-5">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-violet-50 text-[#613AF5] rounded-full text-[12px] font-bold border border-violet-100/60 shadow-2xs h-[26px]">
+                          <UserCheck className="h-3.5 w-3.5" />
+                          {b.trainer}
+                        </span>
+                      </td>
+                      <td className="py-3 px-5 text-slate-500 font-semibold text-[12px]">
+                        <div className="flex items-center gap-1.5 leading-none">
+                           <Calendar className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
+                          <span>{b.startDate} to {b.endDate || "Ongoing"}</span>
+                        </div>
+                        <div className="text-[12px] text-slate-400 mt-1 flex items-center gap-1.5 leading-none">
+                          <Clock className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
+                          <span>{b.timing}</span>
+                        </div>
+                      </td>
+                      <td className="py-3 px-5 text-center">
+                        <span className="font-bold text-slate-800 text-[13px]">{b.students}</span>
+                        <span className="text-slate-400 text-[12px]"> / {b.maxSeats}</span>
+                      </td>
+                      <td className="py-3 px-5 text-center">
+                        <span
+                          className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-semibold border leading-none ${
+                            b.status === "Active"
+                              ? "bg-emerald-50 text-emerald-700 border-emerald-250"
+                              : b.status === "Upcoming"
+                              ? "bg-amber-50 text-amber-700 border-amber-250"
+                              : "bg-slate-100 text-slate-600 border-slate-200"
+                          }`}
+                        >
+                          {b.status}
+                        </span>
+                      </td>
+                      <td className="py-3 px-5 text-center relative overflow-visible">
+                        <div className="relative inline-block text-left">
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setActiveActionsId(activeActionsId === b.id ? null : b.id);
+                            }}
+                            className={`w-8 h-8 flex items-center justify-center border rounded-lg hover:bg-slate-50 text-slate-500 cursor-pointer shadow-xs bg-white transition-all active:scale-95 ${activeActionsId === b.id ? "border-[#613AF5] text-[#613AF5] bg-violet-50/50" : "border-slate-200"}`}
+                          >
+                            <MoreVertical className="h-4 w-4" />
+                          </button>
+                          
+                          {activeActionsId === b.id && (
+                            <>
+                              <div className="fixed inset-0 z-10" onClick={() => setActiveActionsId(null)} />
+                              <div className="absolute right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-lg py-1 w-32 z-20 animate-in fade-in slide-in-from-top-1 duration-100 text-left">
+                                <button
+                                  onClick={() => {
+                                    setActiveActionsId(null);
+                                    openEditModal(b);
+                                  }}
+                                  className="w-full px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors flex items-center gap-2 cursor-pointer"
+                                >
+                                  <Edit2 className="w-3.5 h-3.5 text-slate-400" /> Edit
+                                </button>
+                                <button
+                                  onClick={() => {
+                                    setActiveActionsId(null);
+                                    handleDeleteBatch(b.id, b.name);
+                                  }}
+                                  className="w-full px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors flex items-center gap-2 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5 text-rose-500" /> Delete
+                                </button>
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
-        )}
-      </div>
 
-      {/* Create / Edit Batch Modal */}
+          {/* Bottom Table Footer Tip Bar */}
+          <div className="flex items-center justify-between p-4 border-t border-slate-150 bg-[#F8FAFC] flex-shrink-0">
+            <span className="text-[13px] font-semibold text-[#64748B]">
+              Showing {filteredBatches.length} entries
+            </span>
+          </div>
+        </div>
+
+      </div>
+{/* Create / Edit Batch Modal */}
       {showModal && (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-2xl border border-slate-100 shadow-xl max-w-lg w-full p-6 relative animate-in fade-in zoom-in-95 duration-150">
@@ -565,49 +743,37 @@ export default function AdmissionManagerBatchesPage() {
                     className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-indigo-500"
                   />
                 </div>
-                <div>
-                  <label className="block text-slate-500 mb-1">Course Program</label>
-                  <select
-                    value={formCourse}
-                    onChange={(e) => setFormCourse(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-indigo-500 bg-white"
-                  >
-                    {AVAILABLE_COURSES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <CustomSelect
+                  label="Course Program"
+                  value={formCourse}
+                  options={AVAILABLE_COURSES}
+                  isOpen={openDropdown === "course"}
+                  onToggle={() => setOpenDropdown(openDropdown === "course" ? null : "course")}
+                  onClose={() => setOpenDropdown(null)}
+                  onChange={(val) => setFormCourse(val)}
+                />
               </div>
 
               <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-slate-500 mb-1">Assign Trainer *</label>
-                  <select
-                    value={formTrainer}
-                    onChange={(e) => setFormTrainer(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-indigo-500 bg-white"
-                  >
-                    {AVAILABLE_TRAINERS.map((t) => (
-                      <option key={t} value={t}>
-                        {t}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-slate-500 mb-1">Status</label>
-                  <select
-                    value={formStatus}
-                    onChange={(e) => setFormStatus(e.target.value as any)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-indigo-500 bg-white"
-                  >
-                    <option value="Upcoming">Upcoming</option>
-                    <option value="Active">Active</option>
-                    <option value="Completed">Completed</option>
-                  </select>
-                </div>
+                <CustomSelect
+                  label="Assign Trainer"
+                  value={formTrainer}
+                  options={AVAILABLE_TRAINERS}
+                  isOpen={openDropdown === "trainer"}
+                  onToggle={() => setOpenDropdown(openDropdown === "trainer" ? null : "trainer")}
+                  onClose={() => setOpenDropdown(null)}
+                  onChange={(val) => setFormTrainer(val)}
+                  required
+                />
+                <CustomSelect
+                  label="Status"
+                  value={formStatus}
+                  options={["Upcoming", "Active", "Completed"]}
+                  isOpen={openDropdown === "status"}
+                  onToggle={() => setOpenDropdown(openDropdown === "status" ? null : "status")}
+                  onClose={() => setOpenDropdown(null)}
+                  onChange={(val) => setFormStatus(val as any)}
+                />
               </div>
 
               <div className="grid grid-cols-2 gap-4">
@@ -631,16 +797,26 @@ export default function AdmissionManagerBatchesPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-slate-500 mb-1">Class Timing</label>
-                  <input
-                    type="text"
-                    value={formTiming}
-                    onChange={(e) => setFormTiming(e.target.value)}
-                    placeholder="10:00 AM - 12:00 PM"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-indigo-500"
-                  />
+                  <label className="block text-slate-500 mb-1">Class Timing (Start - End) *</label>
+                  <div className="grid items-center gap-2" style={{ gridTemplateColumns: "minmax(0, 1fr) auto minmax(0, 1fr)" }}>
+                    <input
+                      type="time"
+                      required
+                      value={formTimingStart}
+                      onChange={(e) => setFormTimingStart(e.target.value)}
+                      className="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-indigo-500 bg-white"
+                    />
+                    <span className="text-slate-400 font-bold text-center">—</span>
+                    <input
+                      type="time"
+                      required
+                      value={formTimingEnd}
+                      onChange={(e) => setFormTimingEnd(e.target.value)}
+                      className="w-full min-w-0 px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-indigo-500 bg-white"
+                    />
+                  </div>
                 </div>
                 <div>
                   <label className="block text-slate-500 mb-1">Max Seats Capacity</label>

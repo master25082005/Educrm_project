@@ -55,5 +55,9 @@ export default async function AdmissionManagerLayout({
     redirect("/login");
   }
 
-  return <RoleLayout userProfile={userProfile}>{children}</RoleLayout>;
+  return (
+    <div className="admission-manager-portal">
+      <RoleLayout userProfile={userProfile}>{children}</RoleLayout>
+    </div>
+  );
 }

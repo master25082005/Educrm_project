@@ -129,6 +129,7 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
   const [activities, setActivities] = useState<{ id: number; text: string; time: string; type: string }[]>([]);
 
   const [tasks, setTasks] = useState<TaskItem[]>([]);
+  const [followUpsState, setFollowUpsState] = useState<any[]>([]);
   const [enquiriesState, setEnquiriesState] = useState<any[]>([]);
   const [studentsState, setStudentsState] = useState<any[]>([]);
   const [telecallersState, setTelecallersState] = useState<any[]>([]);
@@ -358,7 +359,8 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
         { data: enquiriesData },
         { data: studentsData },
         { data: telecallersData },
-        { data: usersData }
+        { data: usersData },
+        { data: followUpsData }
       ] = await Promise.all([
         supabase.from("leads").select("*").order("created_at", { ascending: false }),
         supabase.from("counsellors").select("*").order("created_at", { ascending: true }),
@@ -370,7 +372,8 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
         supabase.from("enquiries").select("*").order("created_at", { ascending: false }),
         supabase.from("students").select("*").order("created_at", { ascending: false }),
         supabase.from("telecallers").select("*").order("created_at", { ascending: false }),
-        supabase.from("users").select("*").order("created_at", { ascending: false })
+        supabase.from("users").select("*").order("created_at", { ascending: false }),
+        supabase.from("follow_ups").select("*").order("created_at", { ascending: false })
       ]);
 
       if (leadsData) {
@@ -521,6 +524,10 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
 
       if (usersData) {
         setUsersState(usersData);
+      }
+
+      if (followUpsData) {
+        setFollowUpsState(followUpsData);
       }
     };
 
@@ -747,6 +754,15 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
       })
       .subscribe();
 
+    // Subscribe to follow_ups
+    const followUpsChannel = supabase
+      .channel("follow_ups_realtime_dashboard")
+      .on("postgres_changes", { event: "*", schema: "public", table: "follow_ups" }, async () => {
+        const { data } = await supabase.from("follow_ups").select("*").order("created_at", { ascending: false });
+        if (data) setFollowUpsState(data);
+      })
+      .subscribe();
+
     return () => {
       supabase.removeChannel(leadsChannel);
       supabase.removeChannel(tasksChannel);
@@ -759,8 +775,10 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
       supabase.removeChannel(studentsChannel);
       supabase.removeChannel(telecallersChannel);
       supabase.removeChannel(usersChannel);
+      supabase.removeChannel(followUpsChannel);
     };
   }, []);
+
 
   // Toast State
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -910,6 +928,10 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
   };
 
   const handleExportCSV = () => {
+    if (!leads || leads.length === 0) {
+      addToast("No data available. There is no data to export.", "warning");
+      return;
+    }
     const csvContent =
       "data:text/csv;charset=utf-8," +
       ["Lead Name,Source,Course Interested,Counsellor,Status,Last Contact"]
@@ -1232,7 +1254,7 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
         return (
           <div className="flex flex-col h-full space-y-4">
             <div className="flex justify-between items-center bg-slate-50 p-3 rounded-xl border border-slate-100 flex-shrink-0">
-              <span className="text-[13px] font-bold text-slate-700">Checklist Items ({tab === "follow-ups" ? tasks.length : tab === "documents" ? "8" : "12"} items)</span>
+              <span className="text-[13px] font-bold text-slate-700">Checklist Items ({tab === "follow-ups" ? tasks.length : 0} items)</span>
               <button
                 onClick={() => {
                   if (tab === "follow-ups") {
@@ -1270,55 +1292,10 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
                     </div>
                   </div>
                 ))
-              ) : tab === "documents" ? (
-                [
-                  { name: "Rohit Kumar", doc: "Graduation Marksheet", size: "1.2 MB", status: "Verified", date: "May 22, 2025" },
-                  { name: "Priya Mehta", doc: "Identity Proof (Aadhaar)", size: "850 KB", status: "Pending Verification", date: "May 21, 2025" },
-                  { name: "Karan Patel", doc: "Work Experience Letter", size: "2.1 MB", status: "Verified", date: "May 20, 2025" },
-                  { name: "Sneha Reddy", doc: "10th & 12th Certificates", size: "3.4 MB", status: "Pending Verification", date: "May 19, 2025" },
-                  { name: "Ankit Verma", doc: "Passport Size Photograph", size: "400 KB", status: "Rejected", date: "May 18, 2025" },
-                ].filter(d => 
-                  d.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
-                  d.doc.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                  d.status.toLowerCase().includes(searchQuery.toLowerCase())
-                ).map((doc, idx) => (
-                  <div key={idx} className="flex justify-between items-center p-3 bg-slate-50 border border-slate-200 rounded-xl hover:border-violet-100">
-                    <div>
-                      <p className="font-bold text-slate-700 text-[12px]">{doc.name}</p>
-                      <p className="text-[11px] text-slate-400 font-semibold mt-0.5">{doc.doc} • <span className="font-normal">{doc.size}</span></p>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <span className={`px-2 py-0.5 rounded text-[9px] font-bold border ${
-                        doc.status === "Verified" ? "bg-emerald-50 text-emerald-700 border-emerald-100" :
-                        doc.status === "Rejected" ? "bg-rose-50 text-rose-700 border-rose-100" :
-                        "bg-amber-50 text-amber-700 border-amber-100"
-                      }`}>{doc.status}</span>
-                      <span className="text-[10px] text-slate-400 font-bold">{doc.date}</span>
-                    </div>
-                  </div>
-                ))
               ) : (
-                [
-                  { name: "Rohit Kumar", course: "Full Stack Development", code: "OFF-2025-098", status: "Signed & Accepted", date: "May 21, 2025" },
-                  { name: "Priya Mehta", course: "Digital Marketing", code: "OFF-2025-104", status: "Sent (Pending Sign)", date: "May 22, 2025" },
-                  { name: "Sneha Reddy", course: "UI/UX Design", code: "OFF-2025-087", status: "Accepted", date: "May 18, 2025" },
-                  { name: "Vikram Sen", course: "UI/UX Design", code: "OFF-2025-110", status: "Draft", date: "May 22, 2025" },
-                ].map((off, idx) => (
-                  <div key={idx} className="flex justify-between items-center p-3 bg-slate-50 border border-slate-200 rounded-xl hover:border-violet-100">
-                    <div>
-                      <p className="font-bold text-slate-700 text-[12px]">{off.name} <span className="text-slate-400 font-semibold text-[10px]">({off.code})</span></p>
-                      <p className="text-[11px] text-slate-400 font-semibold mt-0.5">{off.course}</p>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <span className={`px-2 py-0.5 rounded text-[9px] font-bold border ${
-                        off.status.includes("Accepted") ? "bg-emerald-50 text-emerald-700 border-emerald-100" :
-                        off.status === "Draft" ? "bg-slate-100 text-slate-600 border-slate-200" :
-                        "bg-amber-50 text-amber-700 border-amber-100"
-                      }`}>{off.status}</span>
-                      <span className="text-[10px] text-slate-400 font-bold">{off.date}</span>
-                    </div>
-                  </div>
-                ))
+                <div className="p-6 text-center text-slate-400 font-semibold text-[12px]">
+                  {tab === "documents" ? "No document records found." : "No offer letter records found."}
+                </div>
               )}
             </div>
           </div>
@@ -1507,48 +1484,11 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-50">
-                  {tab === "email-campaigns" ? (
-                    [
-                      { subject: "Summer Intake 2025 Registration Open", status: "Sent", rec: 12450, open: "42.8%", click: "12.4%", date: "June 14, 2026" },
-                      { subject: "Career Opportunities in Data Science webinar", status: "Sent", rec: 8500, open: "38.1%", click: "9.2%", date: "June 10, 2026" },
-                      { subject: "Digital Marketing Curriculum Brochure Update", status: "Scheduled", rec: 3400, open: "-", click: "-", date: "Scheduled (June 18)" },
-                      { subject: "Full Stack Syllabus & Fees Schedule Reminder", status: "Draft", rec: 0, open: "-", click: "-", date: "Draft" },
-                    ].map((camp, idx) => (
-                      <tr key={idx} className="hover:bg-slate-50/30">
-                        <td className="py-3 font-bold text-slate-700">{camp.subject}</td>
-                        <td className="py-3">
-                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
-                            camp.status === "Sent" ? "bg-emerald-50 text-emerald-700 border-emerald-100" :
-                            camp.status === "Draft" ? "bg-slate-100 text-slate-600 border-slate-200" :
-                            "bg-amber-50 text-amber-700 border-amber-100"
-                          }`}>{camp.status}</span>
-                        </td>
-                        <td className="py-3 text-right font-semibold text-slate-500">{camp.rec.toLocaleString()}</td>
-                        <td className="py-3 text-right font-semibold text-slate-500">{camp.open}</td>
-                        <td className="py-3 text-right font-bold text-slate-700">{camp.click}</td>
-                        <td className="py-3 text-right font-bold text-slate-400">{camp.date}</td>
-                      </tr>
-                    ))
-                  ) : (
-                    [
-                      { name: "Website Enquiry Auto-SMS", status: "Active (Triggered)", rec: 2345, date: "System Active" },
-                      { name: "June Intake Application Deadline Reminder", status: "Sent", rec: 1450, date: "June 15, 2026" },
-                      { name: "Holiday Weekend Admission Discount Promo", status: "Sent", rec: 4500, date: "June 10, 2026" },
-                      { name: "Document Upload Urgent Pending Follow Up", status: "Active (Triggered)", rec: 382, date: "System Active" },
-                    ].map((camp, idx) => (
-                      <tr key={idx} className="hover:bg-slate-50/30">
-                        <td className="py-3 font-bold text-slate-700">{camp.name}</td>
-                        <td className="py-3">
-                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
-                            camp.status.includes("Active") ? "bg-emerald-50 text-emerald-700 border-emerald-100" :
-                            "bg-blue-50 text-blue-700 border-blue-100"
-                          }`}>{camp.status}</span>
-                        </td>
-                        <td className="py-3 text-right font-semibold text-slate-500">{camp.rec.toLocaleString()}</td>
-                        <td className="py-3 text-right font-bold text-slate-400">{camp.date}</td>
-                      </tr>
-                    ))
-                  )}
+                  <tr>
+                    <td colSpan={6} className="py-10 text-center text-slate-400 font-semibold text-[12px]">
+                      No campaigns found.
+                    </td>
+                  </tr>
                 </tbody>
               </table>
             </div>
@@ -2201,9 +2141,9 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
         </div>
 
         {/* ROW 2: 3 Charts Row */}
-        <div className="flex flex-col md:flex-row gap-3 h-auto md:h-[155px] flex-shrink-0">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-stretch">
           {/* Leads Overview Line Chart */}
-          <div className="w-full md:w-[40%] bg-white border border-slate-100 p-2.5 rounded-xl shadow-sm flex flex-col min-w-0 h-[220px] md:h-full transition-all duration-300 ease-out hover:border-violet-400/80 hover:shadow-[0_0_12px_rgba(109,40,217,0.12)]">
+          <div className="md:col-span-5 bg-white border border-slate-100 p-2.5 rounded-xl shadow-sm flex flex-col min-w-0 min-h-[220px] transition-all duration-300 ease-out hover:border-violet-400/80 hover:shadow-[0_0_12px_rgba(109,40,217,0.12)]">
             <div className="flex items-center justify-between mb-1.5 flex-shrink-0">
               <h3 className="text-[11px] font-bold text-slate-800 uppercase tracking-wider">Leads Overview</h3>
               <div className="flex items-center gap-3 text-[9px] font-semibold text-slate-400">
@@ -2231,7 +2171,7 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
           </div>
 
           {/* Lead Source Doughnut Chart */}
-          <div className="w-full md:w-[35%] bg-white border border-slate-100 p-2.5 rounded-xl shadow-sm flex flex-col min-w-0 h-[220px] md:h-full justify-between transition-all duration-300 ease-out hover:border-violet-400/80 hover:shadow-[0_0_12px_rgba(109,40,217,0.12)]">
+          <div className="md:col-span-4 bg-white border border-slate-100 p-2.5 rounded-xl shadow-sm flex flex-col min-w-0 min-h-[220px] justify-between transition-all duration-300 ease-out hover:border-violet-400/80 hover:shadow-[0_0_12px_rgba(109,40,217,0.12)]">
             <h3 className="text-[11px] font-bold text-slate-800 uppercase tracking-wider mb-1 flex-shrink-0">Lead Source</h3>
             <div className="flex-1 flex items-center justify-between gap-2 min-h-0">
               <div className="w-[85px] h-[85px] relative flex-shrink-0">
@@ -2269,7 +2209,7 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
           </div>
 
           {/* Lead Funnel Chart (SVG) */}
-          <div className="w-full md:w-[25%] bg-white border border-slate-100 p-2.5 rounded-xl shadow-sm flex flex-col min-w-0 h-[220px] md:h-full justify-between transition-all duration-300 ease-out hover:border-violet-400/80 hover:shadow-[0_0_12px_rgba(109,40,217,0.12)]">
+          <div className="md:col-span-3 bg-white border border-slate-100 p-2.5 rounded-xl shadow-sm flex flex-col min-w-0 min-h-[220px] justify-between transition-all duration-300 ease-out hover:border-violet-400/80 hover:shadow-[0_0_12px_rgba(109,40,217,0.12)]">
             <div className="flex items-center justify-between mb-1 flex-shrink-0">
               <h3 className="text-[11px] font-bold text-slate-800 uppercase tracking-wider">Lead Funnel</h3>
               <span className="text-[8px] text-slate-400 font-bold bg-slate-50 border px-1 rounded">This Week</span>
@@ -2305,15 +2245,6 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
                     </span>
                   </span>
                 </div>
-                <div className="flex justify-between border-b border-slate-50 py-0.5">
-                  <span className="font-bold text-slate-500">Offer Sent</span>
-                  <span className="text-slate-800 font-extrabold font-sans">
-                    {Math.round(kpiTotals.applications * 0.75).toLocaleString()}{" "}
-                    <span className="text-violet-600 font-bold ml-1">
-                      ({kpiTotals.totalLeads > 0 ? ((Math.round(kpiTotals.applications * 0.75) / kpiTotals.totalLeads) * 100).toFixed(1) : "0.0"}%)
-                    </span>
-                  </span>
-                </div>
                 <div className="flex justify-between py-0.5">
                   <span className="font-bold text-slate-500">Admissions</span>
                   <span className="text-slate-800 font-extrabold font-sans">
@@ -2333,9 +2264,9 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
           </div>
         </div>
         {/* ROW 3: Top Counsellors, Recent Activities, Tasks */}
-        <div className="grid grid-cols-12 gap-3 h-auto md:h-[200px] flex-shrink-0">
+        <div className="grid grid-cols-12 gap-3 items-stretch">
           {/* Top Counsellors */}
-          <div className="col-span-12 md:col-span-6 bg-white border border-slate-100 p-2.5 rounded-xl shadow-sm flex flex-col justify-between min-h-[200px] h-[200px] md:h-full transition-all duration-300 ease-out hover:border-violet-400/80 hover:shadow-[0_0_12px_rgba(109,40,217,0.12)]">
+          <div className="col-span-12 md:col-span-6 bg-white border border-slate-100 p-2.5 rounded-xl shadow-sm flex flex-col justify-between min-h-[200px] transition-all duration-300 ease-out hover:border-violet-400/80 hover:shadow-[0_0_12px_rgba(109,40,217,0.12)]">
             <h3 className="text-[11px] font-bold text-slate-800 uppercase tracking-wider mb-1.5 flex-shrink-0">Top Counsellors (By Conversions)</h3>
             <div className="flex-1 overflow-hidden min-h-0 pr-1">
               <table className="w-full text-[10.5px]">
@@ -2376,7 +2307,7 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
           </div>
 
           {/* Recent Activities */}
-          <div className="col-span-12 md:col-span-3 bg-white border border-slate-100 p-2.5 rounded-xl shadow-sm flex flex-col justify-between min-h-[200px] h-[200px] md:h-full transition-all duration-300 ease-out hover:border-violet-400/80 hover:shadow-[0_0_12px_rgba(109,40,217,0.12)]">
+          <div className="col-span-12 md:col-span-3 bg-white border border-slate-100 p-2.5 rounded-xl shadow-sm flex flex-col justify-between min-h-[200px] transition-all duration-300 ease-out hover:border-violet-400/80 hover:shadow-[0_0_12px_rgba(109,40,217,0.12)]">
             <h3 className="text-[11px] font-bold text-slate-800 uppercase tracking-wider mb-2.5 flex-shrink-0">Recent Activities</h3>
             <div className="flex-1 overflow-hidden min-h-0 relative text-[10.5px] pr-1">
               {/* Vertical timeline line */}
@@ -2423,28 +2354,53 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
           </div>
 
           {/* Tasks & Follow Ups */}
-          <div className="col-span-12 md:col-span-3 bg-white border border-slate-100 p-2.5 rounded-xl shadow-sm flex flex-col justify-between min-h-[200px] h-[200px] md:h-full transition-all duration-300 ease-out hover:border-violet-400/80 hover:shadow-[0_0_12px_rgba(109,40,217,0.12)]">
+          <div className="col-span-12 md:col-span-3 bg-white border border-slate-100 p-2.5 rounded-xl shadow-sm flex flex-col justify-between min-h-[200px] transition-all duration-300 ease-out hover:border-violet-400/80 hover:shadow-[0_0_12px_rgba(109,40,217,0.12)]">
             <h3 className="text-[11px] font-bold text-slate-800 uppercase tracking-wider mb-2 flex-shrink-0">Tasks & Follow Ups</h3>
             <div className="flex-1 overflow-hidden space-y-1.5 min-h-0 text-[10.5px] pr-1">
-              {[
-                { label: "Today's Follow Ups", val: 32, bg: "bg-blue-50 text-blue-700 border-blue-100", icon: UserCheck },
-                { label: "Pending Follow Ups", val: 78, bg: "bg-amber-50 text-amber-700 border-amber-100", icon: Clock },
-                { label: "Overdue Follow Ups", val: 18, bg: "bg-rose-50 text-rose-700 border-rose-100", icon: Clock },
-                { label: "Today's Tasks", val: 24, bg: "bg-emerald-50 text-emerald-700 border-emerald-100", icon: ClipboardList },
-              ].slice(0, 3).map((t, idx) => {
-                const Icon = t.icon;
-                return (
-                  <div key={idx} className="flex items-center justify-between py-1 border-b border-slate-50 last:border-0">
-                    <div className="flex items-center gap-2">
-                      <div className={`w-5 h-5 rounded-md ${t.bg} border flex items-center justify-center`}>
-                        <Icon className="w-3 h-3" />
+              {(() => {
+                const today = new Date();
+                today.setHours(0, 0, 0, 0);
+                const todayStr = today.toISOString().split("T")[0];
+
+                const todayFollowUps = followUpsState.filter((f: any) => {
+                  const d = f.scheduled_at || f.date || f.created_at;
+                  if (!d) return false;
+                  return new Date(d).toISOString().split("T")[0] === todayStr;
+                }).length;
+
+                const pendingFollowUps = followUpsState.filter((f: any) =>
+                  f.status === "Pending" || f.status === "Upcoming"
+                ).length;
+
+                const overdueFollowUps = followUpsState.filter((f: any) => {
+                  if (f.status === "Overdue") return true;
+                  if (f.status === "Completed") return false;
+                  const d = f.scheduled_at || f.date;
+                  if (!d) return false;
+                  return new Date(d) < today;
+                }).length;
+
+                const items = [
+                  { label: "Today's Follow Ups", val: todayFollowUps, bg: "bg-blue-50 text-blue-700 border-blue-100", icon: UserCheck },
+                  { label: "Pending Follow Ups", val: pendingFollowUps, bg: "bg-amber-50 text-amber-700 border-amber-100", icon: Clock },
+                  { label: "Overdue Follow Ups", val: overdueFollowUps, bg: "bg-rose-50 text-rose-700 border-rose-100", icon: Clock },
+                ];
+
+                return items.map((t, idx) => {
+                  const Icon = t.icon;
+                  return (
+                    <div key={idx} className="flex items-center justify-between py-1 border-b border-slate-50 last:border-0">
+                      <div className="flex items-center gap-2">
+                        <div className={`w-5 h-5 rounded-md ${t.bg} border flex items-center justify-center`}>
+                          <Icon className="w-3 h-3" />
+                        </div>
+                        <span className="font-bold text-slate-600">{t.label}</span>
                       </div>
-                      <span className="font-bold text-slate-600">{t.label}</span>
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${t.bg} border`}>{t.val}</span>
                     </div>
-                    <span className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${t.bg} border`}>{t.val}</span>
-                  </div>
-                );
-              })}
+                  );
+                });
+              })()}
             </div>
             <div className="text-center flex-shrink-0 mt-1.5 pt-1 border-t border-slate-50">
               <Link href="/admission-manager/dashboard?tab=follow-ups" className="text-[9px] font-bold text-violet-600 hover:text-violet-700 transition-colors">
@@ -2455,9 +2411,9 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
         </div>
 
         {/* ROW 4: Recent Leads, Enquiries by Course, Quick Actions */}
-        <div className="grid grid-cols-12 gap-3 h-auto md:h-[200px] flex-shrink-0">
+        <div className="grid grid-cols-12 gap-3 items-stretch">
           {/* Recent Leads */}
-          <div className="col-span-12 md:col-span-6 bg-white border border-slate-100 p-2.5 rounded-xl shadow-sm flex flex-col justify-between min-h-[200px] h-[200px] md:h-full transition-all duration-300 ease-out hover:border-violet-400/80 hover:shadow-[0_0_12px_rgba(109,40,217,0.12)]">
+          <div className="col-span-12 md:col-span-6 bg-white border border-slate-100 p-2.5 rounded-xl shadow-sm flex flex-col justify-between min-h-[200px] transition-all duration-300 ease-out hover:border-violet-400/80 hover:shadow-[0_0_12px_rgba(109,40,217,0.12)]">
             <h3 className="text-[11px] font-bold text-slate-800 uppercase tracking-wider mb-1.5 flex-shrink-0">Recent Leads</h3>
             <div className="flex-1 overflow-hidden min-h-0 pr-1">
               <table className="w-full text-[10.5px]">
@@ -2514,7 +2470,7 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
           </div>
 
           {/* Enquiries by Course */}
-          <div className="col-span-12 md:col-span-3 bg-white border border-slate-100 p-2.5 rounded-xl shadow-sm flex flex-col justify-between min-h-[200px] h-[200px] md:h-full transition-all duration-300 ease-out hover:border-violet-400/80 hover:shadow-[0_0_12px_rgba(109,40,217,0.12)]">
+          <div className="col-span-12 md:col-span-3 bg-white border border-slate-100 p-2.5 rounded-xl shadow-sm flex flex-col justify-between min-h-[200px] transition-all duration-300 ease-out hover:border-violet-400/80 hover:shadow-[0_0_12px_rgba(109,40,217,0.12)]">
             <h3 className="text-[11px] font-bold text-slate-800 uppercase tracking-wider mb-1 flex-shrink-0">Enquiries by Course</h3>
             <div className="flex-1 overflow-hidden space-y-1 min-h-0 text-[10px] pr-1">
               {courseEnquiries.slice(0, 3).map((course) => (
@@ -2537,7 +2493,7 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
           </div>
 
           {/* Quick Actions */}
-          <div className="col-span-12 md:col-span-3 bg-white border border-slate-100 p-2.5 rounded-xl shadow-sm flex flex-col justify-between min-h-[200px] h-[200px] md:h-full transition-all duration-300 ease-out hover:border-violet-400/80 hover:shadow-[0_0_12px_rgba(109,40,217,0.12)]">
+          <div className="col-span-12 md:col-span-3 bg-white border border-slate-100 p-2.5 rounded-xl shadow-sm flex flex-col justify-between min-h-[200px] transition-all duration-300 ease-out hover:border-violet-400/80 hover:shadow-[0_0_12px_rgba(109,40,217,0.12)]">
             <h3 className="text-[11px] font-bold text-slate-800 uppercase tracking-wider leading-none mb-2.5 flex-shrink-0">Quick Actions</h3>
             <div className="flex-1 flex flex-col gap-1 min-h-0 overflow-hidden pr-1">
               <button
@@ -2583,7 +2539,7 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
   };
 
   return (
-    <div className="h-full flex flex-col p-4 md:p-6 space-y-3 overflow-y-auto font-sans text-slate-700 bg-slate-50/50">
+    <div className="flex-grow flex flex-col p-4 md:p-6 space-y-3 font-sans text-slate-700 bg-slate-50/50">
       {/* Toast notifications */}
       <div className="fixed bottom-5 right-5 z-[100] flex flex-col gap-2">
         {toasts.map((toast) => (
@@ -2645,9 +2601,9 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
       )} */}
 
       {/* DYNAMIC CONTENT AREA */}
-      <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
+      <div className="flex flex-col">
         {currentTab === "dashboard" ? renderDashboardView() : (
-          <div className="flex-1 bg-white border border-slate-100 p-4 sm:p-5 rounded-2xl shadow-sm flex flex-col min-h-0 h-full overflow-hidden">
+          <div className="bg-white border border-slate-100 p-4 sm:p-5 rounded-2xl shadow-sm flex flex-col min-h-[500px]">
             <div className="flex items-center justify-between pb-3 border-b border-slate-50 flex-shrink-0">
               <h4 className="text-[13px] font-bold text-slate-800 flex items-center gap-2.5">
                 {getTabIcon(currentTab)}
@@ -2661,7 +2617,7 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
                 <span>Close</span>
               </Link>
             </div>
-            <div className="flex-1 overflow-y-auto pt-3 pr-1 scrollbar-thin min-h-0">
+            <div className="pt-3 pr-1 overflow-y-auto max-h-[70vh]">
               {renderTabDetails(currentTab)}
             </div>
           </div>
@@ -3017,16 +2973,29 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
               </button>
             </div>
             <div className="p-4 space-y-3 max-h-[300px] overflow-y-auto">
-              <div className="p-3 bg-violet-50/50 rounded-xl border border-violet-100 text-[12px]">
-                <span className="font-bold text-slate-800 block">New Website Enquiry</span>
-                <p className="text-slate-600 mt-0.5">Enquiry for UI/UX Design course has been registered.</p>
-                <span className="text-[10px] text-slate-400 mt-1 block">5m ago</span>
-              </div>
-              <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 text-[12px]">
-                <span className="font-bold text-slate-800 block">Target Achieved</span>
-                <p className="text-slate-600 mt-0.5">Neha Sharma achieved 98 admissions quota!</p>
-                <span className="text-[10px] text-slate-400 mt-1 block">1h ago</span>
-              </div>
+              {activities.length === 0 ? (
+                <div className="p-4 text-center text-slate-400 font-semibold text-[12px]">No notifications available.</div>
+              ) : activities.slice(0, 5).map((act) => {
+                const formatTime = (t: string) => {
+                  if (!t) return "Just now";
+                  try {
+                    const d = new Date(t);
+                    if (isNaN(d.getTime())) return t;
+                    const diff = (Date.now() - d.getTime()) / 1000;
+                    if (diff < 60) return "Just now";
+                    if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+                    if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+                    return d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+                  } catch { return t; }
+                };
+                return (
+                  <div key={act.id} className="p-3 bg-slate-50 rounded-xl border border-slate-100 text-[12px]">
+                    <span className="font-bold text-slate-800 block">{act.type || "Activity"}</span>
+                    <p className="text-slate-600 mt-0.5">{act.text}</p>
+                    <span className="text-[10px] text-slate-400 mt-1 block">{formatTime(act.time)}</span>
+                  </div>
+                );
+              })}
             </div>
             <div className="p-3 border-t bg-slate-50 text-center">
               <button
@@ -3054,13 +3023,19 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
               </button>
             </div>
             <div className="p-4 space-y-3 max-h-[300px] overflow-y-auto">
-              <div className="flex gap-2.5 p-2.5 bg-slate-50 rounded-lg text-[12px]">
-                <div className="w-7 h-7 rounded-full bg-violet-100 text-violet-600 font-bold flex items-center justify-center text-[10px]">NS</div>
-                <div>
-                  <span className="font-bold text-slate-800 block">Neha Sharma</span>
-                  <p className="text-slate-600">Please check Rohit Kumar&apos;s fee approval.</p>
+              {whatsappChats.length === 0 ? (
+                <div className="p-4 text-center text-slate-400 font-semibold text-[12px]">No messages available.</div>
+              ) : whatsappChats.slice(0, 5).map((chat) => (
+                <div key={chat.id} className="flex gap-2.5 p-2.5 bg-slate-50 rounded-lg text-[12px]">
+                  <div className="w-7 h-7 rounded-full bg-emerald-100 text-emerald-700 font-bold flex items-center justify-center text-[10px] flex-shrink-0">
+                    {chat.avatar || chat.name?.[0]?.toUpperCase() || "?"}
+                  </div>
+                  <div className="min-w-0">
+                    <span className="font-bold text-slate-800 block truncate">{chat.name}</span>
+                    <p className="text-slate-600 truncate">{chat.lastMsg || "No messages yet"}</p>
+                  </div>
                 </div>
-              </div>
+              ))}
             </div>
           </div>
         </div>

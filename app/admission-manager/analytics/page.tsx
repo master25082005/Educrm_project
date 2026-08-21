@@ -284,6 +284,10 @@ export default function AnalyticsPage() {
   }, [leadsList, enquiriesList, studentsList]);
 
   const handleExportCSV = () => {
+    if (leadsList.length === 0 && enquiriesList.length === 0 && studentsList.length === 0) {
+      addToast("No data available. There is no data to export.", "warning");
+      return;
+    }
     addToast("Preparing report for download...", "info");
     setTimeout(() => {
       try {
@@ -324,7 +328,7 @@ export default function AnalyticsPage() {
   );
 
   return (
-    <div className="flex flex-col h-full bg-slate-50 overflow-hidden font-sans">
+    <div className="flex flex-col bg-slate-50 font-sans">
       {/* Toast Notification Container */}
       <div className="fixed bottom-5 right-5 z-[100] flex flex-col gap-2">
         {toasts.map((toast) => (
@@ -435,7 +439,7 @@ export default function AnalyticsPage() {
       </header>
 
       {/* DASHBOARD CONTENT BODY */}
-      <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
+      <div className="px-6 py-5 space-y-4">
         
         {/* PAGE HEADER SECTION */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">

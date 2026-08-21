@@ -189,6 +189,7 @@ CREATE TABLE public.enquiries (
     address TEXT,
     city VARCHAR(50),
     state VARCHAR(50),
+    country VARCHAR(50),
     pincode VARCHAR(20),
     batch VARCHAR(50),
     admission_year VARCHAR(20) DEFAULT '2025-26',
