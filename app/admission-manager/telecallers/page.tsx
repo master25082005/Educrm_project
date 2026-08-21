@@ -1,12 +1,15 @@
 "use client";
 
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
+import { cn } from "@/lib/utils/cn";
 import CSVImporter, { FieldDefinition } from "@/app/components/CSVImporter";
 import { exportToCSV } from "@/app/components/csvUtils";
 import { supabase } from "@/lib/supabaseClient";
 import { Download, Upload } from "lucide-react";
+import { jsPDF } from "jspdf";
+import EduSelect from "@/components/ui/EduSelect";
 import {
   Search,
   Plus,
@@ -20,6 +23,7 @@ import {
   FileText,
   Phone,
   MoreHorizontal,
+  MoreVertical,
   ArrowLeft,
   ArrowRight,
   Check,
@@ -63,7 +67,37 @@ interface Telecaller {
   conversionRate: number;
   conversionTrend: { value: number; type: "up" | "down" };
   status: "Active" | "On Leave" | "Inactive";
+  dob?: string;
+  gender?: string;
+  address?: string;
+  doj?: string;
+  employee_id?: string;
+  work_location?: string;
+  reporting_manager?: string;
+  notes?: string;
+  designation?: string;
 }
+
+const getAvatarStyle = (name: string) => {
+  const char = name ? name[0].toUpperCase() : "A";
+  const colors: Record<string, string> = {
+    A: "bg-indigo-50 text-indigo-600 border-indigo-100/80",
+    B: "bg-blue-50 text-blue-600 border-blue-100/80",
+    C: "bg-cyan-50 text-cyan-600 border-cyan-100/80",
+    D: "bg-teal-50 text-teal-600 border-teal-100/80",
+    E: "bg-emerald-50 text-emerald-600 border-emerald-100/80",
+    F: "bg-green-50 text-green-600 border-green-100/80",
+    H: "bg-yellow-50 text-yellow-600 border-yellow-100/80",
+    I: "bg-amber-50 text-amber-600 border-amber-100/80",
+    K: "bg-orange-50 text-orange-600 border-orange-100/80",
+    M: "bg-rose-50 text-rose-600 border-rose-100/80",
+    P: "bg-purple-50 text-purple-600 border-purple-100/80",
+    R: "bg-violet-50 text-violet-600 border-violet-100/80",
+    S: "bg-indigo-50 text-indigo-600 border-indigo-100/80",
+    V: "bg-pink-50 text-pink-600 border-pink-100/80",
+  };
+  return colors[char] || "bg-slate-50 text-slate-600 border-slate-100/80";
+};
 
 function TelecallersContent() {
   const router = useRouter();
@@ -101,31 +135,110 @@ function TelecallersContent() {
   const fetchTelecallers = async () => {
     try {
       setLoading(true);
-      const { data, error } = await supabase
+      const { data: tcData, error: tcError } = await supabase
         .from("telecallers")
         .select("*")
         .order("created_at", { ascending: false });
 
-      if (error) throw error;
-      if (data) {
-        const mapped: Telecaller[] = data.map((row: any) => ({
-          id: row.id,
-          name: row.name,
-          phone: row.phone,
-          email: row.email,
-          avatar: row.avatar || undefined,
-          zone: row.zone,
-          team: row.team,
-          callsThisWeek: row.calls_this_week,
-          callsTrend: { value: 0, type: "up" as const },
-          connectedCalls: row.connected_calls,
-          connectedRate: Number(row.connected_rate),
-          leads: row.leads,
-          leadsTrend: { value: 0, type: "up" as const },
-          conversionRate: Number(row.conversion_rate),
-          conversionTrend: { value: 0, type: "up" as const },
-          status: row.status as any
-        }));
+      if (tcError) throw tcError;
+
+      // Fetch all leads to associate counsellors
+      const { data: leadsData, error: leadsError } = await supabase
+        .from("leads")
+        .select("id, counsellor");
+
+      if (leadsError) throw leadsError;
+
+      // Fetch all calls
+      const { data: callsData, error: callsError } = await supabase
+        .from("calls")
+        .select("id, lead_id, outcome");
+
+      if (callsError) throw callsError;
+
+      // Group leads by counsellor
+      const leadsByCounsellor = new Map<string, number[]>();
+      (leadsData || []).forEach(lead => {
+        const counsellor = lead.counsellor || "";
+        if (counsellor) {
+          if (!leadsByCounsellor.has(counsellor)) {
+            leadsByCounsellor.set(counsellor, []);
+          }
+          leadsByCounsellor.get(counsellor)!.push(lead.id);
+        }
+      });
+
+      // Group calls by lead_id
+      const callsByLead = new Map<number, { total: number; connected: number }>();
+      (callsData || []).forEach(call => {
+        const leadId = call.lead_id;
+        if (leadId !== null && leadId !== undefined) {
+          if (!callsByLead.has(leadId)) {
+            callsByLead.set(leadId, { total: 0, connected: 0 });
+          }
+          const stats = callsByLead.get(leadId)!;
+          stats.total++;
+          if (call.outcome === "Answered") {
+            stats.connected++;
+          }
+        }
+      });
+
+      if (tcData) {
+        const mapped: Telecaller[] = tcData.map((row: any) => {
+          // Find leads assigned to this telecaller (by matching name or email)
+          const nameLeads = leadsByCounsellor.get(row.name) || [];
+          const emailLeads = row.email ? (leadsByCounsellor.get(row.email) || []) : [];
+          const allLeadIds = Array.from(new Set([...nameLeads, ...emailLeads]));
+
+          // Aggregate calls
+          let totalCalls = 0;
+          let connectedCalls = 0;
+          allLeadIds.forEach(leadId => {
+            const callStats = callsByLead.get(leadId);
+            if (callStats) {
+              totalCalls += callStats.total;
+              connectedCalls += callStats.connected;
+            }
+          });
+
+          const totalLeads = allLeadIds.length;
+          const conversionRate = connectedCalls > 0 
+            ? Number(((totalLeads / connectedCalls) * 100).toFixed(2))
+            : 0;
+
+          const connectedRate = totalCalls > 0
+            ? Number(((connectedCalls / totalCalls) * 100).toFixed(2))
+            : 0;
+
+          return {
+            id: row.id,
+            name: row.name,
+            phone: row.phone,
+            email: row.email,
+            avatar: row.avatar || undefined,
+            zone: row.zone,
+            team: row.team,
+            callsThisWeek: totalCalls,
+            callsTrend: { value: 0, type: "up" as const },
+            connectedCalls: connectedCalls,
+            connectedRate: connectedRate,
+            leads: totalLeads,
+            leadsTrend: { value: 0, type: "up" as const },
+            conversionRate: conversionRate,
+            conversionTrend: { value: 0, type: "up" as const },
+            status: row.status as any,
+            dob: row.dob || "",
+            gender: row.gender || "",
+            address: row.address || "",
+            doj: row.doj || "",
+            employee_id: row.employee_id || "",
+            work_location: row.work_location || "",
+            reporting_manager: row.reporting_manager || "",
+            notes: row.notes || "",
+            designation: row.designation || ""
+          };
+        });
         setTelecallers(mapped);
       }
     } catch (err: any) {
@@ -230,6 +343,10 @@ function TelecallersContent() {
   };
 
   const handleExportTelecallers = () => {
+    if (!telecallers || telecallers.length === 0) {
+      addToast("No data available. There is no data to export.", "warning");
+      return;
+    }
     const exportHeaders = [
       { key: "name", label: "Name" },
       { key: "phone", label: "Phone" },
@@ -249,11 +366,13 @@ function TelecallersContent() {
 
   // Dropdown states
   const [activeDropdownId, setActiveDropdownId] = useState<number | null>(null);
+  const [downloadingReportId, setDownloadingReportId] = useState<number | null>(null);
 
   // Table filters & pagination
   const [statusFilter, setStatusFilter] = useState<string>("All");
   const [teamFilter, setTeamFilter] = useState<string>("All Teams");
   const [designationFilter, setDesignationFilter] = useState<string>("All Designations");
+  const [kpiFilter, setKpiFilter] = useState<string>("Total Telecallers");
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(8); // Match showing 1 to 8 default
 
@@ -283,6 +402,32 @@ function TelecallersContent() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
+  // Multi-step form states
+  const [formStep, setFormStep] = useState(1);
+  const [formErrors, setFormErrors] = useState<Record<string, string>>({});
+  const [phoneCode, setPhoneCode] = useState("+91");
+  const [profileImage, setProfileImage] = useState<File | null>(null);
+  const [profileImagePreview, setProfileImagePreview] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+
+  // Form input refs for focus/scroll on error
+  const nameRef = useRef<HTMLInputElement>(null);
+  const phoneRef = useRef<HTMLInputElement>(null);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const dobRef = useRef<HTMLInputElement>(null);
+  const genderRef = useRef<HTMLSelectElement>(null);
+  const addressRef = useRef<HTMLTextAreaElement>(null);
+
+  const teamRef = useRef<HTMLSelectElement>(null);
+  const designationRef = useRef<HTMLSelectElement>(null);
+  const dojRef = useRef<HTMLInputElement>(null);
+
+  const callTargetRef = useRef<HTMLInputElement>(null);
+  const connectTargetRef = useRef<HTMLInputElement>(null);
+  const loginEmailRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const confirmPasswordRef = useRef<HTMLInputElement>(null);
+
   // Popup & Toast states
   const [viewDetails, setViewDetails] = useState<Telecaller | null>(null);
   const [editDetails, setEditDetails] = useState<Telecaller | null>(null);
@@ -309,7 +454,7 @@ function TelecallersContent() {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchQuery, statusFilter, teamFilter, designationFilter]);
+  }, [searchQuery, statusFilter, teamFilter, designationFilter, kpiFilter]);
 
   const handleTableSearchChange = (val: string) => {
     setTableSearch(val);
@@ -330,15 +475,9 @@ function TelecallersContent() {
     const connectedCalls = kpiConnectedCalls;
     const leads = kpiLeads;
     const avgConversion = connectedCalls > 0 
-      ? ((leads / connectedCalls) * 105).toFixed(2) + "%" // Scale if needed, but standard leads/connected * 100
+      ? ((leads / connectedCalls) * 100).toFixed(2) + "%" 
       : "0.00%";
-    
-    // Let's use standard formula: avgConversion = leads / connectedCalls * 100
-    const calculatedAvgConversion = connectedCalls > 0
-      ? ((leads / connectedCalls) * 100).toFixed(2) + "%"
-      : "0.00%";
-
-    return { total, totalCalls, connectedCalls, leads, avgConversion: calculatedAvgConversion };
+    return { total, totalCalls, connectedCalls, leads, avgConversion };
   }, [telecallers, kpiTotalCalls, kpiConnectedCalls, kpiLeads]);
 
   // Filter telecallers
@@ -348,9 +487,21 @@ function TelecallersContent() {
       const matchesSearch = t.name.toLowerCase().includes(search) || t.phone.includes(search) || t.email.toLowerCase().includes(search);
       const matchesStatus = statusFilter === "All" || t.status === statusFilter;
       const matchesTeam = teamFilter === "All Teams" || t.team === teamFilter || t.zone === teamFilter;
-      return matchesSearch && matchesStatus && matchesTeam;
+      
+      let matchesKpi = true;
+      if (kpiFilter === "Total Calls") {
+        matchesKpi = (t.callsThisWeek || 0) > 0;
+      } else if (kpiFilter === "Connected Calls") {
+        matchesKpi = (t.connectedCalls || 0) > 0;
+      } else if (kpiFilter === "Leads Generated") {
+        matchesKpi = (t.leads || 0) > 0;
+      } else if (kpiFilter === "Conversion Rate") {
+        matchesKpi = (t.conversionRate || 0) > 0;
+      }
+
+      return matchesSearch && matchesStatus && matchesTeam && matchesKpi;
     });
-  }, [telecallers, searchQuery, statusFilter, teamFilter]);
+  }, [telecallers, searchQuery, statusFilter, teamFilter, kpiFilter]);
 
   // Paginated list
   const paginatedTelecallers = useMemo(() => {
@@ -358,53 +509,273 @@ function TelecallersContent() {
     return filteredTelecallers.slice(start, start + pageSize);
   }, [filteredTelecallers, currentPage, pageSize]);
 
+  // Step 1 Validation
+  const validateStep1 = () => {
+    const errors: Record<string, string> = {};
+    if (!formName.trim()) {
+      errors.fullName = "Full name is required.";
+    } else if (!/^[A-Za-z\s.]+$/.test(formName.trim())) {
+      errors.fullName = "Enter a valid name using letters and spaces only.";
+    }
+
+    if (!formPhone.trim()) {
+      errors.phone = "Mobile number is required.";
+    } else if (phoneCode === "+91" && !/^\d{10}$/.test(formPhone.trim())) {
+      errors.phone = "Enter a valid 10-digit mobile number.";
+    } else if (!/^\d{7,15}$/.test(formPhone.trim())) {
+      errors.phone = "Enter a valid mobile number.";
+    }
+
+    if (formEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formEmail.trim())) {
+      errors.email = "Enter a valid email address.";
+    }
+
+    if (formDOB) {
+      const dobDate = new Date(formDOB);
+      const today = new Date();
+      if (dobDate > today) {
+        errors.dob = "Date of birth cannot be in the future.";
+      } else if (dobDate.getFullYear() < 1900) {
+        errors.dob = "Please enter a valid calendar year.";
+      }
+    }
+
+    setFormErrors(errors);
+    return errors;
+  };
+
+  // Step 2 Validation
+  const validateStep2 = () => {
+    const errors: Record<string, string> = {};
+    if (!formTeam) {
+      errors.team = "Please select a team.";
+    }
+    if (!formDesignation) {
+      errors.designation = "Please select a designation.";
+    }
+    if (!formDOJ) {
+      errors.doj = "Date of joining is required.";
+    }
+    setFormErrors(errors);
+    return errors;
+  };
+
+  // Step 3 Validation
+  const validateStep3 = () => {
+    const errors: Record<string, string> = {};
+
+    if (!formMonthlyCallTarget) {
+      errors.callTarget = "Monthly call target is required.";
+    } else if (Number(formMonthlyCallTarget) < 0) {
+      errors.callTarget = "Target cannot be negative.";
+    }
+
+    if (!formMonthlyConnectTarget) {
+      errors.connectTarget = "Monthly connect target is required.";
+    } else if (Number(formMonthlyConnectTarget) < 0) {
+      errors.connectTarget = "Target cannot be negative.";
+    }
+
+    if (formMonthlyLeadTarget && Number(formMonthlyLeadTarget) < 0) {
+      errors.leadTarget = "Target cannot be negative.";
+    }
+
+    if (formConversionTarget && (Number(formConversionTarget) < 0 || Number(formConversionTarget) > 100)) {
+      errors.conversionTarget = "Conversion target must be between 0% and 100%.";
+    }
+
+    if (!formLoginEmail.trim()) {
+      errors.loginEmail = "Login email is required.";
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formLoginEmail.trim())) {
+      errors.loginEmail = "Enter a valid email address.";
+    }
+
+    const isPlaceholderPwd = editDetails && formPassword === "••••••••";
+    if (!isPlaceholderPwd) {
+      if (!formPassword) {
+        errors.password = "Password is required.";
+      } else if (formPassword.length < 6) {
+        errors.password = "Password must be at least 6 characters long.";
+      }
+
+      if (!formConfirmPassword) {
+        errors.confirmPassword = "Confirm password is required.";
+      } else if (formPassword !== formConfirmPassword) {
+        errors.confirmPassword = "Passwords do not match.";
+      }
+    }
+
+    setFormErrors(errors);
+    return errors;
+  };
+
+  // Focus and scroll helper
+  const focusFirstError = (step: number, errors: Record<string, string>) => {
+    if (step === 1) {
+      if (errors.fullName && nameRef.current) {
+        nameRef.current.focus();
+        nameRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+      } else if (errors.phone && phoneRef.current) {
+        phoneRef.current.focus();
+        phoneRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+      } else if (errors.email && emailRef.current) {
+        emailRef.current.focus();
+        emailRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+      } else if (errors.dob && dobRef.current) {
+        dobRef.current.focus();
+        dobRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    } else if (step === 2) {
+      if (errors.team && teamRef.current) {
+        teamRef.current.focus();
+        teamRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+      } else if (errors.designation && designationRef.current) {
+        designationRef.current.focus();
+        designationRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+      } else if (errors.doj && dojRef.current) {
+        dojRef.current.focus();
+        dojRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    } else if (step === 3) {
+      if (errors.callTarget && callTargetRef.current) {
+        callTargetRef.current.focus();
+        callTargetRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+      } else if (errors.connectTarget && connectTargetRef.current) {
+        connectTargetRef.current.focus();
+        connectTargetRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+      } else if (errors.loginEmail && loginEmailRef.current) {
+        loginEmailRef.current.focus();
+        loginEmailRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+      } else if (errors.password && passwordRef.current) {
+        passwordRef.current.focus();
+        passwordRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+      } else if (errors.confirmPassword && confirmPasswordRef.current) {
+        confirmPasswordRef.current.focus();
+        confirmPasswordRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    }
+  };
+
+  const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      if (file.size > 5 * 1024 * 1024) {
+        addToast("Image size must be less than 5MB", "warning");
+        return;
+      }
+      setProfileImage(file);
+      if (profileImagePreview && !profileImagePreview.startsWith("http")) {
+        URL.revokeObjectURL(profileImagePreview);
+      }
+      setProfileImagePreview(URL.createObjectURL(file));
+      addToast("Profile picture selected.", "info");
+    }
+  };
+
+  const handleRemoveImage = () => {
+    if (profileImagePreview && !profileImagePreview.startsWith("http")) {
+      URL.revokeObjectURL(profileImagePreview);
+    }
+    setProfileImagePreview(null);
+    setProfileImage(null);
+    addToast("Profile picture removed.", "info");
+  };
+
   // Save Telecaller
   const handleSaveTelecaller = async () => {
-    if (!formName.trim()) {
-      addToast("Full Name is required", "error");
+    // Final defensive validation across all steps
+    const errors1 = validateStep1();
+    if (Object.keys(errors1).length > 0) {
+      setFormStep(1);
+      setTimeout(() => focusFirstError(1, errors1), 50);
       return;
     }
-    if (!formPhone.trim()) {
-      addToast("Mobile Number is required", "error");
+    const errors2 = validateStep2();
+    if (Object.keys(errors2).length > 0) {
+      setFormStep(2);
+      setTimeout(() => focusFirstError(2, errors2), 50);
+      return;
+    }
+    const errors3 = validateStep3();
+    if (Object.keys(errors3).length > 0) {
+      setFormStep(3);
+      setTimeout(() => focusFirstError(3, errors3), 50);
       return;
     }
 
+    setIsSaving(true);
     try {
+      let uploadedAvatarUrl = null;
+      if (profileImage) {
+        try {
+          const fileExt = profileImage.name.split('.').pop() || 'png';
+          const filePath = `telecaller-avatars/${Date.now()}.${fileExt}`;
+          const { error: uploadError } = await supabase.storage
+            .from("trainer-profile-images")
+            .upload(filePath, profileImage, { upsert: true });
+
+          if (uploadError) throw uploadError;
+
+          const { data: urlData } = supabase.storage
+            .from("trainer-profile-images")
+            .getPublicUrl(filePath);
+
+          uploadedAvatarUrl = urlData.publicUrl;
+        } catch (uploadExc: any) {
+          console.error("Error uploading avatar:", uploadExc);
+          addToast("Failed to upload profile picture, saving without avatar.", "warning");
+        }
+      }
+
+      const calculatedConnectRate = Number(formMonthlyCallTarget) > 0 
+        ? Math.max(0, Math.min(100, Math.round((Number(formMonthlyConnectTarget) / Number(formMonthlyCallTarget)) * 100))) 
+        : 0;
+      const calculatedConversionRate = Math.max(0, Math.min(100, Number(formConversionTarget) || 0));
+
       if (editDetails) {
         // Edit mode
+        const updatedFields: any = {
+          name: formName,
+          phone: `${phoneCode} ${formPhone}`,
+          email: formEmail,
+          team: formTeam,
+          calls_this_week: Math.round(Number(formMonthlyCallTarget) / 4) || 0,
+          connected_calls: Math.round(Number(formMonthlyConnectTarget) / 4) || 0,
+          connected_rate: calculatedConnectRate,
+          leads: Math.round(Number(formMonthlyLeadTarget) / 4) || 0,
+          conversion_rate: calculatedConversionRate,
+          status: formStatus,
+          dob: formDOB || null,
+          gender: formGender || null,
+          address: formAddress || null,
+          doj: formDOJ || null,
+          employee_id: formEmployeeId || null,
+          work_location: formLocation || null,
+          reporting_manager: formManager || null,
+          notes: formNotes || null,
+          designation: formDesignation || null
+        };
+        
+        if (uploadedAvatarUrl) {
+          updatedFields.avatar = uploadedAvatarUrl;
+        } else if (!profileImagePreview) {
+          // If picture was removed
+          updatedFields.avatar = `PWD:${formPassword.trim()}`;
+        }
+
         const { error } = await supabase
           .from("telecallers")
-          .update({
-            name: formName,
-            phone: `+91 ${formPhone}`,
-            email: formEmail,
-            team: formTeam,
-            calls_this_week: Number(formMonthlyCallTarget) / 4 || 0,
-            connected_calls: Number(formMonthlyConnectTarget) / 4 || 0,
-            leads: Number(formMonthlyLeadTarget) / 4 || 0,
-            conversion_rate: Math.max(0, Math.min(100, Number(formConversionTarget) || 0)), // Clamp to prevent overflow
-            status: formStatus
-          })
+          .update(updatedFields)
           .eq("id", editDetails.id);
 
         if (error) throw error;
+        
+        // Re-fetch list dynamically from database to aggregate metrics
+        await fetchTelecallers();
+
         addToast("Telecaller details updated successfully!", "success");
       } else {
-        // Add mode
-        if (!formLoginEmail || !formPassword) {
-          addToast("Login Email and Password are required for new accounts", "error");
-          return;
-        }
-        if (formPassword.trim().length < 6) {
-          addToast("Password must be at least 6 characters long", "error");
-          return;
-        }
-        if (formPassword !== formConfirmPassword) {
-          addToast("Passwords do not match", "error");
-          return;
-        }
-
-        // Try to create Supabase Auth account, but don't let failures (rate limits, invalid domains) block creation
+        // Add mode - SignUp logic
         try {
           const { error: authError } = await supabase.auth.signUp({
             email: formLoginEmail.trim(),
@@ -416,24 +787,17 @@ function TelecallersContent() {
           }
         } catch (authException: any) {
           console.warn("Auth signup exception:", authException.message);
-
         }
 
-        // Calculate rates safely and clamp to prevent database overflow (NUMERIC(5,2))
-        const rawCallTarget = Number(formMonthlyCallTarget) || 0;
-        const rawConnectTarget = Number(formMonthlyConnectTarget) || 0;
-        const calculatedConnectRate = rawCallTarget > 0 
-          ? Math.max(0, Math.min(100, Math.round((rawConnectTarget / rawCallTarget) * 100))) 
-          : 0;
-        const calculatedConversionRate = Math.max(0, Math.min(100, Number(formConversionTarget) || 0));
+        const avatarValue = uploadedAvatarUrl || `PWD:${formPassword.trim()}`;
 
-        const { error } = await supabase
+        const { data: newRecord, error } = await supabase
           .from("telecallers")
           .insert({
             name: formName,
-            phone: `+91 ${formPhone}`,
+            phone: `${phoneCode} ${formPhone}`,
             email: formLoginEmail.trim(),
-            avatar: `PWD:${formPassword.trim()}`, // Store password in avatar field as fallback
+            avatar: avatarValue,
             zone: "North Zone",
             team: formTeam || "Team A",
             calls_this_week: Math.round(Number(formMonthlyCallTarget) / 4) || 0,
@@ -441,43 +805,83 @@ function TelecallersContent() {
             connected_rate: calculatedConnectRate,
             leads: Math.round(Number(formMonthlyLeadTarget) / 4) || 0,
             conversion_rate: calculatedConversionRate,
-            status: "Active"
-          });
+            status: "Active",
+            dob: formDOB || null,
+            gender: formGender || null,
+            address: formAddress || null,
+            doj: formDOJ || null,
+            employee_id: formEmployeeId || null,
+            work_location: formLocation || null,
+            reporting_manager: formManager || null,
+            notes: formNotes || null,
+            designation: formDesignation || null
+          })
+          .select()
+          .single();
 
         if (error) throw error;
+
+        // Re-fetch list dynamically from database to aggregate metrics
+        await fetchTelecallers();
+
         addToast("Telecaller created successfully with account credentials!", "success");
       }
+
+      resetForm();
+      setViewMode("list");
     } catch (err: any) {
       addToast(`Error saving telecaller: ${err.message}`, "error");
       console.log("Error details:", err);
+    } finally {
+      setIsSaving(false);
     }
-
-    resetForm();
-    setViewMode("list");
   };
 
   const handleEditInit = (caller: Telecaller) => {
     setEditDetails(caller);
+    setFormStep(1);
+    setFormErrors({});
+
+    // Parse country code if present
+    if (caller.phone && caller.phone.includes(" ")) {
+      const parts = caller.phone.split(" ");
+      setPhoneCode(parts[0]);
+      setFormPhone(parts.slice(1).join(" "));
+    } else {
+      setPhoneCode("+91");
+      setFormPhone(caller.phone || "");
+    }
+
+    if (caller.avatar && !caller.avatar.startsWith("PWD:")) {
+      setProfileImagePreview(caller.avatar);
+    } else {
+      setProfileImagePreview(null);
+    }
+
     setFormName(caller.name);
-    setFormPhone(caller.phone.replace("+91 ", ""));
     setFormEmail(caller.email);
-    setFormDOB("1995-05-15"); // Mock DOB for edit
-    setFormGender("Female");
-    setFormAddress("123 Main Street, Sector 62");
-    setFormTeam(caller.team);
-    setFormDesignation("Telecaller");
-    setFormEmployeeId(`EMP${caller.id}`);
-    setFormDOJ("2024-01-10");
-    setFormManager(caller.zone === "North Zone" ? "Neha Sharma" : "Pooja Mehta");
-    setFormLocation("Noida");
-    setFormMonthlyCallTarget(String(caller.callsThisWeek * 4));
-    setFormMonthlyConnectTarget(String(caller.connectedCalls * 4));
-    setFormMonthlyLeadTarget(String(caller.leads * 4));
-    setFormConversionTarget(String(caller.conversionRate));
-    setFormNotes("Good performer");
-    setFormLoginEmail(caller.email);
-    setFormPassword("••••••••");
-    setFormConfirmPassword("••••••••");
+    setFormDOB(caller.dob || "");
+    setFormGender(caller.gender || "");
+    setFormAddress(caller.address || "");
+    setFormTeam(caller.team || "");
+    setFormDesignation(caller.designation || "Telecaller");
+    setFormEmployeeId(caller.employee_id || "");
+    setFormDOJ(caller.doj || "");
+    setFormManager(caller.reporting_manager || "");
+    setFormLocation(caller.work_location || "");
+    setFormMonthlyCallTarget(String((caller.callsThisWeek || 0) * 4));
+    setFormMonthlyConnectTarget(String((caller.connectedCalls || 0) * 4));
+    setFormMonthlyLeadTarget(String((caller.leads || 0) * 4));
+    setFormConversionTarget(String(caller.conversionRate || ""));
+    setFormNotes(caller.notes || "");
+    setFormLoginEmail(caller.email || "");
+
+    // If avatar stores the fallback password, read it
+    const storedPwd = caller.avatar && caller.avatar.startsWith("PWD:")
+      ? caller.avatar.substring(4)
+      : "••••••••";
+    setFormPassword(storedPwd);
+    setFormConfirmPassword(storedPwd);
     setFormSendCredentials(true);
     setFormStatus(caller.status === "Inactive" ? "Inactive" : "Active");
     setViewMode("add");
@@ -485,6 +889,15 @@ function TelecallersContent() {
 
   const resetForm = () => {
     setEditDetails(null);
+    setFormStep(1);
+    setFormErrors({});
+    setPhoneCode("+91");
+    setProfileImage(null);
+    if (profileImagePreview && !profileImagePreview.startsWith("http")) {
+      URL.revokeObjectURL(profileImagePreview);
+    }
+    setProfileImagePreview(null);
+
     setFormName("");
     setFormPhone("");
     setFormEmail("");
@@ -520,7 +933,7 @@ function TelecallersContent() {
   };
 
   return (
-    <div className="flex-1 min-h-0 bg-slate-50/40 flex flex-col h-[calc(100vh-48px)] overflow-y-auto relative font-sans">
+    <div className="flex-grow flex flex-col bg-slate-50/40 relative font-sans w-full overflow-x-hidden">
       
       {/* Toast Notification */}
       {toast && (
@@ -530,1156 +943,1416 @@ function TelecallersContent() {
         </div>
       )}
 
-      {/* LIST VIEW MODE */}
+            {/* LIST VIEW MODE */}
       {viewMode === "list" && (
-        <div className="flex flex-1 min-h-0 overflow-hidden">
-          
-          {/* Main Dashboard Panel */}
-          <div className="w-[72%] flex flex-col gap-3 p-3 overflow-hidden h-full">
-            
-            {/* Header / Page Actions */}
-            <div className="flex items-center justify-between flex-shrink-0">
+        <div className="p-4 flex flex-col space-y-4 w-full text-left">
+
+          {/* Header */}
+          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 py-3 mb-2">
+            <div className="flex-1 min-w-0 text-left">
+              <nav aria-label="Breadcrumb" className="flex items-center gap-1 mb-1.5 flex-wrap">
+                <div className="flex items-center text-[10px] font-bold">
+                  <Link href="/admission-manager/dashboard" className="text-[#613AF5] hover:text-[#4f2de8] transition-colors">Dashboard</Link>
+                </div>
+                <ChevronRight className="w-3 h-3 text-[#94A3B8] mx-0.5" />
+                <span className="text-[10px] font-bold text-[#64748B]">Telecallers</span>
+              </nav>
+              <h1 className="text-[20px] font-black text-[#07104d] tracking-tight leading-none">
+                Telecallers
+              </h1>
+              <p className="text-[12px] font-semibold text-[#64748B] mt-1.5">
+                Manage your telecalling team and track their performance.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 flex-shrink-0 self-end md:self-center">
+              <button
+                onClick={() => setIsImportOpen(true)}
+                className="h-10 px-4 border border-slate-200 rounded-xl text-slate-655 hover:text-slate-800 hover:bg-slate-50 text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer shadow-sm bg-white active:scale-[0.98] transition-all"
+              >
+                <Download className="w-4 h-4" /> Import CSV
+              </button>
+              <button
+                onClick={handleExportTelecallers}
+                className="h-10 px-4 border border-slate-200 rounded-xl text-slate-655 hover:text-slate-800 hover:bg-slate-50 text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer shadow-sm bg-white active:scale-[0.98] transition-all"
+              >
+                <Upload className="w-4 h-4" /> Export CSV
+              </button>
+              <button 
+                onClick={() => { resetForm(); setViewMode("add"); }}
+                className="h-10 px-4 bg-[#613AF5] hover:bg-[#4f2de8] text-white rounded-xl text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer shadow-sm hover:shadow-md active:scale-[0.98] transition-all"
+              >
+                <Plus className="w-4 h-4" /> Add Telecaller
+              </button>
+            </div>
+          </div>
+
+          {/* KPI Summary Row */}
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 flex-shrink-0">
+            {/* Total Telecallers */}
+            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md">
+              <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 flex-shrink-0">
+                <Users className="w-4.5 h-4.5" />
+              </div>
               <div>
-                <div className="flex items-center gap-1 text-[8.5px] font-bold text-slate-400">
-                  <Link href="/admission-manager/dashboard" className="hover:text-slate-650">Dashboard</Link>
-                  <span>&gt;</span>
-                  <span className="text-slate-600">Telecallers</span>
-                </div>
-                <h1 className="text-sm font-extrabold text-slate-800 tracking-tight flex items-center gap-1.5 mt-1">
-                  Telecallers
-                </h1>
-                <p className="text-[9.5px] font-semibold text-slate-400 mt-0.5">Manage your telecalling team and track their performance.</p>
-              </div>
-              
-              <div className="flex items-center gap-2">
-                <button 
-                  onClick={() => addToast("Filters sidebar triggered", "info")}
-                  className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-slate-600 hover:text-slate-800 hover:bg-slate-50 text-[9.5px] font-bold flex items-center gap-1.5 cursor-pointer shadow-sm transition-all"
-                >
-                  <Filter className="w-3.5 h-3.5 text-slate-450" /> Filters
-                </button>
-                <button 
-                  onClick={() => { resetForm(); setViewMode("add"); }}
-                  className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[9.5px] font-bold flex items-center gap-1.5 cursor-pointer shadow-sm shadow-blue-200 hover:scale-[1.02] active:scale-[0.98] transition-all"
-                >
-                  <Plus className="w-3.5 h-3.5" /> Add Telecaller
-                </button>
+                <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.total}</span>
+                <span className="text-[12px] font-semibold text-slate-500 block">Total Telecallers</span>
               </div>
             </div>
 
-             {/* KPI Summary Row (Horizontal Style with custom colored border hovers) */}
-            <div className="grid grid-cols-5 gap-3 flex-shrink-0">
-              {/* Total Telecallers */}
-              <div 
-                onClick={() => setStatusFilter("All")}
-                className="bg-white border border-slate-200/50 rounded-xl p-2.5 flex items-center gap-2.5 shadow-sm hover:scale-[1.02] hover:shadow-md hover:border-violet-400 hover:shadow-[0_0_12px_rgba(109,40,217,0.15)] hover:-translate-y-[1px] cursor-pointer transition-all duration-200 group"
-              >
-                <div className="p-2.5 bg-violet-50 text-violet-600 rounded-xl flex items-center justify-center group-hover:bg-violet-100/80 transition-colors flex-shrink-0">
-                  <Users className="w-4 h-4" />
-                </div>
-                <div className="leading-tight min-w-0">
-                  <span className="text-[8px] font-extrabold text-slate-400 uppercase tracking-wider block">Total Telecallers</span>
-                  <span className="text-sm font-semibold text-slate-850 block mt-0.5">{stats.total}</span>
-                  <p className="text-[8px] font-bold text-emerald-500 mt-0.5 flex items-center gap-0.5 truncate">
-                    <span className="text-[9px]">↑</span> 12.0% <span className="text-slate-400 font-semibold">vs last week</span>
-                  </p>
-                </div>
+            {/* Total Calls */}
+            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md">
+              <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0">
+                <Phone className="w-4.5 h-4.5" />
               </div>
-
-              {/* Total Calls */}
-              <div 
-                onClick={() => addToast("Filtering by Calls", "info")}
-                className="bg-white border border-slate-200/50 rounded-xl p-2.5 flex items-center gap-2.5 shadow-sm hover:scale-[1.02] hover:shadow-md hover:border-emerald-400 hover:shadow-[0_0_12px_rgba(16,185,129,0.15)] hover:-translate-y-[1px] cursor-pointer transition-all duration-200 group"
-              >
-                <div className="p-2.5 bg-emerald-50 text-emerald-600 rounded-xl flex items-center justify-center group-hover:bg-emerald-100/80 transition-colors flex-shrink-0">
-                  <Phone className="w-4 h-4" />
-                </div>
-                <div className="leading-tight min-w-0">
-                  <span className="text-[8px] font-extrabold text-slate-400 uppercase tracking-wider block">Total Calls</span>
-                  <span className="text-sm font-semibold text-slate-850 block mt-0.5">{stats.totalCalls.toLocaleString()}</span>
-                  <p className="text-[8px] font-bold text-emerald-500 mt-0.5 flex items-center gap-0.5 truncate">
-                    <span className="text-[9px]">↑</span> 18.6% <span className="text-slate-400 font-semibold">vs last week</span>
-                  </p>
-                </div>
-              </div>
-
-              {/* Connected Calls */}
-              <div 
-                onClick={() => addToast("Filtering by Connected Calls", "info")}
-                className="bg-white border border-slate-200/50 rounded-xl p-2.5 flex items-center gap-2.5 shadow-sm hover:scale-[1.02] hover:shadow-md hover:border-blue-400 hover:shadow-[0_0_12px_rgba(59,130,246,0.15)] hover:-translate-y-[1px] cursor-pointer transition-all duration-200 group"
-              >
-                <div className="p-2.5 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center group-hover:bg-blue-100/80 transition-colors flex-shrink-0">
-                  <UserCheck className="w-4 h-4" />
-                </div>
-                <div className="leading-tight min-w-0">
-                  <span className="text-[8px] font-extrabold text-slate-400 uppercase tracking-wider block">Connected Calls</span>
-                  <span className="text-sm font-semibold text-slate-850 block mt-0.5">{stats.connectedCalls.toLocaleString()}</span>
-                  <p className="text-[8px] font-bold text-emerald-500 mt-0.5 flex items-center gap-0.5 truncate">
-                    <span className="text-[9px]">↑</span> 16.2% <span className="text-slate-400 font-semibold">vs last week</span>
-                  </p>
-                </div>
-              </div>
-
-              {/* Leads Generated */}
-              <div 
-                onClick={() => addToast("Filtering by Leads Generated", "info")}
-                className="bg-white border border-slate-200/50 rounded-xl p-2.5 flex items-center gap-2.5 shadow-sm hover:scale-[1.02] hover:shadow-md hover:border-amber-400 hover:shadow-[0_0_12px_rgba(245,158,11,0.15)] hover:-translate-y-[1px] cursor-pointer transition-all duration-200 group"
-              >
-                <div className="p-2.5 bg-amber-50 text-amber-600 rounded-xl flex items-center justify-center group-hover:bg-amber-100/80 transition-colors flex-shrink-0">
-                  <TrendingUp className="w-4 h-4" />
-                </div>
-                <div className="leading-tight min-w-0">
-                  <span className="text-[8px] font-extrabold text-slate-400 uppercase tracking-wider block">Leads Generated</span>
-                  <span className="text-sm font-semibold text-slate-850 block mt-0.5">{stats.leads.toLocaleString()}</span>
-                  <p className="text-[8px] font-bold text-emerald-500 mt-0.5 flex items-center gap-0.5 truncate">
-                    <span className="text-[9px]">↑</span> 21.3% <span className="text-slate-400 font-semibold">vs last week</span>
-                  </p>
-                </div>
-              </div>
-
-              {/* Conversion Rate */}
-              <div 
-                onClick={() => addToast("Filtering by Conversion Rate", "info")}
-                className="bg-white border border-slate-200/50 rounded-xl p-2.5 flex items-center gap-2.5 shadow-sm hover:scale-[1.02] hover:shadow-md hover:border-rose-400 hover:shadow-[0_0_12px_rgba(244,63,94,0.15)] hover:-translate-y-[1px] cursor-pointer transition-all duration-200 group"
-              >
-                <div className="p-2.5 bg-rose-50 text-rose-600 rounded-xl flex items-center justify-center group-hover:bg-rose-100/80 transition-colors flex-shrink-0">
-                  <Percent className="w-4 h-4" />
-                </div>
-                <div className="leading-tight min-w-0">
-                  <span className="text-[8px] font-extrabold text-slate-400 uppercase tracking-wider block">Conversion Rate</span>
-                  <span className="text-sm font-semibold text-slate-850 block mt-0.5">{stats.avgConversion}</span>
-                  <p className="text-[8px] font-bold text-emerald-500 mt-0.5 flex items-center gap-0.5 truncate">
-                    <span className="text-[9px]">↑</span> 1.35% <span className="text-slate-400 font-semibold">vs last week</span>
-                  </p>
-                </div>
+              <div>
+                <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.totalCalls.toLocaleString()}</span>
+                <span className="text-[12px] font-semibold text-slate-500 block">Total Calls</span>
               </div>
             </div>
 
-            {/* Main Table Card */}
-            <div className="flex-grow min-h-0 bg-white rounded-xl shadow-sm flex flex-col overflow-hidden hover:shadow-md transition-all duration-200">
-              
-              {/* Search Toolbar */}
-              <div className="flex items-center gap-3 p-2 bg-slate-50/20 flex-shrink-0">
-                <div className="relative w-64">
-                  <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3 h-3 text-slate-400 pointer-events-none" />
-                  <input 
-                    type="text"
-                    placeholder="Search telecaller by name, phone or email..."
-                    value={tableSearch}
-                    onChange={(e) => handleTableSearchChange(e.target.value)}
-                    className="w-full bg-white rounded-lg pl-7 pr-2 py-1 text-[9.5px] font-bold text-slate-655 focus:outline-none focus:border-blue-500 shadow-sm"
-                  />
-                </div>
-                
-                {/* <select
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
-                  className="bg-white border border-slate-200 rounded-lg px-2 py-1 text-[9.5px] font-bold text-slate-600 focus:outline-none cursor-pointer shadow-sm"
-                >
-                  <option value="All">All Status</option>
-                  <option value="Active">Active</option>
-                  <option value="On Leave">On Leave</option>
-                  <option value="Inactive">Inactive</option>
-                </select> */}
+            {/* Connected Calls */}
+            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-blue-300 hover:shadow-md">
+              <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 flex-shrink-0">
+                <UserCheck className="w-4.5 h-4.5" />
+              </div>
+              <div>
+                <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.connectedCalls.toLocaleString()}</span>
+                <span className="text-[12px] font-semibold text-slate-500 block">Connected Calls</span>
+              </div>
+            </div>
 
-                {/* <select
-                  value={teamFilter}
-                  onChange={(e) => setTeamFilter(e.target.value)}
-                  className="bg-white border border-slate-200 rounded-lg px-2 py-1 text-[9.5px] font-bold text-slate-600 focus:outline-none cursor-pointer shadow-sm"
-                >
-                  <option value="All Teams">All Teams</option>
-                  <option value="Team A">Team A</option>
-                  <option value="Team B">Team B</option>
-                  <option value="Team C">Team C</option>
-                  <option value="Team D">Team D</option>
-                </select> */}
+            {/* Leads Generated */}
+            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-amber-300 hover:shadow-md">
+              <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100/60 flex-shrink-0">
+                <TrendingUp className="w-4.5 h-4.5" />
+              </div>
+              <div>
+                <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.leads.toLocaleString()}</span>
+                <span className="text-[12px] font-semibold text-slate-500 block">Leads Generated</span>
+              </div>
+            </div>
 
-                {/* <select
-                  value={designationFilter}
-                  onChange={(e) => setDesignationFilter(e.target.value)}
-                  className="bg-white border border-slate-200 rounded-lg px-2 py-1 text-[9.5px] font-bold text-slate-600 focus:outline-none cursor-pointer shadow-sm"
-                >
-                  <option value="All Designations">All Designations</option>
-                  <option value="Telecaller">Telecaller</option>
-                  <option value="Team Lead">Team Lead</option>
-                </select> */}
+            {/* Conversion Rate */}
+            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-rose-300 hover:shadow-md">
+              <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center border border-rose-100/60 flex-shrink-0">
+                <Percent className="w-4.5 h-4.5" />
+              </div>
+              <div>
+                <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.avgConversion}</span>
+                <span className="text-[12px] font-semibold text-slate-500 block">Conversion Rate</span>
+              </div>
+            </div>
+          </div>
 
-                {/* <div className="ml-auto flex items-center gap-1.5">
-                  <button className="p-1 border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-500 cursor-pointer shadow-sm">
-                    <Grid className="w-3.5 h-3.5" />
-                  </button>
-                </div> */}
+          {/* SEARCH AND FILTERS BAR */}
+          <div className="bg-white border border-slate-200/85 rounded-2xl px-4 py-2.5 flex flex-wrap gap-2.5 items-center justify-between shadow-sm flex-shrink-0">
+            <div className="flex flex-wrap gap-2.5 items-center flex-grow sm:flex-grow-0">
+              <div className="relative w-full sm:w-72 flex-shrink-0">
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
+                <input 
+                  type="text"
+                  placeholder="Search telecaller by name, phone or email..."
+                  value={tableSearch}
+                  onChange={(e) => handleTableSearchChange(e.target.value)}
+                  className="w-full h-9 bg-white border border-slate-200 rounded-lg pl-10 pr-3 text-[13px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] transition-colors"
+                />
               </div>
 
-              {/* Data Table */}
-              <div className="flex-grow overflow-hidden relative">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="bg-slate-50/50 border-b border-slate-100 text-[9px] font-extrabold uppercase text-slate-450 tracking-wider">
-                      <th className="py-2.5 px-3 w-8">
-                        <input type="checkbox" className="rounded border-slate-350 cursor-pointer" />
-                      </th>
-                      <th className="py-2.5 px-2 w-[180px]">Telecaller</th>
-                      <th className="py-2.5 px-2">Team</th>
-                      <th className="py-2.5 px-2">Calls (This Week)</th>
-                      <th className="py-2.5 px-2">Connected</th>
-                      <th className="py-2.5 px-2">Leads</th>
-                      <th className="py-2.5 px-2">Conversion Rate</th>
-                      <th className="py-2.5 px-2 w-[85px]">Status</th>
-                      <th className="py-2.5 px-3 w-[60px] text-center">Actions</th>
+              {/* Filters dropdown button */}
+              <div className="w-[180px] flex-shrink-0">
+                <EduSelect
+                  placeholder="Filters"
+                  value={kpiFilter}
+                  options={[
+                    { value: "Total Telecallers", label: "Total Telecallers" },
+                    { value: "Total Calls", label: "Total Calls" },
+                    { value: "Connected Calls", label: "Connected Calls" },
+                    { value: "Leads Generated", label: "Leads Generated" },
+                    { value: "Conversion Rate", label: "Conversion Rate" }
+                  ]}
+                  onChange={(val) => setKpiFilter(val)}
+                  icon={<Filter className="w-3.5 h-3.5 text-slate-400" />}
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 flex-wrap">
+              <div className="bg-violet-50 text-[#613AF5] border border-[#613AF5]/20 rounded-lg px-3 h-9 flex items-center justify-center font-semibold text-[12px] flex-shrink-0">
+                {filteredTelecallers.length} Telecallers
+              </div>
+            </div>
+          </div>
+
+          {/* TABLE CONTAINER CARD */}
+          <div className="bg-white border border-slate-200/80 rounded-2xl flex flex-col overflow-hidden shadow-sm">
+            <div className="overflow-x-auto w-full">
+              <table className="w-full text-left border-collapse min-w-[1000px]">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-500 uppercase text-[13px] font-semibold tracking-wider bg-[#F8FAFC]">
+                    <th className="py-2.5 px-4 min-w-[220px]">Telecaller</th>
+                    <th className="py-2.5 px-4">Team</th>
+                    <th className="py-2.5 px-4">Calls (This Week)</th>
+                    <th className="py-2.5 px-4">Connected</th>
+                    <th className="py-2.5 px-4">Leads</th>
+                    <th className="py-2.5 px-4">Conversion Rate</th>
+                    <th className="py-2.5 px-4 w-[100px]">Status</th>
+                    <th className="py-2.5 px-4 w-[60px] text-center">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {paginatedTelecallers.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="py-12 text-center text-slate-400 font-semibold text-[14px]">
+                        No telecallers found matching the filters.
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-50">
-                    {paginatedTelecallers.length === 0 ? (
-                      <tr>
-                        <td colSpan={9} className="py-12 text-center text-slate-400 font-extrabold text-[10px]">
-                          No telecallers found matching the filters.
+                  ) : (
+                    paginatedTelecallers.map((item) => (
+                      <tr 
+                        key={item.id}
+                        onClick={() => setViewDetails(item)}
+                        className="hover:bg-[#F8FAFC] text-slate-655 transition-colors duration-150 text-[12px] cursor-pointer"
+                      >
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-3">
+                            {item.avatar ? (
+                              <img src={item.avatar} alt={item.name} className="w-9 h-9 rounded-full object-cover border border-slate-100 shadow-xs" />
+                            ) : (
+                              <div className="w-9 h-9 rounded-full bg-violet-50 border border-violet-100 text-violet-750 font-bold flex items-center justify-center text-[11px] flex-shrink-0">
+                                {item.name.split(" ").map(n => n[0]).join("")}
+                              </div>
+                            )}
+                            <div className="leading-tight min-w-0 text-left">
+                              <span className="font-semibold text-slate-800 block text-[13px] truncate">{item.name}</span>
+                              <span className="text-slate-450 text-[11px] font-medium block mt-0.5 truncate">{item.phone}</span>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-left font-semibold text-slate-700 text-[12px]">
+                          <div className="leading-tight">
+                            <span className="font-semibold text-slate-700 block">{item.zone}</span>
+                            <span className="text-slate-450 text-[11px] font-medium block mt-0.5">{item.team}</span>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-left font-semibold text-slate-500 text-[12px]">
+                          <div className="leading-tight">
+                            <span className="font-semibold text-slate-500 block">{item.callsThisWeek}</span>
+                            <span className={`text-[11px] font-semibold block mt-0.5 ${item.callsTrend.type === "up" ? "text-emerald-600" : "text-rose-600"}`}>
+                              {item.callsTrend.type === "up" ? "▲" : "▼"} {item.callsTrend.value}%
+                            </span>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-left font-semibold text-slate-500 text-[12px]">
+                          <div className="leading-tight">
+                            <span className="font-semibold text-slate-500 block">{item.connectedCalls}</span>
+                            <span className="text-slate-455 text-[11px] font-medium block mt-0.5">{item.connectedRate}%</span>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-left font-semibold text-slate-500 text-[12px]">
+                          <div className="leading-tight">
+                            <span className="font-semibold text-slate-500 block">{item.leads}</span>
+                            <span className={`text-[11px] font-semibold block mt-0.5 ${item.leadsTrend.type === "up" ? "text-emerald-600" : "text-rose-600"}`}>
+                              {item.leadsTrend.type === "up" ? "▲" : "▼"} {item.leadsTrend.value}%
+                            </span>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-left font-semibold text-slate-500 text-[12px]">
+                          <div className="leading-tight">
+                            <span className="font-semibold text-slate-500 block">{item.conversionRate}%</span>
+                            <span className={`text-[11px] font-semibold block mt-0.5 ${item.conversionTrend.type === "up" ? "text-emerald-600" : "text-rose-600"}`}>
+                              {item.conversionTrend.type === "up" ? "▲" : "▼"} {item.conversionTrend.value}%
+                            </span>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-left text-[12px]">
+                          <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border inline-block ${
+                            item.status === "Active"
+                              ? "bg-emerald-50 text-emerald-700 border-emerald-250"
+                              : item.status === "On Leave"
+                              ? "bg-amber-50 text-amber-700 border-amber-250"
+                              : "bg-rose-50 text-rose-700 border-rose-250"
+                          }`}>
+                            {item.status}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-center relative" onClick={(e) => e.stopPropagation()}>
+                          <div className="flex items-center justify-center">
+                            <button 
+                              onClick={() => setActiveDropdownId(activeDropdownId === item.id ? null : item.id)}
+                              className={`p-1.5 border rounded-lg cursor-pointer bg-white transition-all ${activeDropdownId === item.id ? "border-[#613AF5] text-[#613AF5] bg-violet-50/50" : "border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-700"}`}
+                            >
+                              <MoreVertical className="w-3.5 h-3.5" />
+                            </button>
+
+                            {activeDropdownId === item.id && (
+                              <>
+                                <div className="fixed inset-0 z-10" onClick={() => setActiveDropdownId(null)}></div>
+                                <div className="absolute right-3 top-10 bg-white border border-slate-150 rounded-xl shadow-lg p-1.5 z-20 w-40 text-left space-y-0.5 animate-in fade-in slide-in-from-top-2 duration-150">
+                                  <button 
+                                    onClick={() => {
+                                      setViewDetails(item);
+                                      setActiveDropdownId(null);
+                                    }}
+                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+                                  >
+                                    <Eye className="w-4 h-4 text-slate-400" /> View Details
+                                  </button>
+                                  <button 
+                                    onClick={() => {
+                                      handleEditInit(item);
+                                      setActiveDropdownId(null);
+                                    }}
+                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+                                  >
+                                    <Pencil className="w-4 h-4 text-slate-400" /> Edit Info
+                                  </button>
+                                  <button 
+                                    disabled={downloadingReportId !== null}
+                                    onClick={async () => {
+                                      setDownloadingReportId(item.id);
+                                      try {
+                                        // 1. Fetch leads assigned to this telecaller
+                                        const { data: leadsData, error: leadsErr } = await supabase
+                                          .from("leads")
+                                          .select("id, name, phone")
+                                          .or(`counsellor.eq."${item.name}",counsellor.eq."${item.email}"`);
+
+                                        if (leadsErr) throw leadsErr;
+
+                                        const leadIds = (leadsData || []).map((l: any) => l.id);
+                                        const leadMap = new Map((leadsData || []).map((l: any) => [l.id, l]));
+
+                                        let callsData: any[] = [];
+                                        if (leadIds.length > 0) {
+                                          const { data: cData, error: callsErr } = await supabase
+                                            .from("calls")
+                                            .select("id, lead_id, type, outcome, duration, notes, created_at")
+                                            .in("lead_id", leadIds)
+                                            .order("created_at", { ascending: false });
+
+                                          if (callsErr) throw callsErr;
+                                          callsData = cData || [];
+                                        }
+
+                                        // 2. Generate PDF Report using jsPDF
+                                        const doc = new jsPDF();
+
+                                        // Title & Header
+                                        doc.setFont("helvetica", "bold");
+                                        doc.setFontSize(20);
+                                        doc.setTextColor(97, 58, 245);
+                                        doc.text("EduCRM AI - TELECALLER CALL REPORT", 105, 20, { align: "center" });
+
+                                        doc.setFontSize(11);
+                                        doc.setTextColor(100, 116, 139);
+                                        doc.text("Official Performance & Call logs profile", 105, 27, { align: "center" });
+
+                                        // Divider Line
+                                        doc.setDrawColor(226, 232, 240);
+                                        doc.setLineWidth(0.5);
+                                        doc.line(15, 33, 195, 33);
+
+                                        // Telecaller Details
+                                        doc.setFont("helvetica", "bold");
+                                        doc.setFontSize(10);
+                                        doc.setTextColor(30, 41, 59);
+
+                                        doc.text("Telecaller Name:", 15, 45);
+                                        doc.text("Phone Number:", 15, 52);
+                                        doc.text("Email Address:", 15, 59);
+                                        doc.text("Designation:", 15, 66);
+                                        doc.text("Team / Zone:", 15, 73);
+
+                                        doc.text("Total Calls Logged:", 115, 45);
+                                        doc.text("Connected Calls:", 115, 52);
+                                        doc.text("Leads Assigned:", 115, 59);
+                                        doc.text("Conversion Rate:", 115, 66);
+                                        doc.text("Report Date:", 115, 73);
+
+                                        // Values
+                                        doc.setFont("helvetica", "normal");
+                                        doc.text(item.name || "N/A", 48, 45);
+                                        doc.text(item.phone || "N/A", 48, 52);
+                                        doc.text(item.email || "N/A", 48, 59);
+                                        doc.text(item.designation || "Telecaller", 48, 66);
+                                        doc.text(`${item.team || "N/A"} / ${item.zone || "N/A"}`, 48, 73);
+
+                                        const totalCalls = callsData.length;
+                                        const connectedCalls = callsData.filter(c => c.outcome === "Answered").length;
+                                        const totalLeads = leadIds.length;
+                                        const convRate = connectedCalls > 0 ? ((totalLeads / connectedCalls) * 100).toFixed(2) + "%" : "0.00%";
+
+                                        doc.text(totalCalls.toString(), 155, 45);
+                                        doc.text(connectedCalls.toString(), 155, 52);
+                                        doc.text(totalLeads.toString(), 155, 59);
+                                        doc.text(convRate, 155, 66);
+                                        doc.text(new Date().toLocaleDateString("en-GB"), 155, 73);
+
+                                        doc.line(15, 80, 195, 80);
+
+                                        // Table of Call logs
+                                        doc.setFont("helvetica", "bold");
+                                        doc.text("RECENT CALL LOGS DETAILS", 15, 90);
+
+                                        doc.setFontSize(9);
+                                        doc.setTextColor(71, 85, 105);
+                                        
+                                        let y = 100;
+                                        doc.setFont("helvetica", "bold");
+                                        doc.text("Lead Name", 15, y);
+                                        doc.text("Phone", 60, y);
+                                        doc.text("Type", 95, y);
+                                        doc.text("Outcome", 120, y);
+                                        doc.text("Date & Time", 150, y);
+                                        
+                                        doc.line(15, y + 2, 195, y + 2);
+                                        y += 8;
+
+                                        doc.setFont("helvetica", "normal");
+                                        if (callsData.length === 0) {
+                                          doc.text("No call logs found for this telecaller.", 105, y, { align: "center" });
+                                        } else {
+                                          const limitCalls = callsData.slice(0, 18);
+                                          limitCalls.forEach(c => {
+                                            const lead = leadMap.get(c.lead_id);
+                                            const leadName = lead ? lead.name : "Unknown";
+                                            const leadPhone = lead ? lead.phone : "—";
+                                            doc.text(leadName.substring(0, 22), 15, y);
+                                            doc.text(leadPhone, 60, y);
+                                            doc.text(c.type || "Outgoing", 95, y);
+                                            doc.text(c.outcome || "Ringing", 120, y);
+                                            doc.text(c.created_at ? new Date(c.created_at).toLocaleString("en-GB") : "—", 150, y);
+                                            y += 7;
+                                          });
+
+                                          if (callsData.length > 18) {
+                                            doc.setFont("helvetica", "italic");
+                                            doc.text(`* Showing first 18 of ${callsData.length} total call logs.`, 15, y + 2);
+                                          }
+                                        }
+
+                                        // Footer
+                                        doc.setDrawColor(226, 232, 240);
+                                        doc.line(15, 275, 195, 275);
+                                        
+                                        doc.setFontSize(8);
+                                        doc.setTextColor(148, 163, 184);
+                                        doc.text("Generated via EduCRM AI system portal. Confidential report.", 15, 281);
+                                        doc.text(`Page 1 of 1`, 195, 281, { align: "right" });
+
+                                        const safeName = item.name.replace(/\s+/g, "_");
+                                        doc.save(`telecaller-call-report-${safeName}.pdf`);
+
+                                        addToast(`Call report PDF downloaded successfully for ${item.name}!`, "success");
+                                      } catch (err: any) {
+                                        console.error("Error generating call report:", err);
+                                        addToast(`Failed to generate call report: ${err.message}`, "error");
+                                      } finally {
+                                        setDownloadingReportId(null);
+                                        setActiveDropdownId(null);
+                                      }
+                                    }}
+                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                                  >
+                                    <FileSpreadsheet className="w-4 h-4 text-slate-400" />
+                                    {downloadingReportId === item.id ? "Generating..." : "Call Report"}
+                                  </button>
+                                  <button 
+                                    onClick={async () => {
+                                      try {
+                                        const { error } = await supabase.from("telecallers").delete().eq("id", item.id);
+                                        if (error) throw error;
+                                        setTelecallers((prev) => prev.filter((t) => t.id !== item.id));
+                                        addToast("Telecaller removed!", "success");
+                                      } catch (err: any) {
+                                        addToast(`Error removing telecaller: ${err.message}`, "error");
+                                      }
+                                      setActiveDropdownId(null);
+                                    }}
+                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+                                  >
+                                    <Trash2 className="w-4 h-4 text-rose-500" /> Delete
+                                  </button>
+                                </div>
+                              </>
+                            )}
+                          </div>
                         </td>
                       </tr>
-                    ) : (
-                      paginatedTelecallers.map((item) => (
-                        <tr 
-                          key={item.id}
-                          onClick={() => setViewDetails(item)}
-                          className="hover:bg-slate-50/40 text-slate-600 font-semibold transition-colors text-[10px] cursor-pointer"
-                        >
-                          <td className="py-2 px-3" onClick={(e) => e.stopPropagation()}>
-                            <input type="checkbox" className="rounded border-slate-300 cursor-pointer" />
-                          </td>
-                          <td className="py-2 px-2">
-                            <div className="flex items-center gap-2">
-                              {item.avatar ? (
-                                <img src={item.avatar} alt={item.name} className="w-7 h-7 rounded-full object-cover border border-slate-100 shadow-sm" />
-                              ) : (
-                                <div className="w-7 h-7 rounded-full bg-violet-100 border border-violet-200 text-violet-700 font-extrabold flex items-center justify-center text-[9px]">
-                                  {item.name.split(" ").map(n => n[0]).join("")}
-                                </div>
-                              )}
-                              <div className="leading-tight">
-                                <span className="font-bold text-slate-800 block text-[10.5px]">{item.name}</span>
-                                <span className="text-slate-400 text-[8.5px] font-semibold block mt-0.5">{item.phone}</span>
-                              </div>
-                            </div>
-                          </td>
-                          <td className="py-2 px-2">
-                            <div className="leading-tight">
-                              <span className="font-bold text-slate-800 block">{item.zone}</span>
-                              <span className="text-slate-400 text-[8.5px] font-semibold block mt-0.5">{item.team}</span>
-                            </div>
-                          </td>
-                          <td className="py-2 px-2">
-                            <div className="leading-tight">
-                              <span className="font-bold text-slate-800 block">{item.callsThisWeek}</span>
-                              <span className={`text-[8px] font-bold block mt-0.5 ${item.callsTrend.type === "up" ? "text-emerald-500" : "text-rose-500"}`}>
-                                {item.callsTrend.type === "up" ? "↑" : "↓"} {item.callsTrend.value}%
-                              </span>
-                            </div>
-                          </td>
-                          <td className="py-2 px-2">
-                            <div className="leading-tight">
-                              <span className="font-bold text-slate-800 block">{item.connectedCalls}</span>
-                              <span className="text-slate-400 text-[8.5px] font-semibold block mt-0.5">{item.connectedRate}%</span>
-                            </div>
-                          </td>
-                          <td className="py-2 px-2">
-                            <div className="leading-tight">
-                              <span className="font-bold text-slate-800 block">{item.leads}</span>
-                              <span className={`text-[8px] font-bold block mt-0.5 ${item.leadsTrend.type === "up" ? "text-emerald-500" : "text-rose-500"}`}>
-                                {item.leadsTrend.type === "up" ? "↑" : "↓"} {item.leadsTrend.value}%
-                              </span>
-                            </div>
-                          </td>
-                          <td className="py-2 px-2">
-                            <div className="leading-tight">
-                              <span className="font-bold text-slate-800 block">{item.conversionRate}%</span>
-                              <span className={`text-[8px] font-bold block mt-0.5 ${item.conversionTrend.type === "up" ? "text-emerald-500" : "text-rose-500"}`}>
-                                {item.conversionTrend.type === "up" ? "↑" : "↓"} {item.conversionTrend.value}%
-                              </span>
-                            </div>
-                          </td>
-                          <td className="py-2 px-2">
-                            <span className={`inline-block px-1.5 py-0.5 rounded text-[8px] font-extrabold border ${getStatusBadgeStyle(item.status)}`}>
-                              {item.status}
-                            </span>
-                          </td>
-                          <td className="py-2 px-3 text-center relative" onClick={(e) => e.stopPropagation()}>
-                            <div className="flex items-center justify-center gap-1">
-                              <button 
-                                onClick={() => handleEditInit(item)}
-                                className="p-0.5 border border-slate-100 rounded hover:bg-slate-50 text-slate-400 hover:text-slate-655 cursor-pointer shadow-sm"
-                                title="Edit Telecaller"
-                              >
-                                <Pencil className="w-3.5 h-3.5" />
-                              </button>
-                              
-                              <button 
-                                onClick={() => setActiveDropdownId(activeDropdownId === item.id ? null : item.id)}
-                                className="p-0.5 border border-slate-100 rounded hover:bg-slate-50 text-slate-400 hover:text-slate-655 cursor-pointer shadow-sm"
-                              >
-                                <MoreHorizontal className="w-3.5 h-3.5" />
-                              </button>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
 
-                              {activeDropdownId === item.id && (
-                                <>
-                                  <div className="fixed inset-0 z-10" onClick={() => setActiveDropdownId(null)}></div>
-                                  <div className="absolute right-3 top-7 bg-white border border-slate-150 rounded-xl shadow-lg p-1.5 z-20 w-36 text-left space-y-0.5 animate-in fade-in slide-in-from-top-2 duration-150">
-                                    <button 
-                                      onClick={() => {
-                                        setViewDetails(item);
-                                        setActiveDropdownId(null);
-                                      }}
-                                      className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[9px] transition-colors"
-                                    >
-                                      <Eye className="w-3.5 h-3.5 text-slate-400" /> View Details
-                                    </button>
-                                    <button 
-                                      onClick={() => {
-                                        handleEditInit(item);
-                                        setActiveDropdownId(null);
-                                      }}
-                                      className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[9px] transition-colors"
-                                    >
-                                      <Pencil className="w-3.5 h-3.5 text-slate-400" /> Edit Info
-                                    </button>
-                                    <button 
-                                      onClick={() => {
-                                        addToast(`Call report generated for ${item.name}!`, "info");
-                                        setActiveDropdownId(null);
-                                      }}
-                                      className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[9px] transition-colors"
-                                    >
-                                      <FileSpreadsheet className="w-3.5 h-3.5 text-slate-400" /> Call Report
-                                    </button>
-                                    <button 
-                                      onClick={async () => {
-                                        try {
-                                          const { error } = await supabase.from("telecallers").delete().eq("id", item.id);
-                                          if (error) throw error;
-                                          setTelecallers((prev) => prev.filter((t) => t.id !== item.id));
-                                          addToast("Telecaller removed!", "success");
-                                        } catch (err: any) {
-                                          addToast(`Error removing telecaller: ${err.message}`, "error");
-                                        }
-                                        setActiveDropdownId(null);
-                                      }}
-                                      className="w-full flex items-center gap-2 px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer font-semibold text-[9px] transition-colors"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5 text-rose-500" /> Delete
-                                    </button>
-                                  </div>
-                                </>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Table Footer */}
-              <div className="flex items-center justify-between px-3 py-1.5 border-t border-slate-50 flex-shrink-0 bg-white">
-                <span className="text-[10px] text-slate-400 font-bold">
-                  Showing {filteredTelecallers.length > 0 ? (currentPage - 1) * pageSize + 1 : 0} to {Math.min(currentPage * pageSize, filteredTelecallers.length)} of {filteredTelecallers.length} telecallers
-                </span>
-                
-                <div className="flex items-center gap-4">
-                  <div className="flex items-center gap-1">
-                    <button
-                      disabled={currentPage === 1}
-                      onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                      className="p-1 border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer transition-colors shadow-sm"
-                    >
-                      <ChevronLeft className="w-3 h-3 text-slate-500" />
-                    </button>
-                    <span className="text-[10px] font-black px-2.5 text-slate-700 bg-slate-50 border border-slate-150 py-0.5 rounded-md shadow-sm">
-                      {currentPage}
-                    </span>
-                    <button
-                      disabled={currentPage * pageSize >= filteredTelecallers.length}
-                      onClick={() => setCurrentPage(p => p + 1)}
-                      className="p-1 border border-slate-200 rounded-lg hover:bg-slate-50 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer transition-colors shadow-sm"
-                    >
-                      <ChevronRight className="w-3 h-3 text-slate-500" />
-                    </button>
-                  </div>
-
-                  <select
-                    value={pageSize}
-                    onChange={(e) => {
-                      setPageSize(Number(e.target.value));
-                      setCurrentPage(1);
-                    }}
-                    className="bg-white border border-slate-200 rounded-lg px-2 py-0.5 text-[9.5px] font-bold text-slate-600 focus:outline-none cursor-pointer shadow-sm"
+            {/* Table Footer */}
+            <div className="flex items-center justify-between p-4 border-t border-slate-150 bg-[#F8FAFC] flex-shrink-0">
+              <span className="text-[13px] text-[#64748B] font-semibold">
+                Showing {filteredTelecallers.length > 0 ? (currentPage - 1) * pageSize + 1 : 0} to {Math.min(currentPage * pageSize, filteredTelecallers.length)} of {filteredTelecallers.length} entries
+              </span>
+              
+              <div className="flex items-center gap-4">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    disabled={currentPage === 1}
+                    onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                    className="p-2 border border-slate-200 bg-white rounded-xl hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors shadow-xs"
                   >
-                    <option value={5}>5 / page</option>
-                    <option value={8}>8 / page</option>
-                    <option value={10}>10 / page</option>
-                  </select>
+                    <ChevronLeft className="w-4 h-4 text-[#64748B]" />
+                  </button>
+                  <span className="text-[13px] font-semibold px-3 py-1 text-slate-700 bg-white border border-slate-200 rounded-xl shadow-xs">
+                    {currentPage}
+                  </span>
+                  <button
+                    disabled={currentPage * pageSize >= filteredTelecallers.length}
+                    onClick={() => setCurrentPage(p => p + 1)}
+                    className="p-2 border border-slate-200 bg-white rounded-xl hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors shadow-xs"
+                  >
+                    <ChevronRight className="w-4 h-4 text-[#64748B]" />
+                  </button>
                 </div>
+
+                <select
+                  value={pageSize}
+                  onChange={(e) => {
+                    setPageSize(Number(e.target.value));
+                    setCurrentPage(1);
+                  }}
+                  className="h-10 bg-white border border-slate-200 rounded-xl px-2.5 text-[13px] font-semibold text-slate-600 focus:outline-none cursor-pointer hover:bg-slate-50 transition-colors shadow-xs"
+                >
+                  <option value={5}>5 / page</option>
+                  <option value={8}>8 / page</option>
+                  <option value={10}>10 / page</option>
+                </select>
               </div>
             </div>
-
           </div>
 
-          {/* Right Sidebar - Analytics & Quick Actions */}
-          <div className="w-[28%] bg-white flex flex-col gap-3 p-3 overflow-hidden h-full">
-            
-            {/* Telecalling Summary progress bar layout */}
-            <div className="rounded-xl p-3 flex flex-col h-[38%] shadow-sm bg-white hover:scale-[1.01] hover:shadow-md hover:-translate-y-[1px] transition-all duration-200 justify-between">
-              <div className="flex items-center justify-between border-b border-slate-50 pb-1.5">
-                <h3 className="text-[11px] font-extrabold text-slate-800 uppercase tracking-wider">Telecalling Summary</h3>
-                <a onClick={() => addToast("Viewing full report", "info")} className="text-[9px] font-black text-blue-600 hover:text-blue-800 cursor-pointer">View Full Report</a>
-              </div>
 
-              <div className="flex-grow flex flex-col justify-center gap-3">
-                {/* Total Calls */}
-                <div>
-                  <div className="flex justify-between items-center text-[9.5px] font-bold">
-                    <span className="text-slate-400">Total Calls</span>
-                    <span className="text-slate-800">12,458</span>
-                  </div>
-                  <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden mt-1.5">
-                    <div className="bg-violet-500 h-full rounded-full" style={{ width: "100%" }} />
-                  </div>
-                </div>
 
-                {/* Connected Calls */}
-                <div>
-                  <div className="flex justify-between items-center text-[9.5px] font-bold">
-                    <span className="text-slate-400">Connected Calls</span>
-                    <span className="text-slate-800">3,245 (26.02%)</span>
-                  </div>
-                  <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden mt-1.5">
-                    <div className="bg-blue-500 h-full rounded-full" style={{ width: "26.02%" }} />
-                  </div>
-                </div>
-
-                {/* Leads Generated */}
-                <div>
-                  <div className="flex justify-between items-center text-[9.5px] font-bold">
-                    <span className="text-slate-400">Leads Generated</span>
-                    <span className="text-slate-800">1,248 (10.02%)</span>
-                  </div>
-                  <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden mt-1.5">
-                    <div className="bg-emerald-500 h-full rounded-full" style={{ width: "10.02%" }} />
-                  </div>
-                </div>
-
-                {/* Conversion Rate */}
-                <div>
-                  <div className="flex justify-between items-center text-[9.5px] font-bold">
-                    <span className="text-slate-400">Conversion Rate</span>
-                    <span className="text-slate-800">6.76%</span>
-                  </div>
-                  <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden mt-1.5">
-                    <div className="bg-amber-500 h-full rounded-full" style={{ width: "6.76%" }} />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Top Performers Rank List */}
-            <div className="rounded-xl p-3 flex flex-col h-[35%] shadow-sm bg-white hover:scale-[1.01] hover:shadow-md hover:-translate-y-[1px] transition-all duration-200 justify-between">
-              <div className="flex items-center justify-between border-b border-slate-50 pb-1.5">
-                <h3 className="text-[11px] font-extrabold text-slate-800 uppercase tracking-wider">Top Performers <span className="text-slate-400 lowercase font-normal">(by conversion rate)</span></h3>
-                <a onClick={() => addToast("Viewing all performers", "info")} className="text-[9px] font-black text-blue-600 hover:text-blue-800 cursor-pointer">View All</a>
-              </div>
-
-              <div className="flex-grow flex flex-col justify-center gap-2 mt-1.5">
-                {telecallers.slice(0, 5).map((performer, idx) => (
-                  <div key={performer.id} className="flex items-center justify-between text-[10px] font-semibold text-slate-700">
-                    <div className="flex items-center gap-2">
-                      <span className={`w-4.5 h-4.5 rounded-full flex items-center justify-center font-bold text-[8.5px] border ${
-                        idx === 0 ? "bg-amber-50 border-amber-200 text-amber-600" :
-                        idx === 1 ? "bg-slate-100 border-slate-250 text-slate-600" :
-                        idx === 2 ? "bg-orange-50 border-orange-200 text-orange-600" :
-                        "bg-slate-50 border-slate-150 text-slate-400"
-                      }`}>
-                        {idx + 1}
-                      </span>
-                      {performer.avatar ? (
-                        <img src={performer.avatar} alt={performer.name} className="w-5.5 h-5.5 rounded-full object-cover border border-slate-100 shadow-xs" />
-                      ) : (
-                        <div className="w-5.5 h-5.5 rounded-full bg-violet-100 border border-violet-200 text-violet-700 font-extrabold flex items-center justify-center text-[8px]">
-                          {performer.name[0]}
-                        </div>
-                      )}
-                      <span className="font-bold text-slate-850">{performer.name}</span>
-                    </div>
-                    <span className="font-extrabold text-slate-900">{performer.conversionRate}%</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Quick Actions Grid */}
-            <div className="rounded-xl p-3 flex flex-col h-[27%] shadow-sm bg-white hover:scale-[1.01] hover:shadow-md hover:-translate-y-[1px] transition-all duration-200">
-              <h3 className="text-[11px] font-extrabold text-slate-800 uppercase tracking-wider flex-shrink-0">Quick Actions</h3>
-              <div className="grid grid-cols-3 gap-1.5 mt-2 flex-grow">
-                <button 
-                  onClick={() => { resetForm(); setViewMode("add"); }}
-                  className="bg-violet-50/50 hover:bg-violet-50 border border-violet-100/50 rounded-lg flex flex-col items-center justify-center gap-1 p-1 cursor-pointer transition-colors shadow-xs"
-                >
-                  <Users className="w-3.5 h-3.5 text-violet-600" />
-                  <span className="text-[7.5px] font-extrabold text-slate-700 text-center leading-tight">Add Telecaller</span>
-                </button>
-                <button 
-                  onClick={() => setIsImportOpen(true)}
-                  className="bg-emerald-50/50 hover:bg-emerald-50 border border-emerald-100/50 rounded-lg flex flex-col items-center justify-center gap-1 p-1 cursor-pointer transition-colors shadow-xs"
-                >
-                  <Download className="w-3.5 h-3.5 text-emerald-600" />
-                  <span className="text-[7.5px] font-extrabold text-slate-700 text-center leading-tight">Import Telecallers</span>
-                </button>
-                <button 
-                  onClick={handleExportTelecallers}
-                  className="bg-amber-50/50 hover:bg-amber-50 border border-amber-100/50 rounded-lg flex flex-col items-center justify-center gap-1 p-1 cursor-pointer transition-colors shadow-xs"
-                >
-                  <Upload className="w-3.5 h-3.5 text-amber-600" />
-                  <span className="text-[7.5px] font-extrabold text-slate-700 text-center leading-tight">Export CSV</span>
-                </button>
-                <button 
-                  onClick={() => addToast("Opening charts performance reports...", "info")}
-                  className="bg-blue-50/50 hover:bg-blue-50 border border-blue-100/50 rounded-lg flex flex-col items-center justify-center gap-1 p-1 cursor-pointer transition-colors shadow-xs"
-                >
-                  <BarChart2 className="w-3.5 h-3.5 text-blue-600" />
-                  <span className="text-[7.5px] font-extrabold text-slate-700 text-center leading-tight">Performance Report</span>
-                </button>
-                <button 
-                  onClick={() => addToast("Assigning Leads allocation rules...", "info")}
-                  className="bg-rose-50/50 hover:bg-rose-50 border border-rose-100/50 rounded-lg flex flex-col items-center justify-center gap-1 p-1 cursor-pointer transition-colors shadow-xs"
-                >
-                  <UserCheck className="w-3.5 h-3.5 text-rose-600" />
-                  <span className="text-[7.5px] font-extrabold text-slate-700 text-center leading-tight">Assign Leads</span>
-                </button>
-                <button 
-                  onClick={() => addToast("Opening Teams Management interface...", "info")}
-                  className="bg-indigo-50/50 hover:bg-indigo-50 border border-indigo-100/50 rounded-lg flex flex-col items-center justify-center gap-1 p-1 cursor-pointer transition-colors shadow-xs"
-                >
-                  <ShieldCheck className="w-3.5 h-3.5 text-indigo-600" />
-                  <span className="text-[7.5px] font-extrabold text-slate-700 text-center leading-tight">Teams Management</span>
-                </button>
-              </div>
-            </div>
-
-          </div>
         </div>
       )}
-
-      {/* NEW TELECALLER WIZARD FORM MODE */}
+            {/* NEW TELECALLER WIZARD FORM MODE */}
       {viewMode === "add" && (
-        <div className="flex flex-col flex-grow min-h-0 overflow-hidden">
+        <div className="max-w-4xl mx-auto w-full flex flex-col gap-4 p-4 lg:p-6 text-[13px] text-slate-700 text-left">
           
-          {/* Top Form Header / Breadcrumbs Bar */}
-          <div className="bg-white px-4 py-2 flex items-center justify-between flex-shrink-0 shadow-sm z-10">
-            <div className="leading-tight">
-              <div className="flex items-center gap-1 text-[8.5px] font-bold text-slate-400">
-                <Link href="/admission-manager/telecallers" className="hover:text-slate-600">Dashboard</Link>
+          {/* HEADER ACTION BAR */}
+          <div className="flex justify-between items-center flex-shrink-0 mb-2">
+            <div className="text-left">
+              <div className="flex items-center gap-1.5 text-slate-400 font-bold text-[9px] uppercase tracking-wider">
+                <Link
+                  href="/admission-manager/dashboard"
+                  className="hover:text-[#613AF5] cursor-pointer transition-colors"
+                >
+                  Dashboard
+                </Link>
                 <span>&gt;</span>
-                <Link href="/admission-manager/telecallers" className="hover:text-slate-600">Telecallers</Link>
+                <Link
+                  href="/admission-manager/telecallers"
+                  className="hover:text-[#613AF5] cursor-pointer transition-colors"
+                >
+                  Telecallers
+                </Link>
                 <span>&gt;</span>
-                <span className="text-slate-655">{editDetails ? "Edit Telecaller" : "Add Telecaller"}</span>
+                <span className="text-slate-500 font-extrabold">{editDetails ? "Edit Telecaller" : "Add Telecaller"}</span>
               </div>
-              <h2 className="text-xs font-black text-slate-800 mt-1 flex items-center gap-1.5 uppercase tracking-wide">
+              <h1 className="text-[20px] font-bold text-slate-800 leading-none mt-1">
                 {editDetails ? "Edit Telecaller Profile" : "Add New Telecaller"}
-              </h2>
-              <p className="text-[8.5px] font-semibold text-slate-400 mt-0.5">Add telecaller details and assign team, designation and targets.</p>
-            </div>
-            
-            <div className="flex items-center gap-2">
-              <button 
-                onClick={() => { resetForm(); setViewMode("list"); }}
-                className="px-3 py-1.5 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg text-[9px] font-black text-slate-650 cursor-pointer flex items-center gap-1.5 shadow-sm transition-all"
-              >
-                Cancel
-              </button>
-              <button 
-                onClick={handleSaveTelecaller}
-                className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[9px] font-black cursor-pointer flex items-center gap-1.5 shadow-sm shadow-blue-200 hover:scale-[1.01] active:scale-[0.99] transition-all"
-              >
-                Save Telecaller
-              </button>
+              </h1>
+              <p className="text-[12px] text-slate-400 font-semibold mt-1 tracking-wide">
+                {formStep === 4
+                  ? "Review the telecaller details before saving."
+                  : "Add telecaller details, assign a team, designation and performance targets."}
+              </p>
             </div>
           </div>
 
-          {/* Form Wizard Body split horizontally to ensure NO SCROLL */}
-          <div className="flex-grow min-h-0 flex overflow-hidden">
+          {/* Step Indicator */}
+          <div className="flex items-center justify-between w-full mb-2 bg-white border border-slate-200/60 p-4 rounded-xl shadow-xs">
+            {[
+              { num: 1, label: "Personal Info" },
+              { num: 2, label: "Work Info" },
+              { num: 3, label: "Performance" },
+              { num: 4, label: "Preview" }
+            ].map((s, idx, arr) => (
+              <React.Fragment key={s.num}>
+                <div 
+                  onClick={() => {
+                    if (s.num < formStep) {
+                      setFormStep(s.num);
+                    }
+                  }}
+                  className={`flex items-center gap-2 text-left ${s.num < formStep ? "cursor-pointer hover:opacity-80" : ""}`}
+                >
+                  <div className={`w-7 h-7 rounded-lg flex items-center justify-center text-[12px] font-bold border transition-colors ${
+                    formStep === s.num
+                      ? "bg-[#613AF5] text-white border-[#613AF5]"
+                      : formStep > s.num
+                      ? "bg-emerald-50 text-emerald-600 border-emerald-200"
+                      : "bg-slate-50 text-slate-400 border-slate-200"
+                  }`}>
+                    {formStep > s.num ? "✓" : s.num}
+                  </div>
+                  <span className={`text-[13px] font-semibold hidden sm:inline ${
+                    formStep === s.num
+                      ? "text-slate-800"
+                      : formStep > s.num
+                      ? "text-emerald-600"
+                      : "text-slate-400"
+                  }`}>
+                    {s.label}
+                  </span>
+                </div>
+                {idx < arr.length - 1 && (
+                  <div className={`flex-1 h-0.5 mx-2 md:mx-4 ${
+                    formStep > s.num ? "bg-emerald-200" : "bg-slate-100"
+                  }`} />
+                )}
+              </React.Fragment>
+            ))}
+          </div>
+
+          {/* Form Card Body */}
+          <div className="bg-white border border-slate-200/60 rounded-2xl p-6 flex flex-col shadow-sm text-[12px] font-bold text-slate-500">
             
-            {/* Left Main Form Sections (No Scroll Container) */}
-            <div className="w-[72%] p-3 overflow-hidden h-full flex flex-col gap-3">
-              <div className="flex-grow flex flex-col gap-3 min-h-0 overflow-y-auto pr-1">
-                
-                {/* 1. Personal Information */}
-                <div className="bg-white border border-slate-200/60 rounded-xl p-3 shadow-xs flex flex-col hover:shadow-sm transition-all duration-200">
-                  <h3 className="text-[10px] font-extrabold text-slate-800 uppercase tracking-wide flex items-center gap-1.5 border-b border-slate-50 pb-1.5 flex-shrink-0">
-                    <span className="w-4.5 h-4.5 rounded-full bg-violet-600 text-white flex items-center justify-center text-[9px] font-black">1</span>
-                    Personal Information
-                  </h3>
-                  
-                  <div className="grid grid-cols-3 gap-3 mt-2.5">
-                    {/* Full Name */}
-                    <div>
-                      <label className="text-[8.5px] font-bold text-slate-500 uppercase tracking-wider block">Full Name *</label>
-                      <input 
-                        type="text"
-                        placeholder="Enter full name"
-                        value={formName}
-                        onChange={(e) => setFormName(e.target.value)}
-                        className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-[9.5px] text-slate-850 placeholder-slate-400 font-bold focus:outline-none focus:border-violet-500 shadow-sm mt-1"
-                      />
-                    </div>
+            {/* STEP 1: PERSONAL INFORMATION */}
+            {formStep === 1 && (
+              <div className="space-y-6 text-left">
+                <div>
+                  <h3 className="text-[16px] font-bold text-slate-800">1. Personal Information</h3>
+                  <p className="text-[12px] text-slate-500 mt-1 font-semibold">Provide the telecaller&apos;s identity and contact information.</p>
+                </div>
 
-                    {/* Mobile Number */}
-                    <div>
-                      <label className="text-[8.5px] font-bold text-slate-500 uppercase tracking-wider block">Mobile Number *</label>
-                      <div className="relative flex items-center bg-white border border-slate-200 rounded-lg shadow-sm mt-1 overflow-hidden focus-within:border-violet-500">
-                        <div className="flex items-center gap-1 px-2.5 py-1.5 border-r border-slate-150 bg-slate-50 text-slate-500 text-[9.5px] font-bold">
-                          <span>🇮🇳</span>
-                          <span>+91</span>
-                        </div>
-                        <input 
-                          type="text"
-                          placeholder="Enter mobile number"
+                {/* PROFILE IMAGE UPLOAD */}
+                <div className="flex items-center gap-4 bg-slate-50/50 p-3 rounded-xl border border-slate-150 mb-4">
+                  <div className="relative w-16 h-16 rounded-full overflow-hidden bg-slate-100 border border-slate-200 flex items-center justify-center flex-shrink-0 cursor-pointer group">
+                    {profileImagePreview ? (
+                      <img src={profileImagePreview} alt="Uploaded Avatar" className="w-full h-full object-cover rounded-full" />
+                    ) : (
+                      <Upload className="w-5 h-5 text-slate-400" />
+                    )}
+                    <div className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-[9px] font-bold">
+                      Upload
+                    </div>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleImageChange}
+                      className="absolute inset-0 opacity-0 cursor-pointer"
+                    />
+                  </div>
+                  <div className="leading-tight">
+                    <p className="text-slate-800 font-extrabold text-[12px]">Profile Picture</p>
+                    <p className="text-slate-400 font-semibold text-[10px] mt-0.5">PNG, JPG up to 5MB. Click to upload.</p>
+                    {profileImagePreview && (
+                      <button
+                        type="button"
+                        onClick={handleRemoveImage}
+                        className="text-rose-500 font-bold text-[9px] hover:underline mt-1 block"
+                      >
+                        Remove Photo
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-[13px] font-semibold text-slate-700">Full Name <span className="text-rose-500">*</span></label>
+                    <input
+                      ref={nameRef}
+                      type="text"
+                      placeholder="Enter full name"
+                      value={formName}
+                      onChange={(e) => {
+                        setFormName(e.target.value);
+                        if (formErrors.fullName) {
+                          setFormErrors(prev => { const copy = { ...prev }; delete copy.fullName; return copy; });
+                        }
+                      }}
+                      className={cn(
+                        "w-full h-[42px] bg-white border rounded-xl px-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 transition-colors",
+                        formErrors.fullName
+                          ? "border-rose-500 focus:ring-rose-500/20 focus:border-rose-500"
+                          : "border-slate-200 focus:ring-[#613AF5]/20 focus:border-[#613AF5]"
+                      )}
+                    />
+                    {formErrors.fullName && (
+                      <span className="text-rose-500 text-[10px] block mt-1 font-bold">{formErrors.fullName}</span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-[13px] font-semibold text-slate-700">Email Address</label>
+                    <input
+                      ref={emailRef}
+                      type="email"
+                      placeholder="Enter email address"
+                      value={formEmail}
+                      onChange={(e) => {
+                        setFormEmail(e.target.value);
+                        if (formErrors.email) {
+                          setFormErrors(prev => { const copy = { ...prev }; delete copy.email; return copy; });
+                        }
+                      }}
+                      className={cn(
+                        "w-full h-[42px] bg-white border rounded-xl px-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 transition-colors",
+                        formErrors.email
+                          ? "border-rose-500 focus:ring-rose-500/20 focus:border-rose-500"
+                          : "border-slate-200 focus:ring-[#613AF5]/20 focus:border-[#613AF5]"
+                      )}
+                    />
+                    {formErrors.email && (
+                      <span className="text-rose-500 text-[10px] block mt-1 font-bold">{formErrors.email}</span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-[13px] font-semibold text-slate-700">Phone Number <span className="text-rose-500">*</span></label>
+                    <div className="flex gap-2 items-start">
+                      <div className="w-[100px] flex-shrink-0">
+                        <EduSelect
+                          placeholder="+91"
+                          value={phoneCode}
+                          options={[
+                            { value: "+91", label: "+91" },
+                            { value: "+1", label: "+1" },
+                            { value: "+44", label: "+44" },
+                            { value: "+971", label: "+971" }
+                          ]}
+                          onChange={(val) => {
+                            setPhoneCode(val);
+                            if (formErrors.phone) {
+                              setFormErrors(prev => { const copy = { ...prev }; delete copy.phone; return copy; });
+                            }
+                          }}
+                          error={formErrors.phone ? " " : null}
+                        />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <input
+                          ref={phoneRef}
+                          type="tel"
+                          placeholder="Phone number"
                           value={formPhone}
-                          onChange={(e) => setFormPhone(e.target.value)}
-                          className="flex-grow px-2 py-1.5 text-[9.5px] text-slate-850 placeholder-slate-400 font-bold focus:outline-none"
+                          onChange={(e) => {
+                            setFormPhone(e.target.value.replace(/\D/g, ""));
+                            if (formErrors.phone) {
+                              setFormErrors(prev => { const copy = { ...prev }; delete copy.phone; return copy; });
+                            }
+                          }}
+                          className={cn(
+                            "w-full h-[42px] bg-white border rounded-xl px-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 transition-colors",
+                            formErrors.phone
+                              ? "border-rose-500 focus:ring-rose-500/20 focus:border-rose-500"
+                              : "border-slate-200 focus:ring-[#613AF5]/20 focus:border-[#613AF5]"
+                          )}
                         />
                       </div>
                     </div>
+                    {formErrors.phone && (
+                      <span className="text-rose-500 text-[10px] block mt-1 font-bold">{formErrors.phone}</span>
+                    )}
+                  </div>
 
-                    {/* Email ID */}
-                    <div>
-                      <label className="text-[8.5px] font-bold text-slate-500 uppercase tracking-wider block">Email ID</label>
-                      <input 
-                        type="email"
-                        placeholder="Enter email id"
-                        value={formEmail}
-                        onChange={(e) => setFormEmail(e.target.value)}
-                        className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-[9.5px] text-slate-850 placeholder-slate-400 font-bold focus:outline-none focus:border-violet-500 shadow-sm mt-1"
-                      />
-                    </div>
-
-                    {/* Date of Birth */}
-                    <div>
-                      <label className="text-[8.5px] font-bold text-slate-500 uppercase tracking-wider block">Date of Birth</label>
-                      <input 
-                        type="date"
-                        value={formDOB}
-                        onChange={(e) => setFormDOB(e.target.value)}
-                        className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-[9.5px] text-slate-850 font-bold focus:outline-none focus:border-violet-500 shadow-sm mt-1"
-                      />
-                    </div>
-
-                    {/* Gender */}
-                    <div>
-                      <label className="text-[8.5px] font-bold text-slate-500 uppercase tracking-wider block">Gender</label>
-                      <select 
-                        value={formGender}
-                        onChange={(e) => setFormGender(e.target.value)}
-                        className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-[9.5px] text-slate-655 font-bold focus:outline-none focus:border-violet-500 shadow-sm mt-1 cursor-pointer"
-                      >
-                        <option value="">Select gender</option>
-                        <option value="Male">Male</option>
-                        <option value="Female">Female</option>
-                        <option value="Other">Other</option>
-                      </select>
-                    </div>
-
-                    {/* Address */}
-                    <div>
-                      <label className="text-[8.5px] font-bold text-slate-500 uppercase tracking-wider block">Address</label>
-                      <div className="relative mt-1">
-                        <textarea 
-                          placeholder="Enter complete address"
-                          value={formAddress}
-                          onChange={(e) => setFormAddress(e.target.value.slice(0, 200))}
-                          className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1 text-[9.5px] h-[34px] text-slate-850 placeholder-slate-400 font-bold focus:outline-none focus:border-violet-500 shadow-sm resize-none"
-                        />
-                        <span className="absolute bottom-1 right-2 text-[7px] text-slate-400 font-bold">
-                          {formAddress.length}/200
-                        </span>
-                      </div>
-                    </div>
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-[13px] font-semibold text-slate-700">Date of Birth</label>
+                    <input
+                      ref={dobRef}
+                      type="date"
+                      value={formDOB}
+                      onChange={(e) => {
+                        setFormDOB(e.target.value);
+                        if (formErrors.dob) {
+                          setFormErrors(prev => { const copy = { ...prev }; delete copy.dob; return copy; });
+                        }
+                      }}
+                      className={cn(
+                        "w-full h-[42px] bg-white border rounded-xl px-3.5 text-[14px] text-slate-800 focus:outline-none focus:ring-2 transition-colors",
+                        formErrors.dob
+                          ? "border-rose-500 focus:ring-rose-500/20 focus:border-rose-500"
+                          : "border-slate-200 focus:ring-[#613AF5]/20 focus:border-[#613AF5]"
+                      )}
+                    />
+                    {formErrors.dob && (
+                      <span className="text-rose-500 text-[10px] block mt-1 font-bold">{formErrors.dob}</span>
+                    )}
                   </div>
                 </div>
 
-                {/* 2. Work Information */}
-                <div className="bg-white border border-slate-200/60 rounded-xl p-3 shadow-xs flex flex-col hover:shadow-sm transition-all duration-200">
-                  <h3 className="text-[10px] font-extrabold text-slate-800 uppercase tracking-wide flex items-center gap-1.5 border-b border-slate-50 pb-1.5 flex-shrink-0">
-                    <span className="w-4.5 h-4.5 rounded-full bg-violet-600 text-white flex items-center justify-center text-[9px] font-black">2</span>
-                    Work Information
-                  </h3>
-                  
-                  <div className="grid grid-cols-3 gap-3 mt-2.5">
-                    {/* Team */}
-                    <div>
-                      <label className="text-[8.5px] font-bold text-slate-500 uppercase tracking-wider block">Team *</label>
-                      <select 
-                        value={formTeam}
-                        onChange={(e) => setFormTeam(e.target.value)}
-                        className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-[9.5px] text-slate-655 font-bold focus:outline-none focus:border-violet-500 shadow-sm mt-1 cursor-pointer"
-                      >
-                        <option value="">Select team</option>
-                        <option value="Team A">Team A</option>
-                        <option value="Team B">Team B</option>
-                        <option value="Team C">Team C</option>
-                        <option value="Team D">Team D</option>
-                      </select>
-                    </div>
-
-                    {/* Designation */}
-                    <div>
-                      <label className="text-[8.5px] font-bold text-slate-500 uppercase tracking-wider block">Designation *</label>
-                      <select 
-                        value={formDesignation}
-                        onChange={(e) => setFormDesignation(e.target.value)}
-                        className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-[9.5px] text-slate-655 font-bold focus:outline-none focus:border-violet-500 shadow-sm mt-1 cursor-pointer"
-                      >
-                        <option value="">Select designation</option>
-                        <option value="Telecaller">Telecaller</option>
-                        <option value="Senior Telecaller">Senior Telecaller</option>
-                        <option value="Team Lead">Team Lead</option>
-                      </select>
-                    </div>
-
-                    {/* Employee ID */}
-                    <div>
-                      <label className="text-[8.5px] font-bold text-slate-500 uppercase tracking-wider block">Employee ID (Optional)</label>
-                      <input 
-                        type="text"
-                        placeholder="Enter employee ID"
-                        value={formEmployeeId}
-                        onChange={(e) => setFormEmployeeId(e.target.value)}
-                        className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-[9.5px] text-slate-850 placeholder-slate-400 font-bold focus:outline-none focus:border-violet-500 shadow-sm mt-1"
-                      />
-                    </div>
-
-                    {/* Date of Joining */}
-                    <div>
-                      <label className="text-[8.5px] font-bold text-slate-500 uppercase tracking-wider block">Date of Joining *</label>
-                      <input 
-                        type="date"
-                        value={formDOJ}
-                        onChange={(e) => setFormDOJ(e.target.value)}
-                        className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-[9.5px] text-slate-850 font-bold focus:outline-none focus:border-violet-500 shadow-sm mt-1"
-                      />
-                    </div>
-
-                    {/* Reporting Manager */}
-                    <div>
-                      <label className="text-[8.5px] font-bold text-slate-500 uppercase tracking-wider block">Reporting Manager</label>
-                      <select 
-                        value={formManager}
-                        onChange={(e) => setFormManager(e.target.value)}
-                        className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-[9.5px] text-slate-655 font-bold focus:outline-none focus:border-violet-500 shadow-sm mt-1 cursor-pointer"
-                      >
-                        <option value="">Select reporting manager</option>
-                        <option value="Neha Sharma">Neha Sharma (Team Lead)</option>
-                        <option value="Rahul Verma">Rahul Verma (Admissions Manager)</option>
-                        <option value="Pooja Mehta">Pooja Mehta (Team Lead)</option>
-                      </select>
-                    </div>
-
-                    {/* Work Location */}
-                    <div>
-                      <label className="text-[8.5px] font-bold text-slate-500 uppercase tracking-wider block">Work Location</label>
-                      <select 
-                        value={formLocation}
-                        onChange={(e) => setFormLocation(e.target.value)}
-                        className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-[9.5px] text-slate-655 font-bold focus:outline-none focus:border-violet-500 shadow-sm mt-1 cursor-pointer"
-                      >
-                        <option value="">Select location</option>
-                        <option value="Noida">Noida</option>
-                        <option value="Delhi">Delhi</option>
-                        <option value="Mumbai">Mumbai</option>
-                        <option value="Remote">Remote</option>
-                      </select>
-                    </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-[13px] font-semibold text-slate-700">Gender</label>
+                    <EduSelect
+                      placeholder="Select gender"
+                      value={formGender}
+                      options={[
+                        { value: "Male", label: "Male" },
+                        { value: "Female", label: "Female" },
+                        { value: "Other", label: "Other" }
+                      ]}
+                      onChange={(val) => {
+                        setFormGender(val);
+                        if (formErrors.gender) {
+                          setFormErrors(prev => { const copy = { ...prev }; delete copy.gender; return copy; });
+                        }
+                      }}
+                      error={formErrors.gender}
+                    />
                   </div>
                 </div>
 
-                {/* 3. Target & Performance */}
-                <div className="bg-white border border-slate-200/60 rounded-xl p-3 shadow-xs flex flex-col hover:shadow-sm transition-all duration-200">
-                  <h3 className="text-[10px] font-extrabold text-slate-800 uppercase tracking-wide flex items-center gap-1.5 border-b border-slate-50 pb-1.5 flex-shrink-0">
-                    <span className="w-4.5 h-4.5 rounded-full bg-violet-600 text-white flex items-center justify-center text-[9px] font-black">3</span>
-                    Target & Performance
-                  </h3>
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-[13px] font-semibold text-slate-700">Address</label>
+                  <textarea
+                    ref={addressRef}
+                    placeholder="Enter address details"
+                    value={formAddress}
+                    onChange={(e) => {
+                      setFormAddress(e.target.value);
+                      if (formErrors.address) {
+                        setFormErrors(prev => { const copy = { ...prev }; delete copy.address; return copy; });
+                      }
+                    }}
+                    className={cn(
+                      "w-full h-[84px] bg-white border rounded-xl p-3 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 transition-colors resize-none",
+                      formErrors.address
+                        ? "border-rose-500 focus:ring-rose-500/20 focus:border-rose-500"
+                        : "border-slate-200 focus:ring-[#613AF5]/20 focus:border-[#613AF5]"
+                    )}
+                  />
+                  {formErrors.address && (
+                    <span className="text-rose-500 text-[10px] block mt-1 font-bold">{formErrors.address}</span>
+                  )}
+                </div>
+
+                {/* Next Buttons */}
+                <div className="flex justify-end gap-3 pt-4 border-t border-slate-100 mt-6">
+                  <button
+                    type="button"
+                    onClick={() => { resetForm(); setViewMode("list"); }}
+                    className="h-10 px-6 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl text-[13px] font-bold cursor-pointer transition-colors"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const err = validateStep1();
+                      if (Object.keys(err).length === 0) {
+                        setFormStep(2);
+                      } else {
+                        focusFirstError(1, err);
+                      }
+                    }}
+                    className="h-10 px-6 bg-[#613AF5] hover:bg-[#4f2de8] text-white rounded-xl text-[13px] font-bold cursor-pointer transition-colors shadow-sm"
+                  >
+                    Next Step
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* STEP 2: WORK INFORMATION */}
+            {formStep === 2 && (
+              <div className="space-y-6 text-left">
+                <div>
+                  <h3 className="text-[16px] font-bold text-slate-800">2. Work Information</h3>
+                  <p className="text-[12px] text-slate-500 mt-1 font-semibold">Assign the telecaller to a team and define their work details.</p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-[13px] font-semibold text-slate-700">Team <span className="text-rose-500">*</span></label>
+                    <EduSelect
+                      placeholder="Select team"
+                      value={formTeam}
+                      options={[
+                        { value: "Team A", label: "Team A" },
+                        { value: "Team B", label: "Team B" },
+                        { value: "Team C", label: "Team C" },
+                        { value: "Team D", label: "Team D" }
+                      ]}
+                      onChange={(val) => {
+                        setFormTeam(val);
+                        if (formErrors.team) {
+                          setFormErrors(prev => { const copy = { ...prev }; delete copy.team; return copy; });
+                        }
+                      }}
+                      error={formErrors.team}
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-[13px] font-semibold text-slate-700">Designation <span className="text-rose-500">*</span></label>
+                    <EduSelect
+                      placeholder="Select designation"
+                      value={formDesignation}
+                      options={[
+                        { value: "Telecaller", label: "Telecaller" },
+                        { value: "Team Lead", label: "Team Lead" }
+                      ]}
+                      onChange={(val) => {
+                        setFormDesignation(val);
+                        if (formErrors.designation) {
+                          setFormErrors(prev => { const copy = { ...prev }; delete copy.designation; return copy; });
+                        }
+                      }}
+                      error={formErrors.designation}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-[13px] font-semibold text-slate-700">Employee ID</label>
+                    <input
+                      type="text"
+                      placeholder="Enter Employee ID"
+                      value={formEmployeeId}
+                      onChange={(e) => setFormEmployeeId(e.target.value)}
+                      className="w-full h-[42px] bg-white border border-slate-200 rounded-xl px-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] transition-colors"
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-[13px] font-semibold text-slate-700">Date of Joining <span className="text-rose-500">*</span></label>
+                    <input
+                      ref={dojRef}
+                      type="date"
+                      value={formDOJ}
+                      onChange={(e) => {
+                        setFormDOJ(e.target.value);
+                        if (formErrors.doj) {
+                          setFormErrors(prev => { const copy = { ...prev }; delete copy.doj; return copy; });
+                        }
+                      }}
+                      className={cn(
+                        "w-full h-[42px] bg-white border rounded-xl px-3.5 text-[14px] text-slate-800 focus:outline-none focus:ring-2 transition-colors",
+                        formErrors.doj
+                          ? "border-rose-500 focus:ring-rose-500/20 focus:border-rose-500"
+                          : "border-slate-200 focus:ring-[#613AF5]/20 focus:border-[#613AF5]"
+                      )}
+                    />
+                    {formErrors.doj && (
+                      <span className="text-rose-500 text-[10px] block mt-1 font-bold">{formErrors.doj}</span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-[13px] font-semibold text-slate-700">Reporting Manager</label>
+                    <EduSelect
+                      placeholder="Select manager"
+                      value={formManager}
+                      options={[
+                        { value: "Neha Sharma", label: "Neha Sharma (Team Lead)" },
+                        { value: "Rahul Verma", label: "Rahul Verma (Admissions Manager)" },
+                        { value: "Pooja Mehta", label: "Pooja Mehta (Team Lead)" }
+                      ]}
+                      onChange={(val) => setFormManager(val)}
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-[13px] font-semibold text-slate-700">Work Location</label>
+                    <EduSelect
+                      placeholder="Select work location"
+                      value={formLocation}
+                      options={[
+                        { value: "Noida", label: "Noida" },
+                        { value: "Delhi", label: "Delhi" },
+                        { value: "Mumbai", label: "Mumbai" },
+                        { value: "Remote", label: "Remote" }
+                      ]}
+                      onChange={(val) => setFormLocation(val)}
+                    />
+                  </div>
+                </div>
+
+                {/* Back / Next Buttons */}
+                <div className="flex justify-end gap-3 pt-4 border-t border-slate-100 mt-6">
+                  <button
+                    type="button"
+                    onClick={() => setFormStep(1)}
+                    className="h-10 px-6 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl text-[13px] font-bold cursor-pointer transition-colors"
+                  >
+                    Back
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const err = validateStep2();
+                      if (Object.keys(err).length === 0) {
+                        setFormStep(3);
+                      } else {
+                        focusFirstError(2, err);
+                      }
+                    }}
+                    className="h-10 px-6 bg-[#613AF5] hover:bg-[#4f2de8] text-white rounded-xl text-[13px] font-bold cursor-pointer transition-colors shadow-sm"
+                  >
+                    Next Step
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* STEP 3: PERFORMANCE & ACCESS */}
+            {formStep === 3 && (
+              <div className="space-y-6 text-left">
+                <div>
+                  <h3 className="text-[16px] font-bold text-slate-800">3. Performance & Access</h3>
+                  <p className="text-[12px] text-slate-500 mt-1 font-semibold">Configure performance targets and portal access for the telecaller.</p>
+                </div>
+
+                {/* A. Performance Targets */}
+                <div className="space-y-4">
+                  <h4 className="text-[14px] font-extrabold text-slate-800 uppercase tracking-wide border-b border-slate-100 pb-1 mt-2">
+                    A. Performance Targets
+                  </h4>
                   
-                  <div className="grid grid-cols-3 gap-3 mt-2.5">
-                    {/* Monthly Call Target */}
-                    <div>
-                      <label className="text-[8.5px] font-bold text-slate-500 uppercase tracking-wider block">Monthly Call Target *</label>
-                      <input 
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                    <div className="flex flex-col gap-1.5">
+                      <label className="text-[13px] font-semibold text-slate-700">Monthly Call Target <span className="text-rose-500">*</span></label>
+                      <input
+                        ref={callTargetRef}
                         type="number"
-                        placeholder="Enter monthly call target"
+                        placeholder="e.g. 1000"
                         value={formMonthlyCallTarget}
-                        onChange={(e) => setFormMonthlyCallTarget(e.target.value)}
-                        className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-[9.5px] text-slate-850 placeholder-slate-400 font-bold focus:outline-none focus:border-violet-500 shadow-sm mt-1"
+                        onChange={(e) => {
+                          setFormMonthlyCallTarget(e.target.value);
+                          if (formErrors.callTarget) {
+                            setFormErrors(prev => { const copy = { ...prev }; delete copy.callTarget; return copy; });
+                          }
+                        }}
+                        className={cn(
+                          "w-full h-[42px] bg-white border rounded-xl px-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 transition-colors",
+                          formErrors.callTarget
+                            ? "border-rose-500 focus:ring-rose-500/20 focus:border-rose-500"
+                            : "border-slate-200 focus:ring-[#613AF5]/20 focus:border-[#613AF5]"
+                        )}
                       />
+                      {formErrors.callTarget && (
+                        <span className="text-rose-500 text-[10px] block mt-1 font-bold">{formErrors.callTarget}</span>
+                      )}
                     </div>
 
-                    {/* Monthly Connect Target */}
-                    <div>
-                      <label className="text-[8.5px] font-bold text-slate-500 uppercase tracking-wider block">Monthly Connect Target *</label>
-                      <input 
+                    <div className="flex flex-col gap-1.5">
+                      <label className="text-[13px] font-semibold text-slate-700">Monthly Connect Target <span className="text-rose-500">*</span></label>
+                      <input
+                        ref={connectTargetRef}
                         type="number"
-                        placeholder="Enter monthly connect target"
+                        placeholder="e.g. 400"
                         value={formMonthlyConnectTarget}
-                        onChange={(e) => setFormMonthlyConnectTarget(e.target.value)}
-                        className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-[9.5px] text-slate-850 placeholder-slate-400 font-bold focus:outline-none focus:border-violet-500 shadow-sm mt-1"
+                        onChange={(e) => {
+                          setFormMonthlyConnectTarget(e.target.value);
+                          if (formErrors.connectTarget) {
+                            setFormErrors(prev => { const copy = { ...prev }; delete copy.connectTarget; return copy; });
+                          }
+                        }}
+                        className={cn(
+                          "w-full h-[42px] bg-white border rounded-xl px-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 transition-colors",
+                          formErrors.connectTarget
+                            ? "border-rose-500 focus:ring-rose-500/20 focus:border-rose-500"
+                            : "border-slate-200 focus:ring-[#613AF5]/20 focus:border-[#613AF5]"
+                        )}
                       />
+                      {formErrors.connectTarget && (
+                        <span className="text-rose-500 text-[10px] block mt-1 font-bold">{formErrors.connectTarget}</span>
+                      )}
                     </div>
+                  </div>
 
-                    {/* Monthly Lead Target */}
-                    <div>
-                      <label className="text-[8.5px] font-bold text-slate-500 uppercase tracking-wider block">Monthly Lead Target</label>
-                      <input 
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                    <div className="flex flex-col gap-1.5">
+                      <label className="text-[13px] font-semibold text-slate-700">Monthly Lead Target</label>
+                      <input
                         type="number"
-                        placeholder="Enter monthly lead target"
+                        placeholder="e.g. 100"
                         value={formMonthlyLeadTarget}
                         onChange={(e) => setFormMonthlyLeadTarget(e.target.value)}
-                        className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-[9.5px] text-slate-850 placeholder-slate-400 font-bold focus:outline-none focus:border-violet-500 shadow-sm mt-1"
+                        className="w-full h-[42px] bg-white border border-slate-200 rounded-xl px-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] transition-colors"
                       />
                     </div>
 
-                    {/* Conversion Target */}
-                    <div>
-                      <label className="text-[8.5px] font-bold text-slate-500 uppercase tracking-wider block">Conversion Target (%)</label>
-                      <input 
+                    <div className="flex flex-col gap-1.5">
+                      <label className="text-[13px] font-semibold text-slate-700">Conversion Target (%)</label>
+                      <input
                         type="number"
-                        placeholder="Enter conversion target"
+                        placeholder="e.g. 10"
                         value={formConversionTarget}
                         onChange={(e) => setFormConversionTarget(e.target.value)}
-                        className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-[9.5px] text-slate-850 placeholder-slate-400 font-bold focus:outline-none focus:border-violet-500 shadow-sm mt-1"
+                        className="w-full h-[42px] bg-white border border-slate-200 rounded-xl px-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] transition-colors"
                       />
                     </div>
+                  </div>
 
-                    {/* Notes */}
-                    <div className="col-span-2">
-                      <label className="text-[8.5px] font-bold text-slate-500 uppercase tracking-wider block">Description / Notes (Optional)</label>
-                      <div className="relative mt-1">
-                        <textarea 
-                          placeholder="Add any notes or description"
-                          value={formNotes}
-                          onChange={(e) => setFormNotes(e.target.value.slice(0, 200))}
-                          className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1 text-[9.5px] h-[34px] text-slate-850 placeholder-slate-400 font-bold focus:outline-none focus:border-violet-500 shadow-sm resize-none"
-                        />
-                        <span className="absolute bottom-1 right-2 text-[7px] text-slate-400 font-bold">
-                          {formNotes.length}/200
-                        </span>
-                      </div>
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-[13px] font-semibold text-slate-700">Description / Notes</label>
+                    <div className="relative">
+                      <textarea
+                        placeholder="Enter targets description or performance notes"
+                        value={formNotes}
+                        maxLength={200}
+                        onChange={(e) => setFormNotes(e.target.value)}
+                        className="w-full h-[84px] bg-white border border-slate-200 rounded-xl p-3 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] transition-colors resize-none"
+                      />
+                      <span className="absolute bottom-2 right-3 text-[10px] text-slate-400 font-bold">
+                        {formNotes.length}/200
+                      </span>
                     </div>
                   </div>
                 </div>
 
-                {/* 4. Account & Access */}
-                <div className="bg-white border border-violet-200 rounded-xl p-3 shadow-xs flex flex-col hover:shadow-sm transition-all duration-200">
-                  <h3 className="text-[10px] font-extrabold text-slate-800 uppercase tracking-wide flex items-center gap-1.5 border-b border-violet-100 pb-1.5 flex-shrink-0">
-                    <span className="w-4.5 h-4.5 rounded-full bg-violet-600 text-white flex items-center justify-center text-[9px] font-black">4</span>
-                    Portal Login Credentials
-                    <span className="ml-auto text-[8px] font-bold text-violet-600 bg-violet-50 px-1.5 py-0.5 rounded-full border border-violet-200">Required to grant access</span>
-                  </h3>
+                {/* B. Portal Login Credentials */}
+                <div className="space-y-4 pt-2">
+                  <h4 className="text-[14px] font-extrabold text-slate-800 uppercase tracking-wide border-b border-slate-100 pb-1">
+                    B. Portal Login Credentials
+                  </h4>
 
-                  {/* Info banner */}
-                  <div className="bg-violet-50 border border-violet-200 px-2.5 py-2 rounded-lg flex items-start gap-1.5 mt-2 mb-2.5">
-                    <ShieldCheck className="w-3.5 h-3.5 text-violet-600 flex-shrink-0 mt-0.5" />
-                    <div>
-                      <span className="text-[8.5px] font-extrabold text-violet-700 block">
-                        Set the telecaller&apos;s login credentials
-                      </span>
-                      <span className="text-[8px] font-semibold text-violet-600 leading-tight block mt-0.5">
-                        The telecaller signs in at <span className="font-black text-violet-800">/telecaller/login</span> using the email &amp; password below. If no account is created here, they cannot open the telecaller portal.
+                  {/* Info callout banner */}
+                  <div className="bg-violet-50 border border-violet-100 p-4 rounded-2xl flex items-start gap-3">
+                    <ShieldCheck className="w-5 h-5 text-[#613AF5] flex-shrink-0 mt-0.5" />
+                    <div className="text-left leading-tight">
+                      <span className="text-[12px] font-bold text-violet-850 block">Portal Account Auto-Creation</span>
+                      <span className="text-[11px] text-violet-600 font-medium block mt-1 leading-snug">
+                        The email and password below will create a portal login at <span className="font-extrabold text-[#613AF5]">/telecaller/login</span>. If login creation credentials are not configures here, telecallers cannot open their dashboard.
                       </span>
                     </div>
                   </div>
-                  
-                  <div className="grid grid-cols-3 gap-3">
-                    {/* Login Email */}
-                    <div>
-                      <label className="text-[8.5px] font-bold text-slate-500 uppercase tracking-wider block">
-                        Login Email <span className="text-rose-500">*</span>
-                      </label>
-                      <input 
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                    <div className="flex flex-col gap-1.5">
+                      <label className="text-[13px] font-semibold text-slate-700">Login Email <span className="text-rose-500">*</span></label>
+                      <input
+                        ref={loginEmailRef}
                         type="email"
                         placeholder="telecaller@company.com"
                         value={formLoginEmail}
-                        onChange={(e) => setFormLoginEmail(e.target.value)}
-                        className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-[9.5px] text-slate-850 placeholder-slate-400 font-bold focus:outline-none focus:border-violet-500 shadow-sm mt-1"
+                        onChange={(e) => {
+                          setFormLoginEmail(e.target.value);
+                          if (formErrors.loginEmail) {
+                            setFormErrors(prev => { const copy = { ...prev }; delete copy.loginEmail; return copy; });
+                          }
+                        }}
+                        className={cn(
+                          "w-full h-[42px] bg-white border rounded-xl px-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 transition-colors",
+                          formErrors.loginEmail
+                            ? "border-rose-500 focus:ring-rose-500/20 focus:border-rose-500"
+                            : "border-slate-200 focus:ring-[#613AF5]/20 focus:border-[#613AF5]"
+                        )}
                       />
+                      {formErrors.loginEmail && (
+                        <span className="text-rose-500 text-[10px] block mt-1 font-bold">{formErrors.loginEmail}</span>
+                      )}
                     </div>
+                  </div>
 
-                    {/* Password */}
-                    <div className="relative">
-                      <label className="text-[8.5px] font-bold text-slate-500 uppercase tracking-wider block">
-                        Password <span className="text-rose-500">*</span>
-                      </label>
-                      <div className="relative mt-1">
-                        <input 
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                    <div className="flex flex-col gap-1.5 relative">
+                      <label className="text-[13px] font-semibold text-slate-700">Password <span className="text-rose-500">*</span></label>
+                      <div className="relative">
+                        <input
+                          ref={passwordRef}
                           type={showPassword ? "text" : "password"}
-                          placeholder="Min. 6 characters"
+                          placeholder={editDetails ? "••••••••" : "Min 6 characters"}
                           value={formPassword}
-                          onChange={(e) => setFormPassword(e.target.value)}
-                          className="w-full bg-white border border-slate-200 rounded-lg pl-2.5 pr-8 py-1.5 text-[9.5px] text-slate-850 placeholder-slate-400 font-bold focus:outline-none focus:border-violet-500 shadow-sm"
+                          onChange={(e) => {
+                            setFormPassword(e.target.value);
+                            if (formErrors.password) {
+                              setFormErrors(prev => { const copy = { ...prev }; delete copy.password; return copy; });
+                            }
+                          }}
+                          className={cn(
+                            "w-full h-[42px] bg-white border rounded-xl pl-3.5 pr-10 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 transition-colors",
+                            formErrors.password
+                              ? "border-rose-500 focus:ring-rose-500/20 focus:border-rose-500"
+                              : "border-slate-200 focus:ring-[#613AF5]/20 focus:border-[#613AF5]"
+                          )}
                         />
                         <button
                           type="button"
                           onClick={() => setShowPassword(!showPassword)}
-                          className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-655"
+                          className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-655"
                         >
-                          {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                          {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                         </button>
                       </div>
+                      {formErrors.password && (
+                        <span className="text-rose-500 text-[10px] block mt-1 font-bold">{formErrors.password}</span>
+                      )}
                     </div>
 
-                    {/* Confirm Password */}
-                    <div className="relative">
-                      <label className="text-[8.5px] font-bold text-slate-500 uppercase tracking-wider block">
-                        Confirm Password <span className="text-rose-500">*</span>
-                      </label>
-                      <div className="relative mt-1">
-                        <input 
+                    <div className="flex flex-col gap-1.5 relative">
+                      <label className="text-[13px] font-semibold text-slate-700">Confirm Password <span className="text-rose-500">*</span></label>
+                      <div className="relative">
+                        <input
+                          ref={confirmPasswordRef}
                           type={showConfirmPassword ? "text" : "password"}
                           placeholder="Re-enter password"
                           value={formConfirmPassword}
-                          onChange={(e) => setFormConfirmPassword(e.target.value)}
-                          className={`w-full bg-white border rounded-lg pl-2.5 pr-8 py-1.5 text-[9.5px] text-slate-850 placeholder-slate-400 font-bold focus:outline-none shadow-sm ${
-                            formConfirmPassword && formPassword !== formConfirmPassword
-                              ? "border-rose-400 focus:border-rose-500"
-                              : "border-slate-200 focus:border-violet-500"
-                          }`}
+                          onChange={(e) => {
+                            setFormConfirmPassword(e.target.value);
+                            if (formErrors.confirmPassword) {
+                              setFormErrors(prev => { const copy = { ...prev }; delete copy.confirmPassword; return copy; });
+                            }
+                          }}
+                          className={cn(
+                            "w-full h-[42px] bg-white border rounded-xl pl-3.5 pr-10 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 transition-colors",
+                            formErrors.confirmPassword || (formConfirmPassword && formPassword !== formConfirmPassword)
+                              ? "border-rose-500 focus:ring-rose-500/20 focus:border-rose-500"
+                              : "border-slate-200 focus:ring-[#613AF5]/20 focus:border-[#613AF5]"
+                          )}
                         />
                         <button
                           type="button"
                           onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                          className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-655"
+                          className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-655"
                         >
-                          {showConfirmPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                          {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                         </button>
                       </div>
-                      {formConfirmPassword && formPassword !== formConfirmPassword && (
-                        <p className="text-[8px] text-rose-500 font-bold mt-0.5">Passwords do not match</p>
+                      {formErrors.confirmPassword && (
+                        <span className="text-rose-500 text-[10px] block mt-1 font-bold">{formErrors.confirmPassword}</span>
                       )}
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 mt-3">
-                    <input 
-                      type="checkbox" 
-                      id="sendCreds"
-                      checked={formSendCredentials} 
+                  <div className="flex items-center gap-2 pt-2">
+                    <input
+                      type="checkbox"
+                      id="sendTelecallerCreds"
+                      checked={formSendCredentials}
                       onChange={(e) => setFormSendCredentials(e.target.checked)}
-                      className="rounded border-slate-350 cursor-pointer text-violet-600 focus:ring-violet-500 w-3 h-3"
+                      className="rounded border-slate-350 text-[#613AF5] focus:ring-[#613AF5] w-4 h-4 cursor-pointer"
                     />
-                    <label htmlFor="sendCreds" className="text-[9.5px] font-bold text-slate-700 cursor-pointer">
+                    <label htmlFor="sendTelecallerCreds" className="text-[13px] font-semibold text-slate-600 cursor-pointer select-none">
                       Send login credentials to this email after saving
                     </label>
                   </div>
                 </div>
 
+                {/* Back / Next Buttons */}
+                <div className="flex justify-end gap-3 pt-4 border-t border-slate-100 mt-6">
+                  <button
+                    type="button"
+                    onClick={() => setFormStep(2)}
+                    className="h-10 px-6 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl text-[13px] font-bold cursor-pointer transition-colors"
+                  >
+                    Back
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const err = validateStep3();
+                      if (Object.keys(err).length === 0) {
+                        setFormStep(4);
+                      } else {
+                        focusFirstError(3, err);
+                      }
+                    }}
+                    className="h-10 px-6 bg-[#613AF5] hover:bg-[#4f2de8] text-white rounded-xl text-[13px] font-bold cursor-pointer transition-colors shadow-sm"
+                  >
+                    Next Step
+                  </button>
+                </div>
               </div>
+            )}
 
-              {/* Bottom tip bar */}
-              <div className="bg-blue-50/45 border border-blue-100 px-3 py-1.5 rounded-lg flex items-center gap-2 flex-shrink-0">
-                <Info className="w-3.5 h-3.5 text-blue-500 flex-shrink-0" />
-                <span className="text-[9.5px] font-bold text-blue-650">
-                  Tip: Standardized call targets encourage high outreach engagement rates from agents.
-                </span>
-              </div>
-            </div>
+            {/* STEP 4: PREVIEW & REVIEW */}
+            {formStep === 4 && (
+              <div className="space-y-6 text-left">
+                <div>
+                  <h3 className="text-[16px] font-bold text-slate-800">4. Preview & Review</h3>
+                  <p className="text-[12px] text-slate-500 mt-1 font-semibold">Review the telecaller details before saving.</p>
+                </div>
 
-            {/* Right Form Sidebar Panel */}
-            <div className="w-[28%] bg-white flex flex-col gap-3 p-3 overflow-hidden h-full">
-              
-              {/* Telecaller Summary Card */}
-              <div className="border border-slate-200/60 bg-white rounded-xl p-3 flex flex-col overflow-hidden h-[38%] shadow-xs justify-between hover:scale-[1.01] hover:shadow-sm transition-all duration-200">
-                <h3 className="text-[11px] font-extrabold text-slate-800 uppercase tracking-wider flex-shrink-0">Telecaller Summary</h3>
-                
-                <div className="flex-grow flex flex-col justify-between mt-2 min-h-0">
-                  {/* Large Avatar Placeholder */}
-                  <div className="flex flex-col items-center justify-center py-2.5 border-b border-dashed border-slate-200">
-                    <div className="w-12 h-12 rounded-full bg-violet-100 border border-violet-200 flex items-center justify-center text-violet-700">
-                      <Users className="w-5.5 h-5.5" />
+                {/* Top Profile Summary Card */}
+                <div className="flex items-center gap-4 bg-slate-50 border border-slate-150 p-4 rounded-2xl">
+                  {profileImagePreview ? (
+                    <img src={profileImagePreview} alt={formName} className="w-16 h-16 rounded-full object-cover border border-white shadow-md flex-shrink-0" />
+                  ) : (
+                    <div className="w-16 h-16 rounded-full bg-violet-100 border border-violet-200 text-[#613AF5] font-black flex items-center justify-center text-[18px] flex-shrink-0">
+                      {formName ? formName.split(" ").filter(Boolean).map(n => n[0]).join("").substring(0, 2).toUpperCase() : "TC"}
                     </div>
-                    <span className="text-[11px] font-black text-slate-800 mt-2 block">{formName || "New Telecaller"}</span>
-                    <span className="text-[8.5px] font-bold text-slate-400 block mt-0.5">{editDetails ? "Editing Info..." : "Not Saved"}</span>
+                  )}
+                  <div className="leading-tight text-left">
+                    <span className="text-[16px] font-black text-slate-800 block">{formName || "New Telecaller"}</span>
+                    <span className="text-[12px] text-slate-400 font-bold block mt-1">{formLoginEmail || "No login email set"}</span>
+                  </div>
+                </div>
+
+                {/* Detail Categories */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {/* Category: Personal Information */}
+                  <div className="border border-slate-200/80 rounded-2xl p-4 space-y-3.5 bg-white">
+                    <h4 className="text-[11px] font-extrabold text-[#613AF5] uppercase tracking-wider border-b border-slate-100 pb-1.5">
+                      Personal Information
+                    </h4>
+                    <div className="grid grid-cols-2 gap-x-2 gap-y-3 text-[12px]">
+                      <div>
+                        <span className="text-slate-400 font-bold block">Mobile Number</span>
+                        <span className="text-slate-800 font-extrabold block mt-0.5">{phoneCode} {formPhone}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 font-bold block">Email ID</span>
+                        <span className="text-slate-800 font-extrabold block mt-0.5 truncate">{formEmail || "Not Entered"}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 font-bold block">Date of Birth</span>
+                        <span className="text-slate-800 font-extrabold block mt-0.5">
+                          {formDOB ? new Date(formDOB).toLocaleDateString("en-GB") : "Not Entered"}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 font-bold block">Gender</span>
+                        <span className="text-slate-800 font-extrabold block mt-0.5">{formGender || "Not Entered"}</span>
+                      </div>
+                      <div className="col-span-2">
+                        <span className="text-slate-400 font-bold block">Address</span>
+                        <span className="text-slate-800 font-extrabold block mt-0.5">{formAddress || "Not Entered"}</span>
+                      </div>
+                    </div>
                   </div>
 
-                  <div className="flex flex-col gap-1.5 py-2">
-                    <div className="flex items-center justify-between text-[9.5px]">
-                      <span className="font-extrabold text-slate-400">Team:</span>
-                      <span className="font-black text-slate-700">{formTeam || "—"}</span>
+                  {/* Category: Work Information */}
+                  <div className="border border-slate-200/80 rounded-2xl p-4 space-y-3.5 bg-white">
+                    <h4 className="text-[11px] font-extrabold text-[#613AF5] uppercase tracking-wider border-b border-slate-100 pb-1.5">
+                      Work Information
+                    </h4>
+                    <div className="grid grid-cols-2 gap-x-2 gap-y-3 text-[12px]">
+                      <div>
+                        <span className="text-slate-400 font-bold block">Team</span>
+                        <span className="text-slate-800 font-extrabold block mt-0.5">{formTeam || "Not Entered"}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 font-bold block">Designation</span>
+                        <span className="text-slate-800 font-extrabold block mt-0.5">{formDesignation || "Not Entered"}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 font-bold block">Employee ID</span>
+                        <span className="text-slate-800 font-extrabold block mt-0.5">{formEmployeeId || "Not Entered"}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 font-bold block">Date of Joining</span>
+                        <span className="text-slate-800 font-extrabold block mt-0.5">
+                          {formDOJ ? new Date(formDOJ).toLocaleDateString("en-GB") : "Not Entered"}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 font-bold block">Reporting Manager</span>
+                        <span className="text-slate-800 font-extrabold block mt-0.5">{formManager || "Not Entered"}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 font-bold block">Work Location</span>
+                        <span className="text-slate-800 font-extrabold block mt-0.5">{formLocation || "Not Entered"}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Category: Targets & Notes */}
+                  <div className="border border-slate-200/80 rounded-2xl p-4 space-y-3.5 bg-white">
+                    <h4 className="text-[11px] font-extrabold text-[#613AF5] uppercase tracking-wider border-b border-slate-100 pb-1.5">
+                      Performance Target metrics
+                    </h4>
+                    <div className="grid grid-cols-2 gap-x-2 gap-y-3 text-[12px]">
+                      <div>
+                        <span className="text-slate-400 font-bold block">Monthly Calls</span>
+                        <span className="text-slate-800 font-extrabold block mt-0.5">{formMonthlyCallTarget}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 font-bold block">Monthly Connects</span>
+                        <span className="text-slate-800 font-extrabold block mt-0.5">{formMonthlyConnectTarget}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 font-bold block">Monthly Leads</span>
+                        <span className="text-slate-800 font-extrabold block mt-0.5">{formMonthlyLeadTarget || "Not Entered"}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-400 font-bold block">Conversion Target</span>
+                        <span className="text-slate-800 font-extrabold block mt-0.5">
+                          {formConversionTarget ? `${formConversionTarget}%` : "Not Entered"}
+                        </span>
+                      </div>
+                      <div className="col-span-2">
+                        <span className="text-slate-400 font-bold block">Performance Notes</span>
+                        <span className="text-slate-800 font-extrabold block mt-0.5 whitespace-pre-line">{formNotes || "Not Entered"}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Category: Account Security & Status */}
+                  <div className="border border-slate-200/80 rounded-2xl p-4 space-y-3.5 bg-white flex flex-col justify-between">
+                    <div className="space-y-3.5">
+                      <h4 className="text-[11px] font-extrabold text-[#613AF5] uppercase tracking-wider border-b border-slate-100 pb-1.5">
+                        Portal Account & Access
+                      </h4>
+                      <div className="grid grid-cols-2 gap-x-2 gap-y-3 text-[12px]">
+                        <div className="col-span-2">
+                          <span className="text-slate-400 font-bold block">Login Email ID</span>
+                          <span className="text-[#1E293B] font-extrabold block mt-0.5 truncate">{formLoginEmail}</span>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 font-bold block">Portal Password Status</span>
+                          <span className="text-slate-500 font-extrabold block mt-0.5">Configured (••••••••)</span>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 font-bold block">Auto-Notification</span>
+                          <span className="text-slate-800 font-extrabold block mt-0.5">
+                            {formSendCredentials ? "Enabled (Email)" : "Disabled"}
+                          </span>
+                        </div>
+                      </div>
                     </div>
 
-                    <div className="flex items-center justify-between text-[9.5px]">
-                      <span className="font-extrabold text-slate-400">Designation:</span>
-                      <span className="font-black text-slate-700">{formDesignation || "—"}</span>
-                    </div>
-
-                    <div className="flex items-center justify-between text-[9.5px]">
-                      <span className="font-extrabold text-slate-400">Monthly Call Target:</span>
-                      <span className="font-black text-slate-700">{formMonthlyCallTarget || "—"}</span>
-                    </div>
-
-                    <div className="flex items-center justify-between text-[9.5px]">
-                      <span className="font-extrabold text-slate-400">Monthly Connect Target:</span>
-                      <span className="font-black text-slate-700">{formMonthlyConnectTarget || "—"}</span>
-                    </div>
-
-                    <div className="flex items-center justify-between text-[9.5px]">
-                      <span className="font-extrabold text-slate-400">Monthly Lead Target:</span>
-                      <span className="font-black text-slate-700">{formMonthlyLeadTarget || "—"}</span>
-                    </div>
-
-                    <div className="flex items-center justify-between text-[9.5px] pt-1">
-                      <span className="font-extrabold text-slate-400">Status:</span>
-                      <span className="inline-block px-1.5 py-0.5 rounded text-[8px] font-extrabold border bg-emerald-50 text-emerald-600 border-emerald-100">
+                    <div className="border-t border-slate-100 pt-3.5 mt-3">
+                      <span className="text-slate-400 font-bold block mb-1 text-[11px] uppercase tracking-wide">Telecaller Status</span>
+                      <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border inline-block ${
+                        formStatus === "Active"
+                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                          : "bg-rose-50 text-rose-700 border-rose-200"
+                      }`}>
                         {formStatus}
                       </span>
                     </div>
                   </div>
                 </div>
-              </div>
 
-              {/* Tips Card */}
-              <div className="border border-slate-200/60 bg-white rounded-xl p-3 flex flex-col h-[34%] shadow-xs justify-between hover:scale-[1.01] hover:shadow-sm transition-all duration-200">
-                <h3 className="text-[11px] font-extrabold text-slate-800 uppercase tracking-wider flex-shrink-0">Tips</h3>
-                
-                <div className="flex-grow flex flex-col gap-2 mt-2">
-                  <div className="flex items-start gap-1.5 text-[8.5px] font-bold text-slate-655">
-                    <span className="text-[10px] text-violet-500 leading-none flex-shrink-0">•</span>
-                    <span>Add accurate mobile number for call tracking.</span>
-                  </div>
-                  <div className="flex items-start gap-1.5 text-[8.5px] font-bold text-slate-655">
-                    <span className="text-[10px] text-violet-500 leading-none flex-shrink-0">•</span>
-                    <span>Set realistic targets to track performance better.</span>
-                  </div>
-                  <div className="flex items-start gap-1.5 text-[8.5px] font-bold text-slate-655">
-                    <span className="text-[10px] text-violet-500 leading-none flex-shrink-0">•</span>
-                    <span>Login credentials will be sent to the telecaller.</span>
-                  </div>
-                  <div className="flex items-start gap-1.5 text-[8.5px] font-bold text-slate-655">
-                    <span className="text-[10px] text-violet-500 leading-none flex-shrink-0">•</span>
-                    <span>You can edit details anytime after creation.</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Quick Actions Grid */}
-              <div className="border border-slate-200/60 bg-white rounded-xl p-3 flex flex-col h-[28%] shadow-xs justify-between hover:scale-[1.01] hover:shadow-sm transition-all duration-200">
-                <h3 className="text-[11px] font-extrabold text-slate-800 uppercase tracking-wider flex-shrink-0">Quick Actions</h3>
-                <div className="flex flex-col gap-1.5 mt-2 flex-grow justify-center">
-                  {/* Import Telecallers */}
-                  <button 
-                    onClick={() => setIsImportOpen(true)}
-                    className="w-full flex items-center gap-2 p-1.5 bg-slate-50 hover:bg-slate-100 rounded-lg text-left cursor-pointer transition-colors shadow-xs"
+                {/* Back / Save Action Buttons */}
+                <div className="flex justify-end gap-3 pt-4 border-t border-slate-100 mt-6">
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={() => setFormStep(3)}
+                    className="h-10 px-6 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl text-[13px] font-bold cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                   >
-                    <div className="w-7 h-7 bg-emerald-50 text-emerald-600 rounded-lg flex items-center justify-center flex-shrink-0 border border-emerald-100">
-                      <Download className="w-3.5 h-3.5" />
-                    </div>
-                    <div className="leading-tight">
-                      <span className="text-[8.5px] font-extrabold text-slate-800 block">Import Telecallers</span>
-                      <span className="text-[7px] text-slate-400 font-bold block mt-0.5">Import multiple telecallers from CSV</span>
-                    </div>
+                    Back
                   </button>
-
-                  {/* Telecaller Report */}
-                  <button 
-                    onClick={handleExportTelecallers}
-                    className="w-full flex items-center gap-2 p-1.5 bg-slate-50 hover:bg-slate-100 rounded-lg text-left cursor-pointer transition-colors shadow-xs"
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={handleSaveTelecaller}
+                    className="h-10 px-6 bg-[#613AF5] hover:bg-[#4f2de8] text-white rounded-xl text-[13px] font-bold cursor-pointer transition-colors shadow-sm disabled:bg-[#613AF5]/65 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
                   >
-                    <div className="w-7 h-7 bg-violet-50 text-violet-600 rounded-lg flex items-center justify-center flex-shrink-0 border border-violet-100">
-                      <Upload className="w-3.5 h-3.5" />
-                    </div>
-                    <div className="leading-tight">
-                      <span className="text-[8.5px] font-extrabold text-slate-800 block">Export Telecallers</span>
-                      <span className="text-[7px] text-slate-400 font-bold block mt-0.5">Export telecaller list to CSV file</span>
-                    </div>
+                    {isSaving ? (
+                      <>
+                        <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                        Saving Profile...
+                      </>
+                    ) : (
+                      "Save Telecaller"
+                    )}
                   </button>
                 </div>
               </div>
-
-            </div>
+            )}
 
           </div>
+
         </div>
-      )}
-
-      {/* POPUP: View detailed info */}
-      {viewDetails && (
-        <>
-          <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-[1.5px] z-[9990] flex items-center justify-center" onClick={() => setViewDetails(null)}>
-            <div 
-              className="bg-white border border-slate-200 rounded-2xl shadow-2xl p-4 w-[400px] z-[9995] animate-in zoom-in-95 duration-200 relative flex flex-col gap-3"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex justify-between items-start border-b border-slate-50 pb-2">
-                <div>
-                  <span className={`inline-block px-1.5 py-0.5 rounded text-[8px] font-black border ${getStatusBadgeStyle(viewDetails.status)}`}>
-                    {viewDetails.status}
-                  </span>
-                  <h3 className="text-xs font-black text-slate-800 mt-1">{viewDetails.name}</h3>
-                  <p className="text-[8.5px] font-bold text-slate-450 mt-0.5">{viewDetails.phone} | {viewDetails.email}</p>
-                </div>
-                <button 
-                  onClick={() => setViewDetails(null)}
-                  className="p-1 hover:bg-slate-100 rounded text-slate-400 hover:text-slate-600 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="space-y-3">
-                <div className="bg-slate-50 border border-slate-100 rounded-lg p-2.5">
-                  <span className="text-[8px] font-extrabold text-slate-400 uppercase tracking-wider block">Weekly Call metrics</span>
-                  <div className="grid grid-cols-3 gap-2 mt-1.5 text-[9.5px] font-bold text-slate-700">
-                    <div className="leading-tight">
-                      <span className="text-slate-400 block text-[7.5px] uppercase">Calls</span>
-                      <span className="text-slate-800 text-xs block font-black mt-0.5">{viewDetails.callsThisWeek}</span>
-                    </div>
-                    <div className="leading-tight">
-                      <span className="text-slate-400 block text-[7.5px] uppercase">Connected</span>
-                      <span className="text-slate-800 text-xs block font-black mt-0.5">{viewDetails.connectedCalls} ({viewDetails.connectedRate}%)</span>
-                    </div>
-                    <div className="leading-tight">
-                      <span className="text-slate-400 block text-[7.5px] uppercase">Conversion</span>
-                      <span className="text-slate-800 text-xs block font-black mt-0.5">{viewDetails.conversionRate}%</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <span className="text-[8px] font-extrabold text-slate-400 uppercase tracking-wider block">Team Assignment</span>
-                    <span className="text-[10px] font-bold text-slate-700 block mt-1">{viewDetails.zone} ({viewDetails.team})</span>
-                  </div>
-                  <div>
-                    <span className="text-[8px] font-extrabold text-slate-400 uppercase tracking-wider block">Leads Generated</span>
-                    <span className="text-[10px] font-bold text-slate-700 block mt-1">{viewDetails.leads}</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 border-t border-slate-50 pt-2 mt-1">
-                <button 
-                  onClick={() => setViewDetails(null)}
-                  className="px-3 py-1 bg-white border border-slate-200 hover:bg-slate-50 text-slate-655 rounded-lg text-[9.5px] font-bold cursor-pointer transition-colors shadow-sm"
-                >
-                  Close
-                </button>
-                <button 
-                  onClick={() => {
-                    handleEditInit(viewDetails);
-                    setViewDetails(null);
-                  }}
-                  className="px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[9.5px] font-bold cursor-pointer transition-colors shadow-sm"
-                >
-                  Edit Info
-                </button>
-              </div>
-            </div>
-          </div>
-        </>
       )}
 
       <CSVImporter
@@ -1689,6 +2362,156 @@ function TelecallersContent() {
         fields={telecallerFields}
         onImport={handleImportTelecallers}
       />
+
+      {/* View Telecaller Details Modal */}
+      {viewDetails && (
+        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
+          <div 
+            className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm"
+            onClick={() => setViewDetails(null)}
+          />
+          
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-lg shadow-xl flex flex-col font-sans z-10 animate-scale-in max-h-[90vh] overflow-hidden">
+            {/* Modal Header */}
+            <div className="flex items-center justify-between px-4 py-3 bg-slate-50/80 border-b border-[#e2e8f0] flex-shrink-0 rounded-t-2xl">
+              <span className="font-bold text-[14px] text-slate-800">Telecaller Profile Details</span>
+              <button 
+                type="button"
+                onClick={() => setViewDetails(null)}
+                className="p-1 text-slate-400 hover:text-slate-655 hover:bg-slate-100 rounded-lg cursor-pointer transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="p-6 space-y-6 overflow-y-auto flex-grow no-scrollbar text-left">
+              {/* Profile summary */}
+              <div className="flex items-center gap-4 pb-4 border-b border-slate-100">
+                <div className="relative w-16 h-16 rounded-full overflow-hidden bg-slate-100 border border-slate-200 flex items-center justify-center flex-shrink-0">
+                  {viewDetails.avatar && !viewDetails.avatar.startsWith("PWD:") ? (
+                    <img src={viewDetails.avatar} alt={viewDetails.name} className="w-full h-full object-cover rounded-full" />
+                  ) : (
+                    <div className={`w-full h-full rounded-full border ${getAvatarStyle(viewDetails.name)} flex items-center justify-center text-[22px] font-bold shadow-sm`}>
+                      {viewDetails.name ? viewDetails.name.charAt(0) : "T"}
+                    </div>
+                  )}
+                </div>
+                <div>
+                  <h3 className="text-[16px] font-bold text-slate-800 leading-tight">{viewDetails.name}</h3>
+                  <span className="text-[12px] font-semibold text-slate-400 block mt-1 uppercase tracking-wider">
+                    {viewDetails.designation || "Telecaller"} — {viewDetails.team || "No Team"}
+                  </span>
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border inline-block mt-2 ${
+                    viewDetails.status === "Active"
+                      ? "bg-emerald-50 text-emerald-700 border-emerald-250"
+                      : "bg-rose-50 text-rose-700 border-rose-250"
+                  }`}>
+                    {viewDetails.status || "Active"}
+                  </span>
+                </div>
+              </div>
+
+              {/* Info Grid */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4 text-[13px]">
+                {/* ── SECTION 1: Personal Information ── */}
+                <div className="md:col-span-2">
+                  <h4 className="text-[11px] font-bold text-[#613AF5] uppercase tracking-wider mb-2 border-b border-slate-50 pb-1">Personal Details</h4>
+                </div>
+                <div>
+                  <span className="text-slate-400 font-semibold block">Date of Birth</span>
+                  <span className="text-slate-800 font-medium">{viewDetails.dob || "—"}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 font-semibold block">Gender</span>
+                  <span className="text-slate-800 font-medium">{viewDetails.gender || "—"}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 font-semibold block">Employee ID</span>
+                  <span className="text-slate-800 font-medium">{viewDetails.employee_id || "—"}</span>
+                </div>
+
+                {/* ── SECTION 2: Contact Information ── */}
+                <div className="md:col-span-2 pt-2">
+                  <h4 className="text-[11px] font-bold text-[#613AF5] uppercase tracking-wider mb-2 border-b border-slate-50 pb-1">Contact & Address</h4>
+                </div>
+                <div>
+                  <span className="text-slate-400 font-semibold block">Phone Number</span>
+                  <span className="text-slate-800 font-medium">{viewDetails.phone || "—"}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 font-semibold block">Email Address</span>
+                  <span className="text-slate-800 font-medium">{viewDetails.email || "—"}</span>
+                </div>
+                <div className="md:col-span-2">
+                  <span className="text-slate-400 font-semibold block">Address</span>
+                  <span className="text-slate-800 font-medium block whitespace-pre-wrap">{viewDetails.address || "—"}</span>
+                </div>
+
+                {/* ── SECTION 3: Employment Information ── */}
+                <div className="md:col-span-2 pt-2">
+                  <h4 className="text-[11px] font-bold text-[#613AF5] uppercase tracking-wider mb-2 border-b border-slate-50 pb-1">Work & Assignment</h4>
+                </div>
+                <div>
+                  <span className="text-slate-400 font-semibold block">Work Location</span>
+                  <span className="text-slate-800 font-medium">{viewDetails.work_location || "—"}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 font-semibold block">Reporting Manager</span>
+                  <span className="text-slate-800 font-medium">{viewDetails.reporting_manager || "—"}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 font-semibold block">Date of Joining</span>
+                  <span className="text-slate-800 font-medium">{viewDetails.doj || "—"}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 font-semibold block">Zone / Region</span>
+                  <span className="text-slate-800 font-medium">{viewDetails.zone || "North Zone"}</span>
+                </div>
+
+                {/* ── SECTION 4: Targets & Performance ── */}
+                <div className="md:col-span-2 pt-2">
+                  <h4 className="text-[11px] font-bold text-[#613AF5] uppercase tracking-wider mb-2 border-b border-slate-50 pb-1">Performance Metrics</h4>
+                </div>
+                <div>
+                  <span className="text-slate-400 font-semibold block">Calls (This Week)</span>
+                  <span className="text-slate-800 font-bold text-[14px]">{viewDetails.callsThisWeek || 0}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 font-semibold block">Connected Calls</span>
+                  <span className="text-slate-800 font-bold text-[14px]">{viewDetails.connectedCalls || 0}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 font-semibold block">Leads Generated</span>
+                  <span className="text-slate-800 font-bold text-[14px]">{viewDetails.leads || 0}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 font-semibold block">Conversion Rate</span>
+                  <span className="text-slate-800 font-bold text-[14px]">{viewDetails.conversionRate ? `${viewDetails.conversionRate}%` : "0.00%"}</span>
+                </div>
+
+                {viewDetails.notes && (
+                  <div className="md:col-span-2 pt-2">
+                    <span className="text-slate-400 font-semibold block">Notes / Remarks</span>
+                    <span className="text-slate-800 font-medium block whitespace-pre-wrap">{viewDetails.notes}</span>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-100 flex justify-end flex-shrink-0 rounded-b-2xl">
+              <button
+                type="button"
+                onClick={() => setViewDetails(null)}
+                className="h-9 px-5 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold rounded-xl text-[13px] shadow-xs transition-colors cursor-pointer"
+              >
+                Close Profile
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
     </div>
   );

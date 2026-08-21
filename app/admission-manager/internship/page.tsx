@@ -1,8 +1,12 @@
 "use client";
 
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
+import { createPortal } from "react-dom";
+import Link from "next/link";
 import { supabase } from "@/lib/supabaseClient";
+import EduSelect from "@/components/ui/EduSelect";
+import { cn } from "@/lib/utils/cn";
 import {
   Search,
   Plus,
@@ -28,7 +32,9 @@ import {
   ArrowUpRight,
   TrendingUp,
   Award,
-  BarChart3
+  BarChart3,
+  Check,
+  Filter
 } from "lucide-react";
 
 const CompanyLogo = ({ companyName, className = "h-8.5 w-8.5" }: { companyName: string; className?: string }) => {
@@ -47,7 +53,7 @@ const CompanyLogo = ({ companyName, className = "h-8.5 w-8.5" }: { companyName: 
   
   if (name.includes("microsoft")) {
     return (
-      <svg className={className} viewBox="0 0 23 23">
+      <svg className={className} viewBox="0 0 23 23" fill="none">
         <rect x="0" y="0" width="11" height="11" fill="#F25022"/>
         <rect x="12" y="0" width="11" height="11" fill="#7FBA00"/>
         <rect x="0" y="12" width="11" height="11" fill="#00A1F1"/>
@@ -192,30 +198,78 @@ interface InternshipRow {
   applications: number;
   status: "Active" | "Upcoming" | "Completed" | "Closed";
   createdAt: number;
+  department?: string;
+  mode?: string;
+  internshipType?: string;
+  startDate?: string;
+  endDate?: string;
+  stipendAmount?: string;
+  stipendFrequency?: string;
+  openings?: number;
+  jobDesc?: string;
+  eligibleCourses?: string;
+  yearSemester?: string;
+  minCgpa?: string;
+  skills?: string;
+  eligibleBatches?: string;
+  appUrl?: string;
+  compWebsite?: string;
+  hrName?: string;
+  hrEmail?: string;
+  hrPhone?: string;
+  addContact?: string;
+  attachments?: string;
+  location?: string;
+  updatedAt?: string;
 }
 
-const STORAGE_KEY = "educrm_internships";
+interface Toast {
+  id: number;
+  message: string;
+  type: "success" | "info" | "warning";
+}
+
+function FieldLabel({ children, required }: { children: React.ReactNode; required?: boolean }) {
+  return (
+    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+      {children}{required && <span className="text-rose-500 ml-0.5">*</span>}
+    </label>
+  );
+}
+
+const inputCls = () =>
+  `w-full h-8 bg-white border border-slate-200 rounded-lg px-3 text-[12px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-200 focus:border-violet-500 transition-colors`;
 
 export default function InternshipPage() {
   const router = useRouter();
   const [internships, setInternships] = useState<InternshipRow[]>([]);
   const [isMounted, setIsMounted] = useState(false);
 
-  // Filter/tab states
+  // Filter/tab/search states
   const [searchQuery, setSearchQuery] = useState("");
   const [activeTab, setActiveTab] = useState<"All" | "Active" | "Upcoming" | "Completed" | "Closed">("All");
+  
+  const [typeFilter, setTypeFilter] = useState("All");
+  const [companyFilter, setCompanyFilter] = useState("All");
+  const [tempTypeFilter, setTempTypeFilter] = useState("All");
+  const [tempCompanyFilter, setTempCompanyFilter] = useState("All");
+  
+  const [showFilterPanel, setShowFilterPanel] = useState(false);
 
   // Pagination state
   const [currentPage, setCurrentPage] = useState(1);
-  const itemsPerPage = 8;
+  const itemsPerPage = 7;
 
-  // CRUD actions state
-  const [activeMenuId, setActiveMenuId] = useState<string | null>(null);
+  // Actions coordinates and ID
+  const [activeActionsId, setActiveActionsId] = useState<string | null>(null);
+  const [dropdownCoords, setDropdownCoords] = useState<{ top: number; left: number; openUpward: boolean } | null>(null);
+  const [toasts, setToasts] = useState<Toast[]>([]);
+
+  // Modals state
   const [viewingOpportunity, setViewingOpportunity] = useState<InternshipRow | null>(null);
   const [editingOpportunity, setEditingOpportunity] = useState<InternshipRow | null>(null);
-  const [showAddModal, setShowAddModal] = useState(false);
 
-  // Form states
+  // Edit Opportunity Form states
   const [formCompany, setFormCompany] = useState("");
   const [formRole, setFormRole] = useState("");
   const [formType, setFormType] = useState<InternshipRow["type"]>("On-site");
@@ -227,9 +281,37 @@ export default function InternshipPage() {
   const [formStatus, setFormStatus] = useState<InternshipRow["status"]>("Active");
   const [formLogoColor, setFormLogoColor] = useState("bg-blue-50 text-blue-700");
 
+  const [formDepartment, setFormDepartment] = useState("");
+  const [formMode, setFormMode] = useState("Select mode");
+  const [formInternshipType, setFormInternshipType] = useState("Select internship type");
+  const [formStartDate, setFormStartDate] = useState("");
+  const [formEndDate, setFormEndDate] = useState("");
+  const [formStipendAmount, setFormStipendAmount] = useState("");
+  const [formStipendFrequency, setFormStipendFrequency] = useState("Per Month");
+  const [formOpenings, setFormOpenings] = useState("");
+  const [formJobDesc, setFormJobDesc] = useState("");
+  const [formEligibleCourses, setFormEligibleCourses] = useState("Select eligible courses");
+  const [formYearSemester, setFormYearSemester] = useState("Select year / semester");
+  const [formMinCgpa, setFormMinCgpa] = useState("");
+  const [formSkills, setFormSkills] = useState("");
+  const [formEligibleBatches, setFormEligibleBatches] = useState("");
+  const [formAppUrl, setFormAppUrl] = useState("");
+  const [formCompWebsite, setFormCompWebsite] = useState("");
+  const [formHrName, setFormHrName] = useState("");
+  const [formHrEmail, setFormHrEmail] = useState("");
+  const [formHrPhone, setFormHrPhone] = useState("");
+  const [formAddContact, setFormAddContact] = useState("");
+  const [formAttachments, setFormAttachments] = useState("");
+  const [formLocation, setFormLocation] = useState("");
+  const [editErrors, setEditErrors] = useState<Record<string, string>>({});
+  
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
 
-  // Toast notifier
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const addToast = (message: string, type: "success" | "info" | "warning" = "success") => {
+    const id = Date.now();
+    setToasts((prev) => [...prev, { id, message, type }]);
+    setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 3000);
+  };
 
   const fetchInternships = async () => {
     try {
@@ -241,7 +323,7 @@ export default function InternshipPage() {
       if (error) throw error;
       if (data) {
         const mapped: InternshipRow[] = data.map((row: any) => ({
-          id: row.id,
+          id: row.id.toString(),
           companyName: row.company_name,
           logoColor: row.logo_color || "bg-blue-50 text-blue-700",
           role: row.role,
@@ -253,12 +335,36 @@ export default function InternshipPage() {
           eligibleStudents: row.eligible_students,
           applications: row.applications,
           status: row.status,
-          createdAt: new Date(row.created_at).getTime()
+          createdAt: new Date(row.created_at).getTime(),
+          department: row.department,
+          mode: row.mode,
+          internshipType: row.internship_type,
+          startDate: row.start_date,
+          endDate: row.end_date,
+          stipendAmount: row.stipend_amount,
+          stipendFrequency: row.stipend_frequency,
+          openings: row.openings,
+          jobDesc: row.job_desc,
+          eligibleCourses: row.eligible_courses,
+          yearSemester: row.year_semester,
+          minCgpa: row.min_cgpa,
+          skills: row.skills,
+          eligibleBatches: row.eligible_batches,
+          appUrl: row.app_url,
+          compWebsite: row.comp_website,
+          hrName: row.hr_name,
+          hrEmail: row.hr_email,
+          hrPhone: row.hr_phone,
+          addContact: row.add_contact,
+          attachments: row.attachments,
+          location: row.location,
+          updatedAt: row.updated_at
         }));
         setInternships(mapped);
       }
     } catch (err: any) {
       console.error("Error fetching internships:", err.message);
+      addToast("Failed to fetch internships from database", "warning");
     }
   };
 
@@ -280,93 +386,74 @@ export default function InternshipPage() {
     };
   }, []);
 
-  const triggerToast = (msg: string) => {
-    setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 3000);
-  };
-
-  // Click feedback to make dashboard synchronized
-  const handlePageClick = (e: React.MouseEvent) => {
-    const target = e.target as HTMLElement;
-    const isInteractive =
-      target.closest("button") ||
-      target.closest("input") ||
-      target.closest("select") ||
-      target.closest("textarea") ||
-      target.closest("a") ||
-      target.closest("li") ||
-      target.closest("tr") ||
-      target.closest(".interactive-card");
-    if (!isInteractive) {
-      triggerToast("Click registered. All dashboard nodes are fully synchronized.");
-    }
-  };
-
-  // CRUD actions
-  const handleAddSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formCompany.trim() || !formRole.trim() || !formLastDate) {
-      alert("Please fill in all the required fields marked with *");
-      return;
-    }
-
-    const lastDateObj = new Date(formLastDate);
-    const timeDiff = lastDateObj.getTime() - new Date().getTime();
-    const daysLeft = Math.ceil(timeDiff / (1000 * 3600 * 24));
-
-    const formattedLastDate = lastDateObj.toLocaleDateString("en-IN", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric"
-    });
-
-    const colors = [
-      "bg-red-50 text-red-655 border border-red-100/60 font-black",
-      "bg-emerald-50 text-emerald-655 border border-emerald-100/60 font-black",
-      "bg-blue-50 text-blue-700 border border-blue-100/60 font-black",
-      "bg-amber-50 text-amber-655 border border-amber-100/60 font-black",
-      "bg-purple-50 text-purple-655 border border-purple-100/60 font-black",
-      "bg-indigo-50 text-indigo-655 border border-indigo-100/60 font-black",
-      "bg-sky-50 text-sky-600 border border-sky-100/60 font-black",
-      "bg-pink-50 text-pink-655 border border-pink-100/60 font-black"
-    ];
-    const pickedLogoColor = colors[Math.floor(Math.random() * colors.length)];
-
-    try {
-      const { error } = await supabase
-        .from("internships")
-        .insert({
-          company_name: formCompany,
-          logo_color: pickedLogoColor,
-          role: formRole,
-          type: formType,
-          stipend: formStipend,
-          duration: formDuration,
-          last_date_apply: formattedLastDate,
-          days_left: daysLeft,
-          eligible_students: Number(formEligible),
-          applications: Number(formApplications),
-          status: formStatus
-        });
-
-      if (error) throw error;
-      triggerToast(`Added internship opportunity at ${formCompany}!`);
-    } catch (err: any) {
-      alert(`Error adding internship: ${err.message}`);
-    }
-
-    // Reset Form
-    setFormCompany("");
-    setFormRole("");
-    setFormType("On-site");
-    setFormStipend("₹ 20,000 / month");
-    setFormDuration("3 Months");
-    setFormLastDate("2025-06-30");
-    setFormEligible(100);
-    setFormApplications(0);
-    setFormStatus("Active");
-    setShowAddModal(false);
+  useEffect(() => {
     setCurrentPage(1);
+  }, [searchQuery, activeTab, typeFilter, companyFilter]);
+
+  // Actions Popover Toggle
+  const handleToggleActions = (e: React.MouseEvent<HTMLButtonElement>, opp: InternshipRow) => {
+    e.stopPropagation();
+    if (activeActionsId === opp.id) {
+      setActiveActionsId(null);
+      setDropdownCoords(null);
+    } else {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const popoverHeight = 120;
+      const popoverWidth = 176;
+      const spaceBelow = window.innerHeight - rect.bottom - 12;
+      const spaceAbove = rect.top - 12;
+      const openUpward = spaceBelow < popoverHeight && spaceAbove > spaceBelow;
+      const top = openUpward ? rect.top - popoverHeight - 6 : rect.bottom + 6;
+      let left = rect.right - popoverWidth;
+      if (left < 12) left = 12;
+      if (left + popoverWidth > window.innerWidth - 12) left = window.innerWidth - popoverWidth - 12;
+      setDropdownCoords({ top, left, openUpward });
+      setActiveActionsId(opp.id);
+    }
+  };
+
+  useEffect(() => {
+    if (activeActionsId !== null) {
+      const handleClose = () => { setActiveActionsId(null); setDropdownCoords(null); };
+      const handleKeyDown = (e: KeyboardEvent) => { if (e.key === "Escape") handleClose(); };
+      window.addEventListener("scroll", handleClose, true);
+      window.addEventListener("resize", handleClose);
+      window.addEventListener("keydown", handleKeyDown);
+      return () => {
+        window.removeEventListener("scroll", handleClose, true);
+        window.removeEventListener("resize", handleClose);
+        window.removeEventListener("keydown", handleKeyDown);
+      };
+    }
+  }, [activeActionsId]);
+
+  // Parse formatted Indian date string to YYYY-MM-DD for input element
+  const formatToInputDate = (displayDate: string) => {
+    if (!displayDate) return "";
+    try {
+      const d = new Date(displayDate);
+      if (isNaN(d.getTime())) {
+        // Try parsing string manually
+        const parts = displayDate.split(" ");
+        if (parts.length === 3) {
+          const months: Record<string, string> = {
+            Jan: "01", Feb: "02", Mar: "03", Apr: "04", May: "05", Jun: "06",
+            Jul: "07", Aug: "08", Sep: "09", Oct: "10", Nov: "11", Dec: "12"
+          };
+          const day = parts[0].padStart(2, "0");
+          const month = months[parts[1]] || "01";
+          const year = parts[2];
+          return `${year}-${month}-${day}`;
+        }
+        return "";
+      }
+      const year = d.getFullYear();
+      const month = String(d.getMonth() + 1).padStart(2, "0");
+      const day = String(d.getDate()).padStart(2, "0");
+      return `${year}-${month}-${day}`;
+    } catch {
+      return "";
+    }
   };
 
   const handleEditClick = (opportunity: InternshipRow) => {
@@ -380,12 +467,144 @@ export default function InternshipPage() {
     setFormApplications(opportunity.applications);
     setFormStatus(opportunity.status);
     setFormLogoColor(opportunity.logoColor);
-    setActiveMenuId(null);
+    setFormLastDate(formatToInputDate(opportunity.lastDateApply) || "");
+    
+    setFormDepartment(opportunity.department || "Select eligible department / domain");
+    setFormMode(opportunity.mode || "Select mode");
+    setFormInternshipType(opportunity.internshipType || "Select internship type");
+    setFormStartDate(opportunity.startDate ? formatToInputDate(opportunity.startDate) : "");
+    setFormEndDate(opportunity.endDate ? formatToInputDate(opportunity.endDate) : "");
+    setFormStipendAmount(opportunity.stipendAmount || "");
+    setFormStipendFrequency(opportunity.stipendFrequency || "Per Month");
+    setFormOpenings(opportunity.openings ? opportunity.openings.toString() : "");
+    setFormJobDesc(opportunity.jobDesc || "");
+    setFormEligibleCourses(opportunity.eligibleCourses || "Select eligible courses");
+    setFormYearSemester(opportunity.yearSemester || "Select year / semester");
+    setFormMinCgpa(opportunity.minCgpa || "");
+    setFormSkills(opportunity.skills || "");
+    setFormEligibleBatches(opportunity.eligibleBatches || "");
+    setFormAppUrl(opportunity.appUrl || "");
+    setFormCompWebsite(opportunity.compWebsite || "");
+    setFormHrName(opportunity.hrName || "");
+    setFormHrEmail(opportunity.hrEmail || "");
+    setFormHrPhone(opportunity.hrPhone || "");
+    setFormAddContact(opportunity.addContact || "");
+    setFormAttachments(opportunity.attachments || "");
+    setFormLocation(opportunity.location || "");
+    setEditErrors({});
+
+    setActiveActionsId(null);
+    setDropdownCoords(null);
+  };
+
+  const validateEdit = () => {
+    const errs: Record<string, string> = {};
+
+    if (!formCompany.trim()) {
+      errs.companyName = "Company name is required.";
+    }
+    if (formDepartment === "Select eligible department / domain" || !formDepartment) {
+      errs.department = "Please select a department / domain.";
+    }
+    if (formMode === "Select mode" || !formMode) {
+      errs.mode = "Please select a mode.";
+    }
+    if (!formRole.trim()) {
+      errs.internshipRole = "Internship role / title is required.";
+    }
+    if (!formLocation.trim()) {
+      errs.location = "Location is required.";
+    }
+    if (!formStartDate) {
+      errs.startDate = "Start date is required.";
+    }
+    if (!formEndDate) {
+      errs.endDate = "End date is required.";
+    } else if (formStartDate && new Date(formEndDate) < new Date(formStartDate)) {
+      errs.endDate = "End date cannot be earlier than the start date.";
+    }
+    if (formDuration === "Select duration" || !formDuration) {
+      errs.duration = "Please select the internship duration.";
+    }
+    if (!formLastDate) {
+      errs.appDeadline = "Application deadline is required.";
+    }
+    if (!formJobDesc.trim()) {
+      errs.jobDesc = "Job description and responsibilities are required.";
+    }
+    if (formEligibleCourses === "Select eligible courses" || !formEligibleCourses) {
+      errs.eligibleCourses = "Please select eligible courses.";
+    }
+    if (formYearSemester === "Select year / semester" || !formYearSemester) {
+      errs.yearSemester = "Please select year / semester.";
+    }
+    if (formMinCgpa.trim()) {
+      const gpa = Number(formMinCgpa);
+      if (isNaN(gpa) || gpa < 0 || gpa > 10) {
+        errs.minCgpa = "CGPA must be a number between 0 and 10.";
+      }
+    }
+    if (formHrEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formHrEmail)) {
+      errs.hrEmail = "Enter a valid email address.";
+    }
+    if (formHrPhone && formHrPhone.length !== 10) {
+      errs.hrPhone = "HR phone number must be exactly 10 digits.";
+    }
+    if (formAddContact && formAddContact.length !== 10) {
+      errs.addContact = "Additional contact must be exactly 10 digits.";
+    }
+    if (formAppUrl && !/^https?:\/\/.+/.test(formAppUrl)) {
+      errs.appUrl = "Enter a valid URL (starting with http:// or https://).";
+    }
+    if (formCompWebsite && !/^https?:\/\/.+/.test(formCompWebsite)) {
+      errs.compWebsite = "Enter a valid URL (starting with http:// or https://).";
+    }
+
+    setEditErrors(errs);
+    if (Object.keys(errs).length > 0) {
+      addToast("Please correct the validation errors on this step.", "warning");
+      return false;
+    }
+    return true;
+  };
+
+  const handleEditDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+  };
+
+  const handleEditDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      setFormAttachments(e.dataTransfer.files[0].name);
+      addToast("File attached successfully", "success");
+    }
+  };
+
+  const handleEditFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files.length > 0) {
+      setFormAttachments(e.target.files[0].name);
+      addToast("File attached successfully", "success");
+    }
   };
 
   const handleEditSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingOpportunity) return;
+
+    if (!validateEdit()) return;
+
+    setIsSavingEdit(true);
+    const lastDateObj = new Date(formLastDate);
+    const timeDiff = lastDateObj.getTime() - new Date().getTime();
+    const daysLeft = Math.ceil(timeDiff / (1000 * 3600 * 24));
+
+    const formattedLastDate = lastDateObj.toLocaleDateString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric"
+    });
+
+    const displayStipend = formStipendAmount ? `₹ ${formStipendAmount} / ${formStipendFrequency === "Per Month" ? "month" : "one-time"}` : "₹ 0 (Unpaid)";
 
     try {
       const { error } = await supabase
@@ -393,22 +612,50 @@ export default function InternshipPage() {
         .update({
           company_name: formCompany,
           role: formRole,
-          type: formType,
-          stipend: formStipend,
+          type: (formMode !== "Select mode" ? formMode : "On-site"),
+          stipend: displayStipend,
           duration: formDuration,
-          eligible_students: Number(formEligible),
+          last_date_apply: formattedLastDate,
+          days_left: daysLeft,
+          eligible_students: formOpenings ? Number(formOpenings) * 12 : 120,
           applications: Number(formApplications),
           status: formStatus,
-          logo_color: formLogoColor
+          logo_color: formLogoColor,
+          department: formDepartment !== "Select eligible department / domain" ? formDepartment : "",
+          mode: formMode !== "Select mode" ? formMode : "",
+          internship_type: formInternshipType !== "Select internship type" ? formInternshipType : "",
+          start_date: formStartDate,
+          end_date: formEndDate,
+          stipend_amount: formStipendAmount,
+          stipend_frequency: formStipendFrequency,
+          openings: formOpenings ? Number(formOpenings) : 0,
+          job_desc: formJobDesc,
+          eligible_courses: formEligibleCourses !== "Select eligible courses" ? formEligibleCourses : "",
+          year_semester: formYearSemester !== "Select year / semester" ? formYearSemester : "",
+          min_cgpa: formMinCgpa,
+          skills: formSkills,
+          eligible_batches: formEligibleBatches,
+          app_url: formAppUrl,
+          comp_website: formCompWebsite,
+          hr_name: formHrName,
+          hr_email: formHrEmail,
+          hr_phone: formHrPhone,
+          add_contact: formAddContact,
+          attachments: formAttachments,
+          location: formLocation,
+          updated_at: new Date().toISOString()
         })
-        .eq("id", editingOpportunity.id);
+        .eq("id", Number(editingOpportunity.id));
 
       if (error) throw error;
-      triggerToast("Internship details updated successfully!");
+      addToast("Internship details updated successfully!", "success");
+      setEditingOpportunity(null);
+      fetchInternships();
     } catch (err: any) {
-      alert(`Error updating internship: ${err.message}`);
+      addToast(`Error updating internship: ${err.message}`, "warning");
+    } finally {
+      setIsSavingEdit(false);
     }
-    setEditingOpportunity(null);
   };
 
   const handleDelete = async (id: string) => {
@@ -417,15 +664,16 @@ export default function InternshipPage() {
         const { error } = await supabase
           .from("internships")
           .delete()
-          .eq("id", id);
+          .eq("id", Number(id));
 
         if (error) throw error;
         setInternships((prev) => prev.filter((opp) => opp.id !== id));
-        triggerToast("Opportunity removed.");
+        addToast("Opportunity removed.", "warning");
       } catch (err: any) {
-        alert(`Error deleting internship: ${err.message}`);
+        addToast(`Error deleting internship: ${err.message}`, "warning");
       }
-      setActiveMenuId(null);
+      setActiveActionsId(null);
+      setDropdownCoords(null);
     }
   };
 
@@ -444,19 +692,20 @@ export default function InternshipPage() {
       const { error } = await supabase
         .from("internships")
         .update({ status: nextStatus })
-        .eq("id", id);
+        .eq("id", Number(id));
 
       if (error) throw error;
-      triggerToast("Status updated.");
+      addToast(`Status updated to ${nextStatus}`, "info");
+      fetchInternships();
     } catch (err: any) {
-      alert(`Error updating status: ${err.message}`);
+      addToast(`Error updating status: ${err.message}`, "warning");
     }
   };
 
   // Export CSV
   const handleExportCSV = () => {
     if (!internships || internships.length === 0) {
-      triggerToast("No data available. There is no data to export.");
+      addToast("No data available to export.", "warning");
       return;
     }
     let csvContent = "data:text/csv;charset=utf-8,";
@@ -471,25 +720,17 @@ export default function InternshipPage() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    triggerToast("CSV Exported successfully.");
+    addToast("CSV Exported successfully.", "success");
   };
 
   // Dynamic Statistics
   const stats = useMemo(() => {
     const total = internships.length;
     const active = internships.filter((opp) => opp.status === "Active").length;
-    
-    // Distinct companies
     const distinctCompanies = new Set(internships.map((opp) => opp.companyName));
     const partnerCompanies = distinctCompanies.size;
-
-    // Applications count
     const studentsApplied = internships.reduce((sum, opp) => sum + opp.applications, 0);
-
-    // Selected count (simulated)
     const studentsSelected = Math.floor(studentsApplied * 0.4);
-
-    // Completion rate
     const completedCount = internships.filter((opp) => opp.status === "Completed").length;
     const closedCount = internships.filter((opp) => opp.status === "Closed").length;
     const divisor = completedCount + closedCount + active;
@@ -505,7 +746,7 @@ export default function InternshipPage() {
     };
   }, [internships]);
 
-  // Donut chart calculations
+  // Donut chart percentages
   const donutPercentages = useMemo(() => {
     const total = internships.length;
     if (total === 0) return { active: 0, upcoming: 0, completed: 0, closed: 0 };
@@ -515,14 +756,14 @@ export default function InternshipPage() {
     const closed = internships.filter((opp) => opp.status === "Closed").length;
 
     return {
-      active: Number(((active / total) * 100).toFixed(2)),
-      upcoming: Number(((upcoming / total) * 100).toFixed(2)),
-      completed: Number(((completed / total) * 100).toFixed(2)),
-      closed: Number(((closed / total) * 100).toFixed(2))
+      active: (active / total) * 100,
+      upcoming: (upcoming / total) * 100,
+      completed: (completed / total) * 100,
+      closed: (closed / total) * 100
     };
   }, [internships]);
 
-  // Top Internship Partners calculation (distinct companies sorted by counts)
+  // Top Internship Partners calculation
   const topPartners = useMemo(() => {
     const counts: Record<string, number> = {};
     internships.forEach((opp) => {
@@ -541,10 +782,13 @@ export default function InternshipPage() {
         opp.role.toLowerCase().includes(searchQuery.toLowerCase()) ||
         opp.id.toLowerCase().includes(searchQuery.toLowerCase());
 
-      if (activeTab === "All") return matchSearch;
-      return matchSearch && opp.status === activeTab;
+      const matchTab = activeTab === "All" || opp.status === activeTab;
+      const matchType = typeFilter === "All" || opp.type === typeFilter;
+      const matchCompany = companyFilter === "All" || opp.companyName === companyFilter;
+
+      return matchSearch && matchTab && matchType && matchCompany;
     });
-  }, [internships, searchQuery, activeTab]);
+  }, [internships, searchQuery, activeTab, typeFilter, companyFilter]);
 
   // Pagination logic
   const paginatedOpportunities = useMemo(() => {
@@ -554,147 +798,134 @@ export default function InternshipPage() {
 
   const totalPages = Math.ceil(filteredOpportunities.length / itemsPerPage) || 1;
 
-  // Circumference calculations for Donut Chart with r=42
+  // Donut chart geometry (r=42)
   const circumference = 2 * Math.PI * 42;
   const activeLength = donutPercentages.active > 0 ? (donutPercentages.active / 100) * circumference : 0;
   const upcomingLength = donutPercentages.upcoming > 0 ? (donutPercentages.upcoming / 100) * circumference : 0;
   const completedLength = donutPercentages.completed > 0 ? (donutPercentages.completed / 100) * circumference : 0;
   const closedLength = donutPercentages.closed > 0 ? (donutPercentages.closed / 100) * circumference : 0;
-  const gap = 2.5; // Gap size in stroke-dasharray units
+  const gap = 2.5;
 
   return (
-    <div
-      onClick={handlePageClick}
-      className="flex-grow flex flex-col bg-[#f8fafc] px-6 py-4 select-none font-sans text-left"
-    >
+    <div className="flex-grow flex flex-col bg-slate-50/40 relative font-sans">
+      
       {/* Toast Alert */}
-      {toastMsg && (
-        <div className="fixed top-4 right-4 z-[999] bg-[#1e0ebd] text-white border border-[#12078a] px-4 py-2.5 rounded-lg flex items-center gap-2 shadow-lg text-[11px] font-semibold animate-in fade-in slide-in-from-top-3 duration-250">
-          <div className="h-2 w-2 rounded-full bg-emerald-400 animate-ping"></div>
-          <span>{toastMsg}</span>
-        </div>
-      )}
-
-      {/* Breadcrumbs */}
-      <div className="flex items-center gap-1.5 text-[10.5px] font-bold text-slate-400 mb-2">
-        <span className="hover:text-slate-600 cursor-pointer" onClick={() => router.push("/branch-manager/dashboard")}>
-          Dashboard
-        </span>
-        <ChevronRight className="h-3 w-3" />
-        <span className="text-[#1e0ebd]">Internship</span>
-      </div>
-
-      {/* Header section */}
-      <div className="flex-shrink-0 flex justify-between items-center mb-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-[20px] font-bold text-slate-900 tracking-tight leading-none">Internship</h2>
-            <div className="bg-indigo-50 text-indigo-700 p-1.5 rounded-md flex items-center justify-center">
-              <Briefcase className="h-4 w-4" />
-            </div>
-          </div>
-          <p className="text-[11.5px] text-slate-505 mt-1.5 font-medium">
-            Manage internship opportunities, partners and student internships.
-          </p>
-        </div>
-      </div>
-
-      {/* KPI Cards Row (5 Cards matching Trainer/Placement custom hovers) */}
-      <div className="flex-shrink-0 grid grid-cols-2 md:grid-cols-5 gap-3 mb-5">
-        {[
-          {
-            label: "Active Internships",
-            value: stats.active,
-            trend: "",
-            icon: <Briefcase className="h-4 w-4" />,
-            bgColor: "bg-purple-50",
-            textColor: "text-purple-600 border border-purple-100/50",
-            hoverClass: "hover:border-purple-400 hover:shadow-md hover:shadow-purple-100/40"
-          },
-          {
-            label: "Partner Companies",
-            value: stats.partnerCompanies,
-            trend: "",
-            icon: <Building2 className="h-4 w-4" />,
-            bgColor: "bg-emerald-50",
-            textColor: "text-emerald-600 border border-emerald-100/50",
-            hoverClass: "hover:border-emerald-400 hover:shadow-md hover:shadow-emerald-100/40"
-          },
-          {
-            label: "Students Applied",
-            value: stats.studentsApplied,
-            trend: "",
-            icon: <Users className="h-4 w-4" />,
-            bgColor: "bg-blue-50",
-            textColor: "text-blue-600 border border-blue-100/50",
-            hoverClass: "hover:border-blue-400 hover:shadow-md hover:shadow-blue-100/40"
-          },
-          {
-            label: "Students Selected",
-            value: stats.studentsSelected,
-            trend: "",
-            icon: <CheckCircle className="h-4 w-4" />,
-            bgColor: "bg-amber-50",
-            textColor: "text-amber-500 border border-amber-100/50",
-            hoverClass: "hover:border-amber-400 hover:shadow-md hover:shadow-amber-100/40"
-          },
-          {
-            label: "Completion Rate",
-            value: `${stats.completionRate}%`,
-            trend: "",
-            icon: <Percent className="h-4 w-4 font-black" />,
-            bgColor: "bg-indigo-50",
-            textColor: "text-indigo-650 border border-indigo-100/50",
-            hoverClass: "hover:border-indigo-400 hover:shadow-md hover:shadow-indigo-100/40"
-          }
-        ].map((card, idx) => (
-          <div
-            key={idx}
-            onClick={() => triggerToast(`Viewing analytics details for ${card.label}.`)}
-            className={`interactive-card bg-white p-3.5 rounded-xl border border-slate-200/70 shadow-3xs flex items-center gap-3 transition-all duration-200 cursor-pointer ${card.hoverClass}`}
-          >
-            <div className={`p-2 rounded-lg flex items-center justify-center flex-shrink-0 ${card.bgColor} ${card.textColor}`}>
-              {card.icon}
-            </div>
-            <div className="leading-none flex-1 text-left">
-              <span className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider block">
-                {card.label}
-              </span>
-              <h3 className="text-[17px] font-extrabold text-slate-800 mt-1 leading-none">
-                {card.value}
-              </h3>
-              {card.trend && (
-                <p className="text-[9px] font-bold text-emerald-650 mt-1 flex items-center gap-0.5">
-                  <span>{card.trend}</span>
-                </p>
-              )}
-            </div>
+      <div className="fixed bottom-4 right-4 z-[100] flex flex-col gap-2">
+        {toasts.map((toast) => (
+          <div key={toast.id} className={`flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-semibold shadow-lg animate-in fade-in slide-in-from-bottom-4 ${toast.type === "success" ? "bg-emerald-50 text-emerald-800 border border-emerald-100" : toast.type === "warning" ? "bg-amber-50 text-amber-800 border border-amber-100" : "bg-blue-50 text-blue-800 border border-blue-100"}`}>
+            {toast.type === "success" && <Check className="w-4 h-4 text-emerald-600 flex-shrink-0" />}
+            <span>{toast.message}</span>
           </div>
         ))}
       </div>
 
-      {/* Main Splits layout */}
-      <div className="grid grid-cols-1 xl:grid-cols-4 gap-5 items-stretch min-h-0">
+      <div className="flex-grow p-4 flex flex-col space-y-4 w-full">
         
-        {/* Left 3 columns: Internship table list card */}
-        <div className="xl:col-span-3 flex flex-col bg-white border border-slate-200/80 rounded-xl shadow-3xs overflow-hidden">
-          
-          {/* Tabs and search bar section */}
-          <div className="flex-shrink-0 flex flex-col sm:flex-row justify-between items-center bg-white p-2.5 border-b border-slate-200/80 gap-3">
-            {/* Tabs */}
-            <div className="flex items-center border-b border-slate-100 w-full sm:w-auto">
-              {(["All", "Active", "Upcoming", "Completed", "Closed"] as const).map((tab) => {
-                const count =
-                  tab === "All"
-                    ? internships.length
-                    : tab === "Active"
-                    ? internships.filter((opp) => opp.status === "Active").length
-                    : tab === "Upcoming"
-                    ? internships.filter((opp) => opp.status === "Upcoming").length
-                    : tab === "Completed"
-                    ? internships.filter((opp) => opp.status === "Completed").length
-                    : internships.filter((opp) => opp.status === "Closed").length;
+        {/* Header */}
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 py-3 mb-2 text-left">
+          <div className="flex-1 min-w-0">
+            <nav aria-label="Breadcrumb" className="flex items-center gap-1 mb-1.5 flex-wrap">
+              <div className="flex items-center text-[10px] font-bold">
+                <Link href="/admission-manager/dashboard" className="text-[#613AF5] hover:text-[#4f2de8] transition-colors">Dashboard</Link>
+              </div>
+              <ChevronRight className="w-3 h-3 text-[#94A3B8] mx-0.5" />
+              <span className="text-[10px] font-bold text-[#64748B]">Internship</span>
+            </nav>
+            <h1 className="text-[20px] font-black text-[#07104d] tracking-tight leading-none">
+              Internship Console
+            </h1>
+            <p className="text-[12px] font-semibold text-[#64748B] mt-1.5">
+              Manage internship opportunities, hiring partners, and student internship statuses.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 flex-shrink-0 self-end md:self-center">
+            <button
+              onClick={() => router.push("/admission-manager/internship/add")}
+              className="h-10 px-4 bg-[#613AF5] hover:bg-[#4f2de8] text-white rounded-xl text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer shadow-sm hover:shadow-md active:scale-[0.98] transition-all"
+            >
+              <Plus className="w-4 h-4" /> Add Internship
+            </button>
+            <button
+              onClick={handleExportCSV}
+              className="h-10 px-4 border border-slate-200 rounded-xl text-slate-655 hover:text-slate-800 hover:bg-slate-55 text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer shadow-sm bg-white active:scale-[0.98] transition-all"
+            >
+              <Upload className="w-4 h-4" /> Export CSV
+            </button>
+          </div>
+        </div>
 
+        {/* KPI Cards Row */}
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 flex-shrink-0">
+          {/* Active Internships */}
+          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md">
+            <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 flex-shrink-0">
+              <Briefcase className="w-4.5 h-4.5" />
+            </div>
+            <div className="text-left">
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.active}</span>
+              <span className="text-[12px] font-semibold text-slate-500 block">Active Internships</span>
+            </div>
+          </div>
+          {/* Partner Companies */}
+          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md">
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0">
+              <Building2 className="w-4.5 h-4.5" />
+            </div>
+            <div className="text-left">
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.partnerCompanies}</span>
+              <span className="text-[12px] font-semibold text-slate-500 block">Partner Companies</span>
+            </div>
+          </div>
+          {/* Students Applied */}
+          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-blue-300 hover:shadow-md">
+            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 flex-shrink-0">
+              <Users className="w-4.5 h-4.5" />
+            </div>
+            <div className="text-left">
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.studentsApplied}</span>
+              <span className="text-[12px] font-semibold text-slate-500 block">Students Applied</span>
+            </div>
+          </div>
+          {/* Students Selected */}
+          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-amber-300 hover:shadow-md">
+            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-500 flex items-center justify-center border border-amber-100/60 flex-shrink-0">
+              <CheckCircle className="w-4.5 h-4.5" />
+            </div>
+            <div className="text-left">
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.studentsSelected}</span>
+              <span className="text-[12px] font-semibold text-slate-500 block">Students Selected</span>
+            </div>
+          </div>
+          {/* Completion Rate */}
+          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-indigo-300 hover:shadow-md">
+            <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-650 flex items-center justify-center border border-indigo-100/60 flex-shrink-0">
+              <Percent className="w-4.5 h-4.5 font-black" />
+            </div>
+            <div className="text-left">
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.completionRate}%</span>
+              <span className="text-[12px] font-semibold text-slate-500 block">Completion Rate</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Search Toolbar */}
+        <div className="bg-white border border-slate-200/85 rounded-2xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-3.5 shadow-sm flex-shrink-0 relative">
+          <div className="flex-1 flex flex-col sm:flex-row sm:items-center gap-3">
+            {/* Search Input */}
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
+              <input
+                type="text"
+                placeholder="Search by company, role..."
+                value={searchQuery}
+                onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }}
+                className="w-full h-9 bg-white border border-slate-200 rounded-lg pl-10 pr-3 text-[13px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] transition-colors"
+              />
+            </div>
+
+            {/* Status tabs */}
+            <div className="flex items-center gap-1 border-b border-slate-100 sm:border-b-0 overflow-x-auto no-scrollbar py-1">
+              {(["All", "Active", "Upcoming", "Completed", "Closed"] as const).map((tab) => {
                 const isSel = activeTab === tab;
 
                 return (
@@ -704,221 +935,156 @@ export default function InternshipPage() {
                       setActiveTab(tab);
                       setCurrentPage(1);
                     }}
-                    className={`px-3 py-1.5 text-xs font-bold transition-all relative border-b-2 cursor-pointer ${
+                    className={`px-3 py-1.5 text-[12px] font-bold rounded-lg transition-all cursor-pointer whitespace-nowrap ${
                       isSel
-                        ? "text-[#1e0ebd] border-[#1e0ebd]"
-                        : "text-slate-500 hover:text-slate-800 border-transparent"
+                        ? "bg-violet-50 text-[#613AF5]"
+                        : "text-slate-500 hover:text-slate-800"
                     }`}
                   >
-                    {tab === "All" ? "All Internships" : tab} ({count})
+                    {tab === "All" ? "All" : tab}
                   </button>
                 );
               })}
             </div>
-
-            {/* Search filter block & Export */}
-            <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
-              <div className="relative flex items-center h-8 px-2.5 rounded-lg border border-slate-200 bg-slate-50/50 hover:bg-slate-50 hover:border-slate-350 focus-within:bg-white focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-100 transition-all w-full sm:w-48 shadow-3xs">
-                <Search className="h-3.5 w-3.5 text-slate-450 flex-shrink-0" />
-                <input
-                  type="text"
-                  placeholder="Search by company, role..."
-                  value={searchQuery}
-                  onChange={(e) => {
-                    setSearchQuery(e.target.value);
-                    setCurrentPage(1);
-                  }}
-                  className="w-full ml-1.5 text-xs bg-transparent border-none outline-none text-slate-850 placeholder-slate-400 font-semibold"
-                />
-              </div>
-
-              <button
-                onClick={() => {
-                  router.push("/branch-manager/internship/add");
-                }}
-                className="flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#1e0ebd] hover:bg-[#150a8a] text-white text-xs font-semibold shadow-xs hover:shadow-sm transition-all cursor-pointer flex-shrink-0"
-              >
-                <Plus className="h-4 w-4" />
-                <span>Add Internship</span>
-              </button>
-
-              <button
-                onClick={handleExportCSV}
-                className="flex items-center gap-1 h-8 px-3 rounded-lg border border-slate-200 hover:border-slate-350 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-3xs cursor-pointer transition-all flex-shrink-0"
-              >
-                <Download className="h-3.5 w-3.5" />
-                <span>Export</span>
-              </button>
-            </div>
           </div>
 
-          {/* Table container */}
-          <div className="flex-1 overflow-auto min-h-0 text-left">
+          <div className="flex items-center gap-2 flex-shrink-0">
+            <div className="flex-shrink-0 bg-violet-50 text-[#613AF5] border border-[#613AF5]/20 rounded-lg px-3 h-9 flex items-center justify-center font-semibold text-[12px]">
+              {filteredOpportunities.length} Opportunities
+            </div>
+          </div>
+        </div>
+
+        {/* Table container (Full width) */}
+        <div className="bg-white border border-slate-200/80 rounded-2xl flex flex-col shadow-sm overflow-hidden">
+          <div className="overflow-x-auto flex-1">
             <table className="w-full border-collapse text-left text-slate-700">
               <thead>
-                <tr className="bg-slate-50/70 border-b border-slate-200/80 text-[10px] font-bold text-slate-400 uppercase tracking-wider sticky top-0 z-10">
-                  <th className="py-2.5 px-4 bg-slate-50/90">Company / Role</th>
-                  <th className="py-2.5 px-4 bg-slate-50/90">Type</th>
-                  <th className="py-2.5 px-4 bg-slate-50/90">Stipend</th>
-                  <th className="py-2.5 px-4 bg-slate-50/90">Duration</th>
-                  <th className="py-2.5 px-4 bg-slate-50/90">Application Deadline</th>
-                  <th className="py-2.5 px-4 text-center bg-slate-50/90">Eligible</th>
-                  <th className="py-2.5 px-4 text-center bg-slate-50/90">Applications</th>
-                  <th className="py-2.5 px-4 bg-slate-50/90">Status</th>
-                  <th className="py-2.5 px-4 text-right bg-slate-50/90">Actions</th>
+                <tr className="bg-slate-55/60 border-b border-slate-200/80 text-[11px] font-bold text-slate-450 uppercase tracking-wider">
+                  <th className="py-3 px-4 font-bold">#</th>
+                  <th className="py-3 px-4 font-bold">Company & Role</th>
+                  <th className="py-3 px-4 font-bold">Type</th>
+                  <th className="py-3 px-4 font-bold">Stipend</th>
+                  <th className="py-3 px-4 font-bold">Duration</th>
+                  <th className="py-3 px-4 font-bold">Application Deadline</th>
+                  <th className="py-3 px-4 text-center font-bold">Eligible</th>
+                  <th className="py-3 px-4 text-center font-bold">Applications</th>
+                  <th className="py-3 px-4 font-bold">Status</th>
+                  <th className="py-3 px-4 text-right font-bold">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-[11px] font-semibold text-slate-700">
+              <tbody className="divide-y divide-slate-100 text-[12px] text-slate-700 font-semibold">
                 {paginatedOpportunities.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="py-10 text-center text-slate-400 font-bold">
+                    <td colSpan={10} className="py-12 text-center text-slate-400 font-semibold text-[13px]">
                       No internship opportunities found.
                     </td>
                   </tr>
                 ) : (
-                  paginatedOpportunities.map((row) => (
-                    <tr
-                      key={row.id}
-                      className="hover:bg-slate-50/50 transition-colors group cursor-pointer"
-                      onClick={() => setViewingOpportunity(row)}
-                    >
-                      <td className="py-3 px-4">
-                        <div className="flex items-center gap-2.5">
-                          <CompanyLogo companyName={row.companyName} className="h-8.5 w-8.5 shadow-3xs flex-shrink-0" />
-                          <div className="leading-tight">
-                            <h4 className="text-[12px] font-bold text-indigo-950 group-hover:text-[#1e0ebd] transition-colors">
-                              {row.companyName}
-                            </h4>
-                            <p className="text-[10px] text-slate-505 font-semibold">{row.role}</p>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="py-3 px-4">
-                        <span
-                          className={`text-[9.5px] font-bold px-2 py-0.5 rounded-full ${
-                            row.type === "On-site"
-                              ? "bg-purple-50 text-purple-750 border border-purple-100"
-                              : row.type === "Hybrid"
-                              ? "bg-emerald-50 text-emerald-750 border border-emerald-100"
-                              : "bg-blue-50 text-blue-750 border border-blue-100"
-                          }`}
-                        >
-                          {row.type}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-slate-800 font-bold">{row.stipend}</td>
-                      <td className="py-3 px-4 text-slate-600 font-bold">{row.duration}</td>
-                      <td className="py-3 px-4 leading-normal">
-                        <span className="block text-slate-800">{row.lastDateApply}</span>
-                        {row.daysLeft > 0 ? (
-                          <span className="text-[9px] font-black text-rose-500">{row.daysLeft} days left</span>
-                        ) : row.daysLeft === 0 ? (
-                          <span className="text-[9px] font-black text-amber-500">Closes today</span>
-                        ) : (
-                          <span className="text-[9px] font-bold text-slate-400">Applications Closed</span>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 text-center text-slate-600 font-bold">{row.eligibleStudents}</td>
-                      <td className="py-3 px-4 text-center text-slate-600 font-bold">{row.applications}</td>
-                      <td className="py-3 px-4">
-                        <span
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleToggleStatus(row.id);
-                          }}
-                          className={`text-[9.5px] font-black rounded-md py-0.5 px-2 select-none cursor-pointer transition-all ${
-                            row.status === "Active"
-                              ? "bg-emerald-100 hover:bg-emerald-250 text-emerald-800"
-                              : row.status === "Upcoming"
-                              ? "bg-amber-100 hover:bg-amber-250 text-amber-850"
-                              : row.status === "Completed"
-                              ? "bg-blue-100 hover:bg-blue-200 text-blue-800"
-                              : "bg-rose-100 hover:bg-rose-200 text-rose-800"
-                          }`}
-                        >
-                          {row.status}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center justify-end relative">
-                          <button
-                            onClick={() => setActiveMenuId(activeMenuId === row.id ? null : row.id)}
-                            className="p-1 rounded border border-slate-200 bg-white hover:bg-slate-55 hover:border-slate-350 text-slate-500 hover:text-slate-850 cursor-pointer shadow-3xs"
-                          >
-                            <MoreVertical className="h-3.5 w-3.5" />
-                          </button>
-                          {activeMenuId === row.id && (
-                            <div className="absolute right-0 mt-1 w-32 bg-white border border-slate-200 rounded-lg shadow-md z-[100] py-1 text-left">
-                              <button
-                                onClick={() => {
-                                  setViewingOpportunity(row);
-                                  setActiveMenuId(null);
-                                }}
-                                className="w-full text-left px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50 font-bold flex items-center gap-1.5"
-                              >
-                                <Eye className="h-3.5 w-3.5 text-slate-400" />
-                                <span>View Details</span>
-                              </button>
-                              <button
-                                onClick={() => {
-                                  handleEditClick(row);
-                                  setActiveMenuId(null);
-                                }}
-                                className="w-full text-left px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50 font-bold flex items-center gap-1.5"
-                              >
-                                <Pencil className="h-3.5 w-3.5 text-slate-400" />
-                                <span>Edit Opportunity</span>
-                              </button>
-                              <button
-                                onClick={() => {
-                                  handleToggleStatus(row.id);
-                                  setActiveMenuId(null);
-                                }}
-                                className="w-full text-left px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50 font-bold flex items-center gap-1.5"
-                              >
-                                <CheckCircle className="h-3.5 w-3.5 text-slate-400" />
-                                <span>Toggle Status</span>
-                              </button>
-                              <button
-                                onClick={() => handleDelete(row.id)}
-                                className="w-full text-left px-3 py-1.5 text-xs text-rose-600 hover:bg-rose-50 font-bold flex items-center gap-1.5"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                                <span>Delete Opportunity</span>
-                              </button>
+                  paginatedOpportunities.map((row, idx) => {
+                    const serialNumber = (currentPage - 1) * itemsPerPage + idx + 1;
+                    return (
+                      <tr
+                        key={row.id}
+                        onClick={() => setViewingOpportunity(row)}
+                        className="hover:bg-slate-50/40 transition-colors group cursor-pointer"
+                      >
+                        <td className="py-3 px-4 text-slate-450 font-bold">{serialNumber}</td>
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-2.5">
+                            <CompanyLogo companyName={row.companyName} className="h-8.5 w-8.5 shadow-3xs flex-shrink-0" />
+                            <div className="leading-tight">
+                              <h4 className="text-[12px] font-bold text-indigo-955 group-hover:text-[#613AF5] transition-colors">
+                                {row.companyName}
+                              </h4>
+                              <p className="text-[10px] text-slate-500 font-semibold">{row.role}</p>
                             </div>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                              row.type === "On-site"
+                                ? "bg-purple-50 text-purple-700 border border-purple-100"
+                                : row.type === "Hybrid"
+                                ? "bg-emerald-50 text-emerald-700 border border-emerald-100"
+                                : "bg-blue-50 text-blue-700 border border-blue-100"
+                            }`}
+                          >
+                            {row.type}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-slate-855 font-bold">{row.stipend}</td>
+                        <td className="py-3 px-4 text-slate-500 font-bold">{row.duration}</td>
+                        <td className="py-3 px-4 leading-normal">
+                          <span className="block text-slate-800 font-medium">{row.lastDateApply}</span>
+                          {row.daysLeft > 0 ? (
+                            <span className="text-[9.5px] font-bold text-rose-500">{row.daysLeft} days left</span>
+                          ) : row.daysLeft === 0 ? (
+                            <span className="text-[9.5px] font-bold text-amber-500">Closes today</span>
+                          ) : (
+                            <span className="text-[9.5px] font-semibold text-slate-400">Applications Closed</span>
                           )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))
+                        </td>
+                        <td className="py-3 px-4 text-center text-slate-600 font-bold">{row.eligibleStudents}</td>
+                        <td className="py-3 px-4 text-center text-slate-600 font-bold">{row.applications}</td>
+                        <td className="py-3 px-4">
+                          <span
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleToggleStatus(row.id);
+                            }}
+                            className={`text-[9.5px] font-black rounded-md py-0.5 px-2 select-none cursor-pointer transition-all ${
+                              row.status === "Active"
+                                ? "bg-emerald-100 hover:bg-emerald-200 text-emerald-800"
+                                : row.status === "Upcoming"
+                                ? "bg-amber-100 hover:bg-amber-200 text-amber-855"
+                                : row.status === "Completed"
+                                ? "bg-blue-100 hover:bg-blue-200 text-blue-800"
+                                : "bg-rose-100 hover:bg-rose-250 text-rose-800"
+                            }`}
+                          >
+                            {row.status}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            onClick={(e) => handleToggleActions(e, row)}
+                            className={`p-1 border rounded-lg cursor-pointer bg-white transition-all ${activeActionsId === row.id ? "border-[#613AF5] text-[#613AF5] bg-violet-50/50" : "border-slate-200 text-slate-500 hover:bg-slate-55 hover:text-slate-700"}`}
+                          >
+                            <MoreVertical className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
           </div>
 
-          {/* Table pagination section */}
-          <div className="flex-shrink-0 flex items-center justify-between p-3.5 border-t border-slate-200/80 bg-white">
-            <span className="text-[10.5px] font-bold text-slate-450">
+          {/* Pagination */}
+          <div className="flex items-center justify-between px-4 py-2.5 border-t border-slate-100 bg-[#F8FAFC] rounded-b-2xl flex-shrink-0">
+            <span className="text-[12px] font-semibold text-slate-500">
               Showing {filteredOpportunities.length === 0 ? 0 : (currentPage - 1) * itemsPerPage + 1} to{" "}
-              {Math.min(currentPage * itemsPerPage, filteredOpportunities.length)} of {filteredOpportunities.length} internships
+              {Math.min(currentPage * itemsPerPage, filteredOpportunities.length)} of {filteredOpportunities.length} opportunities
             </span>
             <div className="flex items-center gap-1 select-none">
               <button
                 disabled={currentPage === 1}
                 onClick={() => setCurrentPage(currentPage - 1)}
-                className="h-6 w-6 rounded-md border border-slate-200 flex items-center justify-center hover:bg-slate-50 disabled:opacity-40 disabled:hover:bg-transparent cursor-pointer"
+                className="w-7 h-7 rounded-lg border border-slate-200 flex items-center justify-center hover:bg-slate-50 disabled:opacity-40 disabled:hover:bg-transparent cursor-pointer"
               >
-                <ChevronLeft className="h-3.5 w-3.5 text-slate-600" />
+                <ChevronLeft className="h-3.5 w-3.5 text-slate-650" />
               </button>
               {Array.from({ length: totalPages }).map((_, idx) => (
                 <button
                   key={idx}
                   onClick={() => setCurrentPage(idx + 1)}
-                  className={`h-6 w-6 rounded-md text-[10px] font-bold transition-all border cursor-pointer ${
+                  className={`w-7 h-7 rounded-lg text-[11px] font-extrabold flex items-center justify-center cursor-pointer transition-colors border ${
                     currentPage === idx + 1
-                      ? "bg-[#1e0ebd] text-white border-[#1e0ebd]"
-                      : "border-slate-200 text-slate-655 hover:bg-slate-50"
+                      ? "bg-violet-600 text-white border-violet-600 shadow-md shadow-violet-100"
+                      : "border-slate-200 text-slate-500 hover:bg-slate-50"
                   }`}
                 >
                   {idx + 1}
@@ -927,524 +1093,1009 @@ export default function InternshipPage() {
               <button
                 disabled={currentPage === totalPages}
                 onClick={() => setCurrentPage(currentPage + 1)}
-                className="h-6 w-6 rounded-md border border-slate-200 flex items-center justify-center hover:bg-slate-50 disabled:opacity-40 disabled:hover:bg-transparent cursor-pointer"
+                className="w-7 h-7 rounded-lg border border-slate-200 flex items-center justify-center hover:bg-slate-50 disabled:opacity-40 disabled:hover:bg-transparent cursor-pointer"
               >
-                <ChevronRight className="h-3.5 w-3.5 text-slate-600" />
+                <ChevronRight className="h-3.5 w-3.5 text-slate-650" />
               </button>
             </div>
           </div>
-
-        </div>
-
-        {/* Right 1 column: Donut overview and top partners lists */}
-        <div className="xl:col-span-1 flex flex-col gap-4 h-full">
-          
-          {/* Donut chart Overview Card */}
-          <div className="bg-white p-4 border border-slate-200/80 rounded-xl shadow-3xs text-left">
-            <h3 className="text-xs font-bold text-slate-900 mb-2">Internship Overview</h3>
-            
-            {/* SVG circle donut visual side-by-side */}
-            <div className="flex items-center justify-between gap-4 py-2">
-              <div className="relative flex-shrink-0 flex items-center justify-center">
-                <svg className="w-28 h-28 transform -rotate-90">
-                  {/* Background base circle */}
-                  <circle
-                    cx="56"
-                    cy="56"
-                    r="42"
-                    stroke="#f1f5f9"
-                    strokeWidth="10"
-                    fill="transparent"
-                  />
-                  {/* Active circle slice */}
-                  {activeLength > 0 && (
-                    <circle
-                      cx="56"
-                      cy="56"
-                      r="42"
-                      stroke="#10b981"
-                      strokeWidth="10"
-                      fill="transparent"
-                      strokeDasharray={`${activeLength - gap} ${circumference - (activeLength - gap)}`}
-                      strokeDashoffset="0"
-                    />
-                  )}
-                  {/* Upcoming circle slice */}
-                  {upcomingLength > 0 && (
-                    <circle
-                      cx="56"
-                      cy="56"
-                      r="42"
-                      stroke="#f97316"
-                      strokeWidth="10"
-                      fill="transparent"
-                      strokeDasharray={`${upcomingLength - gap} ${circumference - (upcomingLength - gap)}`}
-                      strokeDashoffset={`${-activeLength}`}
-                    />
-                  )}
-                  {/* Completed circle slice */}
-                  {completedLength > 0 && (
-                    <circle
-                      cx="56"
-                      cy="56"
-                      r="42"
-                      stroke="#3b82f6"
-                      strokeWidth="10"
-                      fill="transparent"
-                      strokeDasharray={`${completedLength - gap} ${circumference - (completedLength - gap)}`}
-                      strokeDashoffset={`${-(activeLength + upcomingLength)}`}
-                    />
-                  )}
-                  {/* Closed circle slice */}
-                  {closedLength > 0 && (
-                    <circle
-                      cx="56"
-                      cy="56"
-                      r="42"
-                      stroke="#ef4444"
-                      strokeWidth="10"
-                      fill="transparent"
-                      strokeDasharray={`${closedLength - gap} ${circumference - (closedLength - gap)}`}
-                      strokeDashoffset={`${-(activeLength + upcomingLength + completedLength)}`}
-                    />
-                  )}
-                </svg>
-
-                {/* Inner total text */}
-                <div className="absolute flex flex-col items-center justify-center text-center">
-                  <span className="text-[18px] font-black text-indigo-950 leading-none">{stats.total}</span>
-                  <span className="text-[8px] font-bold text-slate-400 mt-0.5 uppercase tracking-wider">TOTAL</span>
-                </div>
-              </div>
-
-              {/* Legend section */}
-              <div className="flex-1 space-y-1.5 text-[10.5px] font-semibold text-slate-600">
-                <div className="flex justify-between items-center">
-                  <div className="flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full bg-emerald-500"></span>
-                    <span className="text-slate-700">Active</span>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-slate-800 font-bold mr-1">{stats.active}</span>
-                    <span className="text-slate-400 text-[10px]">({donutPercentages.active.toFixed(1)}%)</span>
-                  </div>
-                </div>
-                <div className="flex justify-between items-center">
-                  <div className="flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full bg-blue-500"></span>
-                    <span className="text-slate-700">Completed</span>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-slate-800 font-bold mr-1">{internships.filter((o) => o.status === "Completed").length}</span>
-                    <span className="text-slate-400 text-[10px]">({donutPercentages.completed.toFixed(1)}%)</span>
-                  </div>
-                </div>
-                <div className="flex justify-between items-center">
-                  <div className="flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full bg-orange-500"></span>
-                    <span className="text-slate-700">Upcoming</span>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-slate-800 font-bold mr-1">{internships.filter((o) => o.status === "Upcoming").length}</span>
-                    <span className="text-slate-400 text-[10px]">({donutPercentages.upcoming.toFixed(1)}%)</span>
-                  </div>
-                </div>
-                <div className="flex justify-between items-center">
-                  <div className="flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full bg-red-500"></span>
-                    <span className="text-slate-700">Closed</span>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-slate-800 font-bold mr-1">{internships.filter((o) => o.status === "Closed").length}</span>
-                    <span className="text-slate-400 text-[10px]">({donutPercentages.closed.toFixed(1)}%)</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Top Internship Partners */}
-          <div className="bg-white p-4 border border-slate-200/80 rounded-xl shadow-3xs text-left flex-1 flex flex-col">
-            <h3 className="text-xs font-bold text-slate-900 mb-3 block">Top Internship Partners</h3>
-            <div className="space-y-2.5 flex-1">
-              {topPartners.map((rec, i) => (
-                <div key={i} className="flex justify-between items-center text-[10.5px] font-semibold">
-                  <div className="flex items-center gap-2">
-                    <CompanyLogo companyName={rec.name} className="h-6 w-6 shadow-3xs flex-shrink-0" />
-                    <span className="text-slate-800 font-bold">{rec.name}</span>
-                  </div>
-                  <span className="text-slate-550 font-bold">{rec.count} Opportunities</span>
-                </div>
-              ))}
-            </div>
-            <button
-              onClick={() => triggerToast("Viewing corporate hiring partners summary roster.")}
-              className="w-full text-center mt-3 pt-3 border-t border-slate-100 text-[10px] font-black text-[#1e0ebd] hover:text-[#12078a] flex items-center justify-center gap-0.5 cursor-pointer"
-            >
-              <span>View All Partners</span>
-              <ArrowUpRight className="h-3.5 w-3.5" />
-            </button>
-          </div>
-
         </div>
 
       </div>
 
+      {/* Row Actions Portal Dropdown Menu */}
+      {activeActionsId !== null && dropdownCoords && isMounted && typeof document !== "undefined" && createPortal(
+        <>
+          <div 
+            className="fixed inset-0 z-[9998] bg-transparent"
+            onClick={(e) => { e.stopPropagation(); setActiveActionsId(null); setDropdownCoords(null); }} 
+          />
+          <div
+            style={{ position: "fixed", top: dropdownCoords.top, left: dropdownCoords.left, width: "11rem" }}
+            className="bg-white border border-slate-150 rounded-xl shadow-lg p-1.5 z-[9999] text-left space-y-0.5 animate-in fade-in slide-in-from-top-2 duration-150"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {(() => {
+              const opp = internships.find((o) => o.id === activeActionsId);
+              if (!opp) return null;
+              return (
+                <>
+                  <button
+                    onClick={() => {
+                      setViewingOpportunity(opp);
+                      setActiveActionsId(null);
+                      setDropdownCoords(null);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+                  >
+                    <Eye className="w-4 h-4 text-slate-400 animate-pulse" />
+                    <span>View Details</span>
+                  </button>
+                  <button
+                    onClick={() => handleEditClick(opp)}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+                  >
+                    <Pencil className="w-4 h-4 text-slate-400" />
+                    <span>Edit Details</span>
+                  </button>
+                  <div className="border-t border-slate-100 my-1" />
+                  <button
+                    onClick={() => handleDelete(opp.id)}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+                  >
+                    <Trash2 className="w-4 h-4 text-rose-500" />
+                    <span>Delete Opportunity</span>
+                  </button>
+                </>
+              );
+            })()}
+          </div>
+        </>,
+        document.body
+      )}
+
       {/* VIEW DETAILS MODAL */}
       {viewingOpportunity && (
         <div className="fixed inset-0 bg-slate-900/40 z-[990] flex items-center justify-center p-4 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="bg-white border border-slate-200/90 rounded-2xl w-full max-w-md p-6 relative shadow-xl overflow-hidden text-left animate-in zoom-in-95 duration-150">
-            <button
-              onClick={() => setViewingOpportunity(null)}
-              className="absolute top-4 right-4 p-1 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-655 cursor-pointer"
-            >
-              <X className="h-5 w-5" />
-            </button>
-            <div className="flex items-center gap-3.5 mb-6">
-              <CompanyLogo companyName={viewingOpportunity.companyName} className="h-12 w-12 shadow-3xs flex-shrink-0" />
-              <div className="leading-tight">
-                <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100">
-                  Internship Opportunity
-                </span>
-                <h3 className="text-[17px] font-black text-slate-900 mt-1">{viewingOpportunity.companyName}</h3>
-                <p className="text-xs text-slate-400 font-bold mt-0.5">{viewingOpportunity.role}</p>
+          <div className="bg-white border border-slate-200/90 rounded-2xl w-full max-w-2xl shadow-xl overflow-hidden text-left flex flex-col animate-in zoom-in-95 duration-150" style={{ maxHeight: "90vh" }}>
+            
+            {/* Modal Header */}
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/60 flex-shrink-0 relative">
+              <div className="flex items-center gap-3.5 pr-8 text-left">
+                <CompanyLogo companyName={viewingOpportunity.companyName} className="h-12 w-12 shadow-3xs flex-shrink-0" />
+                <div className="leading-tight text-left">
+                  <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100">
+                    Internship Details
+                  </span>
+                  <h3 className="text-[17px] font-black text-slate-900 mt-1">{viewingOpportunity.companyName}</h3>
+                  <p className="text-xs text-slate-500 font-bold mt-0.5">{viewingOpportunity.role}</p>
+                </div>
               </div>
+              <button
+                onClick={() => setViewingOpportunity(null)}
+                className="absolute top-4 right-4 p-1 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-655 cursor-pointer border border-transparent hover:border-slate-200 transition-colors"
+              >
+                <X className="h-5 w-5" />
+              </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200/50 mb-6">
+            {/* Modal Body (Scrollable) */}
+            <div className="p-6 overflow-y-auto space-y-6 flex-1 text-slate-700 text-[12px]">
+              
+              {/* 1. Company & Opportunity */}
               <div>
-                <span className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider block">
-                  Stipend Rate
-                </span>
-                <span className="text-base font-extrabold text-slate-800">{viewingOpportunity.stipend}</span>
+                <h4 className="text-[11px] font-extrabold text-slate-400 uppercase tracking-wider mb-2.5 pb-1 border-b border-slate-100">
+                  1. Company & Opportunity
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2.5">
+                  <div className="text-left">
+                    <span className="text-slate-450 font-bold block mb-0.5">Company Name:</span>
+                    <span className="text-slate-800 font-extrabold block text-sm">{viewingOpportunity.companyName || "Not provided"}</span>
+                  </div>
+                  <div className="text-left">
+                    <span className="text-slate-450 font-bold block mb-0.5">Department / Domain:</span>
+                    <span className="text-slate-800 font-extrabold block text-sm">{viewingOpportunity.department || "Not provided"}</span>
+                  </div>
+                  <div className="text-left">
+                    <span className="text-slate-450 font-bold block mb-0.5">Internship Role / Title:</span>
+                    <span className="text-slate-800 font-extrabold block text-sm">{viewingOpportunity.role || "Not provided"}</span>
+                  </div>
+                  <div className="text-left">
+                    <span className="text-slate-450 font-bold block mb-0.5">Mode:</span>
+                    <span className="text-slate-800 font-extrabold block text-sm">{viewingOpportunity.mode || viewingOpportunity.type || "Not provided"}</span>
+                  </div>
+                  <div className="text-left">
+                    <span className="text-slate-450 font-bold block mb-0.5">Location:</span>
+                    <span className="text-slate-800 font-extrabold block text-sm">{viewingOpportunity.location || "Not provided"}</span>
+                  </div>
+                  <div className="text-left">
+                    <span className="text-slate-450 font-bold block mb-0.5">Internship Type:</span>
+                    <span className="text-slate-800 font-extrabold block text-sm">{viewingOpportunity.internshipType || "Not provided"}</span>
+                  </div>
+                </div>
               </div>
+
+              {/* 2. Internship Schedule & Compensation */}
               <div>
-                <span className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider block">
-                  Duration
-                </span>
-                <span className="text-base font-extrabold text-slate-800">{viewingOpportunity.duration}</span>
+                <h4 className="text-[11px] font-extrabold text-slate-400 uppercase tracking-wider mb-2.5 pb-1 border-b border-slate-100">
+                  2. Internship Schedule & Compensation
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-4 gap-y-2.5">
+                  <div className="text-left">
+                    <span className="text-slate-450 font-bold block mb-0.5">Start Date:</span>
+                    <span className="text-slate-800 font-extrabold block text-sm">
+                      {viewingOpportunity.startDate ? new Date(viewingOpportunity.startDate).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "Not provided"}
+                    </span>
+                  </div>
+                  <div className="text-left">
+                    <span className="text-slate-450 font-bold block mb-0.5">End Date:</span>
+                    <span className="text-slate-800 font-extrabold block text-sm">
+                      {viewingOpportunity.endDate ? new Date(viewingOpportunity.endDate).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "Not provided"}
+                    </span>
+                  </div>
+                  <div className="text-left">
+                    <span className="text-slate-450 font-bold block mb-0.5">Duration:</span>
+                    <span className="text-slate-800 font-extrabold block text-sm">{viewingOpportunity.duration || "Not provided"}</span>
+                  </div>
+                  <div className="text-left">
+                    <span className="text-slate-450 font-bold block mb-0.5">Stipend Rate:</span>
+                    <span className="text-slate-800 font-extrabold block text-sm">{viewingOpportunity.stipend || "Not provided"}</span>
+                  </div>
+                  <div className="text-left">
+                    <span className="text-slate-450 font-bold block mb-0.5">Stipend Amount:</span>
+                    <span className="text-slate-800 font-extrabold block text-sm">{viewingOpportunity.stipendAmount ? `₹ ${viewingOpportunity.stipendAmount}` : "Not provided"}</span>
+                  </div>
+                  <div className="text-left">
+                    <span className="text-slate-450 font-bold block mb-0.5">Stipend Frequency:</span>
+                    <span className="text-slate-800 font-extrabold block text-sm">{viewingOpportunity.stipendFrequency || "Not provided"}</span>
+                  </div>
+                </div>
               </div>
+
+              {/* 3. Job Description & Responsibilities */}
               <div>
-                <span className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider block">
-                  Eligible Students
-                </span>
-                <span className="text-base font-extrabold text-slate-800">{viewingOpportunity.eligibleStudents}</span>
+                <h4 className="text-[11px] font-extrabold text-slate-400 uppercase tracking-wider mb-2.5 pb-1 border-b border-slate-100">
+                  3. Job Description & Responsibilities
+                </h4>
+                <div className="bg-slate-55 border border-slate-200/50 rounded-xl p-3.5 text-slate-700 leading-relaxed font-semibold whitespace-pre-wrap max-h-48 overflow-y-auto text-left">
+                  {viewingOpportunity.jobDesc || "Not provided"}
+                </div>
               </div>
+
+              {/* 4. Eligibility & Requirements */}
               <div>
-                <span className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider block">
-                  Applications Received
-                </span>
-                <span className="text-base font-extrabold text-slate-800">{viewingOpportunity.applications}</span>
+                <h4 className="text-[11px] font-extrabold text-slate-400 uppercase tracking-wider mb-2.5 pb-1 border-b border-slate-100">
+                  4. Eligibility & Requirements
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2.5">
+                  <div className="text-left">
+                    <span className="text-slate-455 font-bold block mb-0.5">Eligible Courses:</span>
+                    <span className="text-slate-800 font-extrabold block text-sm">{viewingOpportunity.eligibleCourses || "Not provided"}</span>
+                  </div>
+                  <div className="text-left">
+                    <span className="text-slate-455 font-bold block mb-0.5">Year / Semester:</span>
+                    <span className="text-slate-800 font-extrabold block text-sm">{viewingOpportunity.yearSemester || "Not provided"}</span>
+                  </div>
+                  <div className="text-left">
+                    <span className="text-slate-455 font-bold block mb-0.5">Minimum CGPA:</span>
+                    <span className="text-slate-800 font-extrabold block text-sm">{viewingOpportunity.minCgpa || "Not provided"}</span>
+                  </div>
+                  <div className="text-left">
+                    <span className="text-slate-455 font-bold block mb-0.5">Skills / Technologies:</span>
+                    <div className="flex flex-wrap gap-1 mt-1">
+                      {viewingOpportunity.skills ? (
+                        viewingOpportunity.skills.split(",").map((s, i) => (
+                          <span key={i} className="bg-indigo-50 border border-indigo-100 text-[#613AF5] px-2 py-0.5 rounded text-[10px] font-bold">
+                            {s.trim()}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="text-slate-800 font-bold">Not provided</span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="sm:col-span-2 text-left">
+                    <span className="text-slate-455 font-bold block mb-0.5">Eligible Batches:</span>
+                    <span className="text-slate-800 font-extrabold block text-sm">{viewingOpportunity.eligibleBatches || "Not provided"}</span>
+                  </div>
+                </div>
               </div>
+
+              {/* 5. Application & Contact */}
+              <div>
+                <h4 className="text-[11px] font-extrabold text-slate-400 uppercase tracking-wider mb-2.5 pb-1 border-b border-slate-100">
+                  5. Application & Contact
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2.5">
+                  <div className="text-left">
+                    <span className="text-slate-455 font-bold block mb-0.5">Application URL:</span>
+                    {viewingOpportunity.appUrl ? (
+                      <a href={viewingOpportunity.appUrl} target="_blank" rel="noopener noreferrer" className="text-[#613AF5] hover:text-[#4f2de8] font-bold block mt-0.5 hover:underline truncate">
+                        {viewingOpportunity.appUrl}
+                      </a>
+                    ) : (
+                      <span className="text-slate-800 font-extrabold block text-sm">Not provided</span>
+                    )}
+                  </div>
+                  <div className="text-left">
+                    <span className="text-slate-455 font-bold block mb-0.5">Company Website:</span>
+                    {viewingOpportunity.compWebsite ? (
+                      <a href={viewingOpportunity.compWebsite} target="_blank" rel="noopener noreferrer" className="text-[#613AF5] hover:text-[#4f2de8] font-bold block mt-0.5 hover:underline truncate">
+                        {viewingOpportunity.compWebsite}
+                      </a>
+                    ) : (
+                      <span className="text-slate-800 font-extrabold block text-sm">Not provided</span>
+                    )}
+                  </div>
+                  <div className="text-left">
+                    <span className="text-slate-455 font-bold block mb-0.5">HR / Contact Person:</span>
+                    <span className="text-slate-800 font-extrabold block text-sm">{viewingOpportunity.hrName || "Not provided"}</span>
+                  </div>
+                  <div className="text-left">
+                    <span className="text-slate-455 font-bold block mb-0.5">HR Email:</span>
+                    <span className="text-slate-800 font-extrabold block text-sm">{viewingOpportunity.hrEmail || "Not provided"}</span>
+                  </div>
+                  <div className="text-left">
+                    <span className="text-slate-455 font-bold block mb-0.5">HR Phone:</span>
+                    <span className="text-slate-800 font-extrabold block text-sm">{viewingOpportunity.hrPhone ? `+91 ${viewingOpportunity.hrPhone}` : "Not provided"}</span>
+                  </div>
+                  <div className="text-left">
+                    <span className="text-slate-455 font-bold block mb-0.5">Additional Contact:</span>
+                    <span className="text-slate-800 font-extrabold block text-sm">{viewingOpportunity.addContact || "Not provided"}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* 6. Attachments */}
+              <div>
+                <h4 className="text-[11px] font-extrabold text-slate-400 uppercase tracking-wider mb-2.5 pb-1 border-b border-slate-100">
+                  6. Attachments
+                </h4>
+                {viewingOpportunity.attachments ? (
+                  <div className="flex items-center justify-between p-2 bg-slate-50 border border-slate-200 rounded-xl max-w-sm mt-1">
+                    <div className="flex items-center gap-2">
+                      <FileText className="h-4 w-4 text-[#613AF5]" />
+                      <span className="font-bold text-slate-800 truncate max-w-[200px]">{viewingOpportunity.attachments}</span>
+                    </div>
+                    <span className="text-[10px] text-slate-400 font-bold">Attached</span>
+                  </div>
+                ) : (
+                  <span className="text-slate-450 italic font-semibold block text-left">No attachments</span>
+                )}
+              </div>
+
+              {/* 7. Status & Statistics */}
+              <div>
+                <h4 className="text-[11px] font-extrabold text-slate-400 uppercase tracking-wider mb-2.5 pb-1 border-b border-slate-100">
+                  7. Status & Statistics
+                </h4>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-left">
+                  <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/50">
+                    <span className="text-[10.5px] text-slate-455 font-bold block uppercase">Current Status</span>
+                    <span className={`inline-block text-[9.5px] font-black rounded-md py-0.5 px-2 mt-1 ${
+                      viewingOpportunity.status === "Active"
+                        ? "bg-emerald-100 text-emerald-800"
+                        : viewingOpportunity.status === "Upcoming"
+                        ? "bg-amber-100 text-amber-855"
+                        : viewingOpportunity.status === "Completed"
+                        ? "bg-blue-100 text-blue-800"
+                        : "bg-rose-100 text-rose-800"
+                    }`}>
+                      {viewingOpportunity.status}
+                    </span>
+                  </div>
+                  <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/50">
+                    <span className="text-[10.5px] text-slate-455 font-bold block uppercase">Applications</span>
+                    <span className="text-base font-extrabold text-slate-800 block mt-0.5">{viewingOpportunity.applications}</span>
+                  </div>
+                  <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/50">
+                    <span className="text-[10.5px] text-slate-455 font-bold block uppercase">Eligible Students</span>
+                    <span className="text-base font-extrabold text-slate-800 block mt-0.5">{viewingOpportunity.eligibleStudents}</span>
+                  </div>
+                  <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/50">
+                    <span className="text-[10.5px] text-slate-455 font-bold block uppercase">Openings</span>
+                    <span className="text-base font-extrabold text-slate-800 block mt-0.5">{viewingOpportunity.openings || 0}</span>
+                  </div>
+                </div>
+                
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mt-4 text-[10.5px] font-bold text-slate-400 bg-slate-50/50 p-3 rounded-xl border border-dashed border-slate-200 text-left">
+                  <div>
+                    <span>Opportunity ID: </span>
+                    <span className="text-slate-600">{viewingOpportunity.id}</span>
+                  </div>
+                  <div>
+                    <span>Created Date: </span>
+                    <span className="text-slate-600">
+                      {viewingOpportunity.createdAt ? new Date(viewingOpportunity.createdAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "N/A"}
+                    </span>
+                  </div>
+                  <div>
+                    <span>Last Updated: </span>
+                    <span className="text-slate-600">
+                      {viewingOpportunity.updatedAt ? new Date(viewingOpportunity.updatedAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "N/A"}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
             </div>
 
-            <div className="space-y-3 mb-6">
-              <div className="flex justify-between text-xs font-semibold">
-                <span className="text-slate-400">Internship Work Mode:</span>
-                <span className="text-slate-800 font-bold">{viewingOpportunity.type}</span>
-              </div>
-              <div className="flex justify-between text-xs font-semibold">
-                <span className="text-slate-400">Application Deadline:</span>
-                <span className="text-slate-800 font-bold">{viewingOpportunity.lastDateApply}</span>
-              </div>
-              <div className="flex justify-between text-xs font-semibold">
-                <span className="text-slate-400">Current Roster Status:</span>
-                <span className="text-slate-800 font-bold">{viewingOpportunity.status}</span>
-              </div>
-            </div>
-
-            <div className="flex justify-between items-center text-xs font-bold text-slate-400">
-              <span>Drive ID: {viewingOpportunity.id}</span>
+            {/* Modal Footer */}
+            <div className="px-6 py-3.5 border-t border-slate-100 bg-slate-50/60 flex justify-end gap-3 flex-shrink-0">
+              <button
+                onClick={() => setViewingOpportunity(null)}
+                className="px-4 py-2 border border-slate-200 hover:bg-slate-100 text-slate-655 rounded-xl text-[12px] font-semibold transition-colors cursor-pointer"
+              >
+                Close
+              </button>
               <button
                 onClick={() => {
                   handleEditClick(viewingOpportunity);
                   setViewingOpportunity(null);
                 }}
-                className="px-3.5 py-1.5 bg-[#1e0ebd] hover:bg-[#150a8a] text-white rounded-lg cursor-pointer"
+                className="px-5 py-2 bg-[#613AF5] hover:bg-[#4f2de8] text-white rounded-xl text-[12px] font-bold transition-all cursor-pointer shadow-sm hover:scale-[1.02] active:scale-[0.98] flex items-center gap-1.5"
               >
+                <Pencil className="w-3.5 h-3.5" />
                 Edit Opportunity
               </button>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* ADD OPPORTUNITY MODAL */}
-      {showAddModal && (
-        <div className="fixed inset-0 bg-slate-900/40 z-[990] flex items-center justify-center p-4 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="bg-white border border-slate-200/90 rounded-2xl w-full max-w-lg p-6 relative shadow-xl text-left max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-150">
-            <button
-              onClick={() => setShowAddModal(false)}
-              className="absolute top-4 right-4 p-1 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-655 cursor-pointer"
-            >
-              <X className="h-5 w-5" />
-            </button>
-            <h3 className="text-[17px] font-black text-indigo-950 mb-4 flex items-center gap-1.5">
-              <Briefcase className="h-5 w-5 text-[#1e0ebd]" />
-              <span>Create Internship Opportunity</span>
-            </h3>
-
-            <form onSubmit={handleAddSubmit} className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                    Company Name *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Enter company name"
-                    value={formCompany}
-                    onChange={(e) => setFormCompany(e.target.value)}
-                    className="w-full text-xs p-2 rounded-lg border border-slate-200 focus:outline-indigo-500 font-semibold"
-                  />
-                </div>
-                <div>
-                  <label className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                    Job Role / Designation *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Enter internship role"
-                    value={formRole}
-                    onChange={(e) => setFormRole(e.target.value)}
-                    className="w-full text-xs p-2 rounded-lg border border-slate-200 focus:outline-indigo-500 font-semibold"
-                  />
-                </div>
-                <div>
-                  <label className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                    Work Location Type
-                  </label>
-                  <select
-                    value={formType}
-                    onChange={(e) => setFormType(e.target.value as InternshipRow["type"])}
-                    className="w-full text-xs p-2 rounded-lg border border-slate-200 focus:outline-indigo-500 font-semibold"
-                  >
-                    <option value="On-site">On-site</option>
-                    <option value="Hybrid">Hybrid</option>
-                    <option value="Remote">Remote</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                    Stipend Package
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="₹ 20,000 / month"
-                    value={formStipend}
-                    onChange={(e) => setFormStipend(e.target.value)}
-                    className="w-full text-xs p-2 rounded-lg border border-slate-200 focus:outline-indigo-500 font-semibold"
-                  />
-                </div>
-                <div>
-                  <label className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                    Internship Duration
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="3 Months"
-                    value={formDuration}
-                    onChange={(e) => setFormDuration(e.target.value)}
-                    className="w-full text-xs p-2 rounded-lg border border-slate-200 focus:outline-indigo-500 font-semibold"
-                  />
-                </div>
-                <div>
-                  <label className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                    Application Deadline *
-                  </label>
-                  <input
-                    type="date"
-                    required
-                    value={formLastDate}
-                    onChange={(e) => setFormLastDate(e.target.value)}
-                    className="w-full text-xs p-2 rounded-lg border border-slate-200 focus:outline-indigo-500 font-semibold"
-                  />
-                </div>
-                <div>
-                  <label className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                    Eligible Students Count
-                  </label>
-                  <input
-                    type="number"
-                    value={formEligible}
-                    onChange={(e) => setFormEligible(Number(e.target.value))}
-                    className="w-full text-xs p-2 rounded-lg border border-slate-200 focus:outline-indigo-500 font-semibold"
-                  />
-                </div>
-                <div>
-                  <label className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                    Roster Stage Status
-                  </label>
-                  <select
-                    value={formStatus}
-                    onChange={(e) => setFormStatus(e.target.value as InternshipRow["status"])}
-                    className="w-full text-xs p-2 rounded-lg border border-slate-200 focus:outline-indigo-500 font-semibold"
-                  >
-                    <option value="Active">Active</option>
-                    <option value="Upcoming">Upcoming</option>
-                    <option value="Completed">Completed</option>
-                    <option value="Closed">Closed</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setShowAddModal(false)}
-                  className="px-4 py-2 border border-slate-250 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 bg-[#1e0ebd] hover:bg-[#150a8a] text-white text-xs font-semibold rounded-lg cursor-pointer shadow-3xs"
-                >
-                  Create Opportunity
-                </button>
-              </div>
-            </form>
+            
           </div>
         </div>
       )}
 
       {/* EDIT OPPORTUNITY MODAL */}
       {editingOpportunity && (
-        <div className="fixed inset-0 bg-slate-900/40 z-[990] flex items-center justify-center p-4 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="bg-white border border-slate-200/90 rounded-2xl w-full max-w-lg p-6 relative shadow-xl text-left max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-150">
-            <button
-              onClick={() => setEditingOpportunity(null)}
-              className="absolute top-4 right-4 p-1 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-655 cursor-pointer"
-            >
-              <X className="h-5 w-5" />
-            </button>
-            <h3 className="text-[17px] font-black text-indigo-950 mb-4 flex items-center gap-1.5">
-              <Pencil className="h-5 w-5 text-[#1e0ebd]" />
-              <span>Edit Internship Opportunity</span>
-            </h3>
-
-            <form onSubmit={handleEditSubmit} className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                    Company Name *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={formCompany}
-                    onChange={(e) => setFormCompany(e.target.value)}
-                    className="w-full text-xs p-2 rounded-lg border border-slate-200 focus:outline-indigo-500 font-semibold"
-                  />
+        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-3 sm:p-4">
+          <div className="bg-white w-full max-w-2xl rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-scale-in" style={{ maxHeight: "90vh" }}>
+            
+            {/* Modal Header */}
+            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between bg-slate-50/60 flex-shrink-0">
+              <div className="flex items-center gap-2.5 text-left">
+                <div className="w-7 h-7 rounded-lg bg-violet-100 flex items-center justify-center">
+                  <Pencil className="w-3.5 h-3.5 text-violet-600" />
                 </div>
                 <div>
-                  <label className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                    Job Role / Designation *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={formRole}
-                    onChange={(e) => setFormRole(e.target.value)}
-                    className="w-full text-xs p-2 rounded-lg border border-slate-200 focus:outline-indigo-500 font-semibold"
-                  />
-                </div>
-                <div>
-                  <label className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                    Work Location Type
-                  </label>
-                  <select
-                    value={formType}
-                    onChange={(e) => setFormType(e.target.value as InternshipRow["type"])}
-                    className="w-full text-xs p-2 rounded-lg border border-slate-200 focus:outline-indigo-500 font-semibold"
-                  >
-                    <option value="On-site">On-site</option>
-                    <option value="Hybrid">Hybrid</option>
-                    <option value="Remote">Remote</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                    Stipend Package
-                  </label>
-                  <input
-                    type="text"
-                    value={formStipend}
-                    onChange={(e) => setFormStipend(e.target.value)}
-                    className="w-full text-xs p-2 rounded-lg border border-slate-200 focus:outline-indigo-500 font-semibold"
-                  />
-                </div>
-                <div>
-                  <label className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                    Internship Duration
-                  </label>
-                  <input
-                    type="text"
-                    value={formDuration}
-                    onChange={(e) => setFormDuration(e.target.value)}
-                    className="w-full text-xs p-2 rounded-lg border border-slate-200 focus:outline-indigo-500 font-semibold"
-                  />
-                </div>
-                <div>
-                  <label className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                    Eligible Students Count
-                  </label>
-                  <input
-                    type="number"
-                    value={formEligible}
-                    onChange={(e) => setFormEligible(Number(e.target.value))}
-                    className="w-full text-xs p-2 rounded-lg border border-slate-200 focus:outline-indigo-500 font-semibold"
-                  />
-                </div>
-                <div>
-                  <label className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                    Applications Received
-                  </label>
-                  <input
-                    type="number"
-                    value={formApplications}
-                    onChange={(e) => setFormApplications(Number(e.target.value))}
-                    className="w-full text-xs p-2 rounded-lg border border-slate-200 focus:outline-indigo-500 font-semibold"
-                  />
-                </div>
-                <div>
-                  <label className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                    Roster Stage Status
-                  </label>
-                  <select
-                    value={formStatus}
-                    onChange={(e) => setFormStatus(e.target.value as InternshipRow["status"])}
-                    className="w-full text-xs p-2 rounded-lg border border-slate-200 focus:outline-indigo-500 font-semibold"
-                  >
-                    <option value="Active">Active</option>
-                    <option value="Upcoming">Upcoming</option>
-                    <option value="Completed">Completed</option>
-                    <option value="Closed">Closed</option>
-                  </select>
+                  <h3 className="font-extrabold text-[13.5px] text-slate-800">Edit Internship Opportunity</h3>
+                  <p className="text-[11px] text-slate-500 font-medium">Opportunity ID: {editingOpportunity.id}</p>
                 </div>
               </div>
+              <button 
+                onClick={() => setEditingOpportunity(null)}
+                className="p-1 rounded-full text-slate-400 hover:bg-slate-200 hover:text-slate-655 transition-all cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
 
-              <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-100">
+            {/* Modal Body */}
+            <form onSubmit={handleEditSubmit} className="overflow-y-auto flex-1">
+              <div className="px-6 py-5 space-y-6">
+                
+                {/* Section 1: Company & Opportunity */}
+                <div>
+                  <div className="flex items-center gap-2 mb-3">
+                    <div className="h-px flex-1 bg-slate-100" />
+                    <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest px-2">1. Company & Opportunity</span>
+                    <div className="h-px flex-1 bg-slate-100" />
+                  </div>
+                  
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="flex flex-col gap-1 text-left">
+                      <FieldLabel required>Company Name</FieldLabel>
+                      <input
+                        type="text"
+                        placeholder="Enter company name"
+                        value={formCompany}
+                        onChange={(e) => {
+                          setFormCompany(e.target.value);
+                          if (editErrors.companyName) {
+                            setEditErrors(prev => { const copy = { ...prev }; delete copy.companyName; return copy; });
+                          }
+                        }}
+                        className={cn(inputCls(), editErrors.companyName && "border-rose-500 focus:ring-rose-500/20 focus:border-rose-500")}
+                      />
+                      {editErrors.companyName && (
+                        <span className="text-rose-500 text-[10px] block mt-1 font-bold">{editErrors.companyName}</span>
+                      )}
+                    </div>
+                    <div className="flex flex-col gap-1 text-left">
+                      <FieldLabel required>Department / Domain</FieldLabel>
+                      <EduSelect
+                        value={formDepartment}
+                        onChange={(val) => {
+                          setFormDepartment(val);
+                          if (editErrors.department) {
+                            setEditErrors(prev => { const copy = { ...prev }; delete copy.department; return copy; });
+                          }
+                        }}
+                        options={[
+                          { value: "Select eligible department / domain", label: "Select eligible department / domain" },
+                          { value: "Software Development", label: "Software Development" },
+                          { value: "AI / Machine Learning", label: "AI / Machine Learning" },
+                          { value: "Product Management", label: "Product Management" },
+                          { value: "Data Analytics", label: "Data Analytics" },
+                          { value: "Marketing", label: "Marketing" },
+                          { value: "Business Development", label: "Business Development" }
+                        ]}
+                        error={editErrors.department}
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1 text-left">
+                      <FieldLabel required>Internship Role / Title</FieldLabel>
+                      <input
+                        type="text"
+                        placeholder="Enter job role"
+                        value={formRole}
+                        onChange={(e) => {
+                          setFormRole(e.target.value);
+                          if (editErrors.internshipRole) {
+                            setEditErrors(prev => { const copy = { ...prev }; delete copy.internshipRole; return copy; });
+                          }
+                        }}
+                        className={cn(inputCls(), editErrors.internshipRole && "border-rose-500 focus:ring-rose-500/20 focus:border-rose-500")}
+                      />
+                      {editErrors.internshipRole && (
+                        <span className="text-rose-500 text-[10px] block mt-1 font-bold">{editErrors.internshipRole}</span>
+                      )}
+                    </div>
+                    <div className="flex flex-col gap-1 text-left">
+                      <FieldLabel required>Mode</FieldLabel>
+                      <EduSelect
+                        value={formMode}
+                        onChange={(val) => {
+                          setFormMode(val);
+                          if (editErrors.mode) {
+                            setEditErrors(prev => { const copy = { ...prev }; delete copy.mode; return copy; });
+                          }
+                        }}
+                        options={[
+                          { value: "Select mode", label: "Select mode" },
+                          { value: "On-site", label: "On-site" },
+                          { value: "Hybrid", label: "Hybrid" },
+                          { value: "Remote", label: "Remote" }
+                        ]}
+                        error={editErrors.mode}
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1 text-left">
+                      <FieldLabel required>Location</FieldLabel>
+                      <input
+                        type="text"
+                        placeholder="e.g. Bangalore, Remote"
+                        value={formLocation}
+                        onChange={(e) => {
+                          setFormLocation(e.target.value);
+                          if (editErrors.location) {
+                            setEditErrors(prev => { const copy = { ...prev }; delete copy.location; return copy; });
+                          }
+                        }}
+                        className={cn(inputCls(), editErrors.location && "border-rose-500 focus:ring-rose-500/20 focus:border-rose-500")}
+                      />
+                      {editErrors.location && (
+                        <span className="text-rose-500 text-[10px] block mt-1 font-bold">{editErrors.location}</span>
+                      )}
+                    </div>
+                    <div className="flex flex-col gap-1 text-left">
+                      <FieldLabel required>Internship Type</FieldLabel>
+                      <EduSelect
+                        value={formInternshipType}
+                        onChange={(val) => setFormInternshipType(val)}
+                        options={[
+                          { value: "Select internship type", label: "Select internship type" },
+                          { value: "Full-time", label: "Full-time" },
+                          { value: "Part-time", label: "Part-time" },
+                          { value: "Contract", label: "Contract" },
+                          { value: "Seasonal", label: "Seasonal" }
+                        ]}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Section 2: Internship Schedule & Compensation */}
+                <div>
+                  <div className="flex items-center gap-2 mb-3">
+                    <div className="h-px flex-1 bg-slate-100" />
+                    <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest px-2">2. Internship Schedule & Compensation</span>
+                    <div className="h-px flex-1 bg-slate-100" />
+                  </div>
+                  
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div className="flex flex-col gap-1 text-left">
+                      <FieldLabel required>Start Date</FieldLabel>
+                      <input
+                        type="date"
+                        value={formStartDate}
+                        onChange={(e) => {
+                          setFormStartDate(e.target.value);
+                          if (editErrors.startDate) {
+                            setEditErrors(prev => { const copy = { ...prev }; delete copy.startDate; return copy; });
+                          }
+                        }}
+                        className={cn(inputCls(), editErrors.startDate && "border-rose-500 focus:ring-rose-500/20 focus:border-rose-500")}
+                      />
+                      {editErrors.startDate && (
+                        <span className="text-rose-500 text-[10px] block mt-1 font-bold">{editErrors.startDate}</span>
+                      )}
+                    </div>
+                    <div className="flex flex-col gap-1 text-left">
+                      <FieldLabel required>End Date</FieldLabel>
+                      <input
+                        type="date"
+                        value={formEndDate}
+                        onChange={(e) => {
+                          setFormEndDate(e.target.value);
+                          if (editErrors.endDate) {
+                            setEditErrors(prev => { const copy = { ...prev }; delete copy.endDate; return copy; });
+                          }
+                        }}
+                        className={cn(inputCls(), editErrors.endDate && "border-rose-500 focus:ring-rose-500/20 focus:border-rose-500")}
+                      />
+                      {editErrors.endDate && (
+                        <span className="text-rose-500 text-[10px] block mt-1 font-bold">{editErrors.endDate}</span>
+                      )}
+                    </div>
+                    <div className="flex flex-col gap-1 text-left">
+                      <FieldLabel required>Duration</FieldLabel>
+                      <EduSelect
+                        value={formDuration}
+                        onChange={(val) => {
+                          setFormDuration(val);
+                          if (editErrors.duration) {
+                            setEditErrors(prev => { const copy = { ...prev }; delete copy.duration; return copy; });
+                          }
+                        }}
+                        options={[
+                          { value: "Select duration", label: "Select duration" },
+                          { value: "1 Month", label: "1 Month" },
+                          { value: "2 Months", label: "2 Months" },
+                          { value: "3 Months", label: "3 Months" },
+                          { value: "6 Months", label: "6 Months" },
+                          { value: "12 Months", label: "12 Months" }
+                        ]}
+                        error={editErrors.duration}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-4">
+                    <div className="flex flex-col gap-1 text-left md:col-span-2">
+                      <FieldLabel>Stipend Package Amount (Optional)</FieldLabel>
+                      <div className="flex items-center gap-2">
+                        <div className="relative flex-1">
+                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs font-bold">₹</span>
+                          <input
+                            type="number"
+                            placeholder="Enter amount"
+                            value={formStipendAmount}
+                            disabled={formInternshipType === "Unpaid"}
+                            onChange={(e) => setFormStipendAmount(e.target.value)}
+                            className="w-full h-8 bg-white border border-slate-200 rounded-lg pl-7 pr-3 text-[12px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-200 focus:border-violet-500 transition-colors disabled:opacity-50"
+                          />
+                        </div>
+                        <EduSelect
+                          value={formStipendFrequency}
+                          onChange={(val) => setFormStipendFrequency(val)}
+                          options={[
+                            { value: "Per Month", label: "Per Month" },
+                            { value: "One-time", label: "One-time" }
+                          ]}
+                          className="w-28"
+                        />
+                      </div>
+                    </div>
+                    <div className="flex flex-col gap-1 text-left">
+                      <FieldLabel>Number of Openings</FieldLabel>
+                      <input
+                        type="number"
+                        placeholder="Enter openings"
+                        value={formOpenings}
+                        onChange={(e) => setFormOpenings(e.target.value)}
+                        className={inputCls()}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+                    <div className="flex flex-col gap-1 text-left">
+                      <FieldLabel required>Application Deadline</FieldLabel>
+                      <input
+                        type="date"
+                        value={formLastDate}
+                        onChange={(e) => {
+                          setFormLastDate(e.target.value);
+                          if (editErrors.appDeadline) {
+                            setEditErrors(prev => { const copy = { ...prev }; delete copy.appDeadline; return copy; });
+                          }
+                        }}
+                        className={cn(inputCls(), editErrors.appDeadline && "border-rose-500 focus:ring-rose-500/20 focus:border-rose-500")}
+                      />
+                      {editErrors.appDeadline && (
+                        <span className="text-rose-500 text-[10px] block mt-1 font-bold">{editErrors.appDeadline}</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Section 3: Job Description & Responsibilities */}
+                <div>
+                  <div className="flex items-center gap-2 mb-3">
+                    <div className="h-px flex-1 bg-slate-100" />
+                    <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest px-2">3. Job Description & Responsibilities</span>
+                    <div className="h-px flex-1 bg-slate-100" />
+                  </div>
+                  
+                  <div className="space-y-3 text-left">
+                    <FieldLabel required>Job Description & Responsibilities</FieldLabel>
+                    <div>
+                      <div className="border border-slate-200 rounded-t-lg bg-slate-50/50 p-2 flex items-center gap-3.5 text-slate-400 text-[10.5px] font-bold select-none border-b-none">
+                        <span className="text-[10px] font-bold text-slate-700 hover:text-slate-900 cursor-pointer">Paragraph</span>
+                        <div className="h-3 w-px bg-slate-200"></div>
+                        <span className="font-extrabold text-slate-700 hover:text-slate-900 cursor-pointer">B</span>
+                        <span className="italic text-slate-650 hover:text-slate-900 cursor-pointer">I</span>
+                        <span className="underline text-slate-655 hover:text-slate-900 cursor-pointer">U</span>
+                        <div className="h-3 w-px bg-slate-200"></div>
+                        <span className="hover:text-slate-900 cursor-pointer">Unordered List</span>
+                        <span className="hover:text-slate-900 cursor-pointer">Ordered List</span>
+                      </div>
+                      <textarea
+                        rows={6}
+                        placeholder="Enter job description..."
+                        value={formJobDesc}
+                        onChange={(e) => {
+                          setFormJobDesc(e.target.value.substring(0, 5000));
+                          if (editErrors.jobDesc) {
+                            setEditErrors(prev => { const copy = { ...prev }; delete copy.jobDesc; return copy; });
+                          }
+                        }}
+                        className={cn("w-full text-xs font-semibold border-x border-b border-slate-200 rounded-b-lg p-3 outline-none focus:border-indigo-500 bg-white", editErrors.jobDesc && "border-rose-500 focus:border-rose-500")}
+                      />
+                      {editErrors.jobDesc && (
+                        <span className="text-rose-500 text-[10.5px] block mt-1 font-bold text-left">{editErrors.jobDesc}</span>
+                      )}
+                      <span className="text-[9px] font-bold text-slate-400 text-right block mt-1">
+                        {formJobDesc.length} / 5000
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Section 4: Eligibility & Requirements */}
+                <div>
+                  <div className="flex items-center gap-2 mb-3">
+                    <div className="h-px flex-1 bg-slate-100" />
+                    <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest px-2">4. Eligibility & Requirements</span>
+                    <div className="h-px flex-1 bg-slate-100" />
+                  </div>
+                  
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="flex flex-col gap-1 text-left">
+                      <FieldLabel required>Eligible Courses</FieldLabel>
+                      <EduSelect
+                        value={formEligibleCourses}
+                        onChange={(val) => {
+                          setFormEligibleCourses(val);
+                          if (editErrors.eligibleCourses) {
+                            setEditErrors(prev => { const copy = { ...prev }; delete copy.eligibleCourses; return copy; });
+                          }
+                        }}
+                        options={[
+                          { value: "Select eligible courses", label: "Select eligible courses" },
+                          { value: "B.Tech Computer Science", label: "B.Tech Computer Science" },
+                          { value: "B.Sc Data Science", label: "B.Sc Data Science" },
+                          { value: "BCA", label: "BCA" },
+                          { value: "MCA", label: "MCA" }
+                        ]}
+                        error={editErrors.eligibleCourses}
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1 text-left">
+                      <FieldLabel required>Year / Semester</FieldLabel>
+                      <EduSelect
+                        value={formYearSemester}
+                        onChange={(val) => {
+                          setFormYearSemester(val);
+                          if (editErrors.yearSemester) {
+                            setEditErrors(prev => { const copy = { ...prev }; delete copy.yearSemester; return copy; });
+                          }
+                        }}
+                        options={[
+                          { value: "Select year / semester", label: "Select year / semester" },
+                          { value: "3rd Year / 5th Sem", label: "3rd Year / 5th Sem" },
+                          { value: "3rd Year / 6th Sem", label: "3rd Year / 6th Sem" },
+                          { value: "4th Year / 7th Sem", label: "4th Year / 7th Sem" },
+                          { value: "4th Year / 8th Sem", label: "4th Year / 8th Sem" }
+                        ]}
+                        error={editErrors.yearSemester}
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1 text-left">
+                      <FieldLabel>Minimum CGPA (Optional)</FieldLabel>
+                      <input
+                        type="text"
+                        placeholder="Enter minimum CGPA"
+                        value={formMinCgpa}
+                        onChange={(e) => {
+                          setFormMinCgpa(e.target.value);
+                          if (editErrors.minCgpa) {
+                            setEditErrors(prev => { const copy = { ...prev }; delete copy.minCgpa; return copy; });
+                          }
+                        }}
+                        className={cn(inputCls(), editErrors.minCgpa && "border-rose-500 focus:ring-rose-500/20 focus:border-rose-500")}
+                      />
+                      {editErrors.minCgpa && (
+                        <span className="text-rose-500 text-[10px] block mt-1 font-bold">{editErrors.minCgpa}</span>
+                      )}
+                    </div>
+                    <div className="flex flex-col gap-1 text-left">
+                      <FieldLabel>Skills / Technologies (Optional)</FieldLabel>
+                      <input
+                        type="text"
+                        placeholder="e.g. Python, SQL"
+                        value={formSkills}
+                        onChange={(e) => setFormSkills(e.target.value)}
+                        className={inputCls()}
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1 text-left md:col-span-2">
+                      <FieldLabel>Eligible Batches (Optional)</FieldLabel>
+                      <input
+                        type="text"
+                        placeholder="e.g. Batch 2024, Batch 2025"
+                        value={formEligibleBatches}
+                        onChange={(e) => setFormEligibleBatches(e.target.value)}
+                        className={inputCls()}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Section 5: Application & Contact */}
+                <div>
+                  <div className="flex items-center gap-2 mb-3">
+                    <div className="h-px flex-1 bg-slate-100" />
+                    <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest px-2">5. Application & Contact</span>
+                    <div className="h-px flex-1 bg-slate-100" />
+                  </div>
+                  
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="flex flex-col gap-1 text-left">
+                      <FieldLabel>Application URL (Optional)</FieldLabel>
+                      <input
+                        type="text"
+                        placeholder="https://careers.company.com"
+                        value={formAppUrl}
+                        onChange={(e) => {
+                          setFormAppUrl(e.target.value);
+                          if (editErrors.appUrl) {
+                            setEditErrors(prev => { const copy = { ...prev }; delete copy.appUrl; return copy; });
+                          }
+                        }}
+                        className={cn(inputCls(), editErrors.appUrl && "border-rose-500 focus:ring-rose-500/20 focus:border-rose-500")}
+                      />
+                      {editErrors.appUrl && (
+                        <span className="text-rose-500 text-[10px] block mt-1 font-bold">{editErrors.appUrl}</span>
+                      )}
+                    </div>
+                    <div className="flex flex-col gap-1 text-left">
+                      <FieldLabel>Company Website (Optional)</FieldLabel>
+                      <input
+                        type="text"
+                        placeholder="https://www.company.com"
+                        value={formCompWebsite}
+                        onChange={(e) => {
+                          setFormCompWebsite(e.target.value);
+                          if (editErrors.compWebsite) {
+                            setEditErrors(prev => { const copy = { ...prev }; delete copy.compWebsite; return copy; });
+                          }
+                        }}
+                        className={cn(inputCls(), editErrors.compWebsite && "border-rose-500 focus:ring-rose-500/20 focus:border-rose-500")}
+                      />
+                      {editErrors.compWebsite && (
+                        <span className="text-rose-500 text-[10px] block mt-1 font-bold">{editErrors.compWebsite}</span>
+                      )}
+                    </div>
+                    <div className="flex flex-col gap-1 text-left">
+                      <FieldLabel>HR / Contact Person (Optional)</FieldLabel>
+                      <input
+                        type="text"
+                        placeholder="Enter contact name"
+                        value={formHrName}
+                        onChange={(e) => setFormHrName(e.target.value)}
+                        className={inputCls()}
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1 text-left">
+                      <FieldLabel>HR Email (Optional)</FieldLabel>
+                      <input
+                        type="email"
+                        placeholder="Enter email address"
+                        value={formHrEmail}
+                        onChange={(e) => {
+                          setFormHrEmail(e.target.value);
+                          if (editErrors.hrEmail) {
+                            setEditErrors(prev => { const copy = { ...prev }; delete copy.hrEmail; return copy; });
+                          }
+                        }}
+                        className={cn(inputCls(), editErrors.hrEmail && "border-rose-500 focus:ring-rose-500/20 focus:border-rose-500")}
+                      />
+                      {editErrors.hrEmail && (
+                        <span className="text-rose-500 text-[10px] block mt-1 font-bold">{editErrors.hrEmail}</span>
+                      )}
+                    </div>
+                    <div className="flex flex-col gap-1 text-left">
+                      <FieldLabel>HR Phone (Optional)</FieldLabel>
+                      <div className="relative flex items-center">
+                        <span className="absolute left-3 text-[10px] font-bold text-slate-550 select-none">🇮🇳 +91</span>
+                        <input
+                          type="tel"
+                          inputMode="numeric"
+                          maxLength={10}
+                          placeholder="Enter 10 digits"
+                          value={formHrPhone}
+                          onChange={(e) => {
+                            const digits = e.target.value.replace(/\D/g, "").slice(0, 10);
+                            setFormHrPhone(digits);
+                            if (editErrors.hrPhone) {
+                              setEditErrors(prev => { const copy = { ...prev }; delete copy.hrPhone; return copy; });
+                            }
+                          }}
+                          className={cn("w-full h-8 bg-white border border-slate-200 rounded-lg pl-14 pr-3 text-[12px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-200 focus:border-violet-500 transition-colors", editErrors.hrPhone && "border-rose-500 focus:ring-rose-500/20 focus:border-rose-500")}
+                        />
+                      </div>
+                      {editErrors.hrPhone && (
+                        <span className="text-rose-500 text-[10.5px] block mt-1 font-bold">{editErrors.hrPhone}</span>
+                      )}
+                    </div>
+                    <div className="flex flex-col gap-1 text-left">
+                      <FieldLabel>Additional Contact (Optional)</FieldLabel>
+                      <input
+                        type="tel"
+                        inputMode="numeric"
+                        maxLength={10}
+                        placeholder="Enter 10 digits"
+                        value={formAddContact}
+                        onChange={(e) => {
+                          const digits = e.target.value.replace(/\D/g, "").slice(0, 10);
+                          setFormAddContact(digits);
+                          if (editErrors.addContact) {
+                            setEditErrors(prev => { const copy = { ...prev }; delete copy.addContact; return copy; });
+                          }
+                        }}
+                        className={cn(inputCls(), editErrors.addContact && "border-rose-500 focus:ring-rose-500/20 focus:border-rose-500")}
+                      />
+                      {editErrors.addContact && (
+                        <span className="text-rose-500 text-[10.5px] block mt-1 font-bold">{editErrors.addContact}</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Section 6: Attachments */}
+                <div>
+                  <div className="flex items-center gap-2 mb-3">
+                    <div className="h-px flex-1 bg-slate-100" />
+                    <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest px-2">6. Attachments</span>
+                    <div className="h-px flex-1 bg-slate-100" />
+                  </div>
+                  
+                  <div className="space-y-3 text-left">
+                    <FieldLabel>Attachments (Optional)</FieldLabel>
+                    <div className="grid grid-cols-1 md:grid-cols-5 gap-4 items-center">
+                      <div
+                        onDragOver={handleEditDragOver}
+                        onDrop={handleEditDrop}
+                        className="md:col-span-3 border-2 border-dashed border-slate-200 hover:border-[#613AF5]/50 rounded-xl p-4 bg-slate-50/20 flex flex-col items-center justify-center text-center cursor-pointer transition-all relative"
+                      >
+                        <input
+                          type="file"
+                          id="edit-brochure-file"
+                          onChange={handleEditFileChange}
+                          className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                        />
+                        <Upload className="h-6 w-6 text-slate-400 mb-1" />
+                        <span className="text-[11px] font-bold text-[#613AF5] hover:text-[#4f2de8]">
+                          Drag & drop files here or click to browse
+                        </span>
+                        {formAttachments && (
+                          <div className="mt-2 text-[10px] bg-indigo-50 border border-indigo-100 text-[#613AF5] px-2 py-0.5 rounded font-bold flex items-center gap-1 leading-none">
+                            <FileText className="h-3 w-3" />
+                            <span>Selected: {formAttachments}</span>
+                          </div>
+                        )}
+                      </div>
+                      
+                      <div className="md:col-span-2 text-[10px] text-slate-400 leading-normal font-semibold space-y-1">
+                        <span className="text-[9px] font-black uppercase text-slate-400 tracking-wider block">Attachment Info</span>
+                        <p>Upload new brochure or JD to replace the current one. Max size: 10MB.</p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Section 7: Status & System Fields */}
+                <div>
+                  <div className="flex items-center gap-2 mb-3">
+                    <div className="h-px flex-1 bg-slate-100" />
+                    <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-widest px-2">7. Status & System Fields</span>
+                    <div className="h-px flex-1 bg-slate-100" />
+                  </div>
+                  
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-left">
+                    <div className="flex flex-col gap-1">
+                      <FieldLabel required>Opportunity Status</FieldLabel>
+                      <EduSelect
+                        value={formStatus}
+                        onChange={(val) => setFormStatus(val as any)}
+                        options={[
+                          { value: "Active", label: "Active" },
+                          { value: "Upcoming", label: "Upcoming" },
+                          { value: "Completed", label: "Completed" },
+                          { value: "Closed", label: "Closed" }
+                        ]}
+                      />
+                    </div>
+                    
+                    <div className="grid grid-cols-2 gap-3 bg-slate-50/70 border border-slate-200/50 p-3 rounded-xl text-[10.5px] font-bold text-slate-400 md:col-span-2">
+                      <div>
+                        <span>Applications: </span>
+                        <span className="text-slate-700 block mt-0.5 text-xs">{formApplications}</span>
+                      </div>
+                      <div>
+                        <span>Eligible Students: </span>
+                        <span className="text-slate-700 block mt-0.5 text-xs">{formEligible}</span>
+                      </div>
+                      <div>
+                        <span>Created At: </span>
+                        <span className="text-slate-700 block mt-0.5 text-xs">
+                          {editingOpportunity.createdAt ? new Date(editingOpportunity.createdAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "N/A"}
+                        </span>
+                      </div>
+                      <div>
+                        <span>Last Updated: </span>
+                        <span className="text-slate-700 block mt-0.5 text-xs">
+                          {editingOpportunity.updatedAt ? new Date(editingOpportunity.updatedAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "N/A"}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+              </div>
+
+              {/* Modal Footer */}
+              <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50/60 flex justify-end gap-3 flex-shrink-0">
                 <button
                   type="button"
                   onClick={() => setEditingOpportunity(null)}
-                  className="px-4 py-2 border border-slate-250 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg cursor-pointer"
+                  className="px-4 py-2 border border-slate-200 hover:bg-slate-100 text-slate-655 rounded-xl text-[12px] font-semibold transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-[#1e0ebd] hover:bg-[#150a8a] text-white text-xs font-semibold rounded-lg cursor-pointer shadow-3xs"
+                  disabled={isSavingEdit}
+                  className="px-5 py-2 bg-[#613AF5] hover:bg-[#4f2de8] text-white rounded-xl text-[12px] font-bold transition-all cursor-pointer shadow-sm disabled:opacity-60 disabled:cursor-not-allowed flex items-center gap-1.5"
                 >
-                  Save Changes
+                  {isSavingEdit ? (
+                    <>
+                      <div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      Saving...
+                    </>
+                  ) : (
+                    <>
+                      <Check className="w-3.5 h-3.5" />
+                      Save Changes
+                    </>
+                  )}
                 </button>
               </div>
             </form>
           </div>
         </div>
       )}
+
     </div>
   );
 }
