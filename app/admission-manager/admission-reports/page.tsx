@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
-import PageHeader from "@/components/ui/PageHeader";
+import Link from "next/link";
 import {
   Search,
   Bell,
@@ -18,6 +18,8 @@ import {
   Menu,
   MessageSquare,
   MessageCircle,
+  ChevronRight,
+  Upload,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -31,51 +33,6 @@ import {
   Pie,
   Cell,
 } from "recharts";
-
-// Base datasets matching first image mockup configuration
-const trendData = [
-  { day: "May 16", enquiries: 800, applications: 450, admissions: 250 },
-  { day: "May 17", enquiries: 1100, applications: 700, admissions: 350 },
-  { day: "May 18", enquiries: 950, applications: 600, admissions: 280 },
-  { day: "May 19", enquiries: 1250, applications: 850, admissions: 450 },
-  { day: "May 20", enquiries: 1200, applications: 800, admissions: 350 },
-  { day: "May 21", enquiries: 1300, applications: 750, admissions: 320 },
-  { day: "May 22", enquiries: 1220, applications: 880, admissions: 420 },
-];
-
-const programData = [
-  { name: "B.Tech", value: 198, color: "#2563eb" },
-  { name: "MBA", value: 162, color: "#4f46e5" },
-  { name: "BBA", value: 98, color: "#f59e0b" },
-  { name: "BCA", value: 76, color: "#fb923c" },
-  { name: "M.Tech", value: 54, color: "#10b981" },
-  { name: "Others", value: 54, color: "#a855f7" },
-];
-
-const sourceData = [
-  { name: "Website", value: 214, color: "#2563eb" },
-  { name: "Counsellor", value: 162, color: "#4f46e5" },
-  { name: "Referral", value: 118, color: "#f59e0b" },
-  { name: "Walk-in", value: 76, color: "#10b981" },
-  { name: "Social Media", value: 54, color: "#a855f7" },
-  { name: "Others", value: 18, color: "#ec4899" },
-];
-
-const counsellorData = [
-  { name: "Neha Sharma", initials: "NS", gradient: "from-pink-500 to-rose-400", enquiries: 586, applications: 256, admissions: 142, convRate: "24.1%", convChange: "4.2%" },
-  { name: "Amit Kumar", initials: "AK", gradient: "from-blue-500 to-indigo-400", enquiries: 512, applications: 221, admissions: 118, convRate: "23.1%", convChange: "3.8%" },
-  { name: "Priya Singh", initials: "PS", gradient: "from-emerald-500 to-teal-400", enquiries: 478, applications: 198, admissions: 102, convRate: "21.3%", convChange: "2.5%" },
-  { name: "Rahul Mehta", initials: "RM", gradient: "from-violet-500 to-purple-400", enquiries: 436, applications: 187, admissions: 96, convRate: "22.0%", convChange: "3.1%" },
-  { name: "Sneha Patel", initials: "SP", gradient: "from-amber-500 to-orange-400", enquiries: 378, applications: 164, admissions: 84, convRate: "22.2%", convChange: "4.7%" },
-];
-
-const countryData = [
-  { name: "India", value: 402, pct: 62.6 },
-  { name: "Nepal", value: 86, pct: 13.4 },
-  { name: "Bangladesh", value: 54, pct: 8.4 },
-  { name: "UAE", value: 32, pct: 5.0 },
-  { name: "Other Countries", value: 68, pct: 10.6 },
-];
 
 const CustomTooltip = ({ active, payload }: any) => {
   if (active && payload && payload.length) {
@@ -95,6 +52,13 @@ const CustomTooltip = ({ active, payload }: any) => {
 
 import { supabase } from "@/lib/supabaseClient";
 
+const formatDateLabel = (range: { start: Date; end: Date }) => {
+  const options = { month: "short", day: "numeric" } as const;
+  const startStr = range.start.toLocaleDateString("en-US", options);
+  const endStr = range.end.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  return `${startStr} - ${endStr}`;
+};
+
 export default function Page() {
   const [mounted, setMounted] = useState(false);
   const [enquiriesList, setEnquiriesList] = useState<any[]>([]);
@@ -108,11 +72,24 @@ export default function Page() {
         supabase.from("leads").select("*"),
         supabase.from("students").select("*")
       ]);
+      if (enqs.error) {
+        console.error("Enquiries fetch error:", enqs.error);
+        showReportToast(`Enquiries fetch failed: ${enqs.error.message}`);
+      }
+      if (lds.error) {
+        console.error("Leads fetch error:", lds.error);
+        showReportToast(`Leads fetch failed: ${lds.error.message}`);
+      }
+      if (stds.error) {
+        console.error("Students fetch error:", stds.error);
+        showReportToast(`Students fetch failed: ${stds.error.message}`);
+      }
       if (enqs.data) setEnquiriesList(enqs.data);
       if (lds.data) setLeadsList(lds.data);
       if (stds.data) setStudentsList(stds.data);
     } catch (err: any) {
       console.error("Error fetching report data:", err.message);
+      showReportToast(`Network/Server error: ${err.message}`);
     }
   };
 
@@ -130,6 +107,31 @@ export default function Page() {
       supabase.removeChannel(studChannel);
     };
   }, []);
+
+  // Date Range state (Defaults to last 7 days of the active year/month, e.g. Aug 15 - Aug 21, 2026)
+  const [dateRange, setDateRange] = useState<{ start: Date; end: Date }>(() => {
+    const end = new Date("2026-08-21");
+    const start = new Date(end);
+    start.setDate(end.getDate() - 6);
+    return { start, end };
+  });
+
+  // Calendar active view states
+  const [calMonth, setCalMonth] = useState(7); // August (0-indexed: 7)
+  const [calYear, setCalYear] = useState(2026);
+  const monthNames = [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December"
+  ];
+
+  const isWithinDateRange = (dateStr: string | null | undefined) => {
+    if (!dateStr) return false;
+    const date = new Date(dateStr);
+    const checkDate = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+    const startDate = new Date(dateRange.start.getFullYear(), dateRange.start.getMonth(), dateRange.start.getDate());
+    const endDate = new Date(dateRange.end.getFullYear(), dateRange.end.getMonth(), dateRange.end.getDate());
+    return checkDate >= startDate && checkDate <= endDate;
+  };
 
   // Filter States
   const [selectedCounsellor, setSelectedCounsellor] = useState("All Counsellors");
@@ -153,6 +155,7 @@ export default function Page() {
   // Apply filters dynamically
   const filteredEnquiries = useMemo(() => {
     return enquiriesList.filter(item => {
+      if (!isWithinDateRange(item.created_at)) return false;
       if (selectedCounsellor !== "All Counsellors" && item.counsellor !== selectedCounsellor) return false;
       if (selectedProgram !== "All Programs" && item.course !== selectedProgram) return false;
       if (selectedSource !== "All Sources" && item.source !== selectedSource) return false;
@@ -160,10 +163,11 @@ export default function Page() {
       if (selectedCampus !== "All Campuses" && item.campus !== selectedCampus) return false;
       return true;
     });
-  }, [enquiriesList, selectedCounsellor, selectedProgram, selectedSource, selectedCountry, selectedCampus]);
+  }, [enquiriesList, selectedCounsellor, selectedProgram, selectedSource, selectedCountry, selectedCampus, dateRange]);
 
   const filteredLeads = useMemo(() => {
     return leadsList.filter(item => {
+      if (!isWithinDateRange(item.created_at)) return false;
       if (selectedCounsellor !== "All Counsellors" && item.counsellor !== selectedCounsellor) return false;
       if (selectedProgram !== "All Programs" && item.course !== selectedProgram) return false;
       if (selectedSource !== "All Sources" && item.source !== selectedSource) return false;
@@ -171,17 +175,18 @@ export default function Page() {
       if (selectedCampus !== "All Campuses" && item.campus !== selectedCampus) return false;
       return true;
     });
-  }, [leadsList, selectedCounsellor, selectedProgram, selectedSource, selectedCountry, selectedCampus]);
+  }, [leadsList, selectedCounsellor, selectedProgram, selectedSource, selectedCountry, selectedCampus, dateRange]);
 
   const filteredStudents = useMemo(() => {
     return studentsList.filter(item => {
+      if (!isWithinDateRange(item.created_at)) return false;
       if (selectedProgram !== "All Programs" && item.course !== selectedProgram) return false;
       if (selectedSource !== "All Sources" && item.referral_source !== selectedSource) return false;
       if (selectedCountry !== "All Countries" && item.country !== selectedCountry) return false;
       if (selectedCampus !== "All Campuses" && item.campus !== selectedCampus) return false;
       return true;
     });
-  }, [studentsList, selectedProgram, selectedSource, selectedCountry, selectedCampus]);
+  }, [studentsList, selectedProgram, selectedSource, selectedCountry, selectedCampus, dateRange]);
 
   const enquiries = filteredEnquiries.length;
   const applications = filteredLeads.length;
@@ -190,65 +195,95 @@ export default function Page() {
 
   const conversionRate = enquiries > 0 ? ((admissions / enquiries) * 100).toFixed(1) : "0.0";
 
-  // Counsellors table metrics
-  const filteredCounsellors = useMemo(() => {
-    const counsellors = [
-      { name: "Neha Sharma", initials: "NS", gradient: "from-pink-500 to-rose-400" },
-      { name: "Amit Kumar", initials: "AK", gradient: "from-blue-500 to-indigo-400" },
-      { name: "Priya Singh", initials: "PS", gradient: "from-emerald-500 to-teal-400" },
-      { name: "Rahul Mehta", initials: "RM", gradient: "from-violet-500 to-purple-400" },
-      { name: "Sneha Patel", initials: "SP", gradient: "from-amber-500 to-orange-400" }
-    ];
+  // Counsellors dynamic extraction & table metrics
+  const counsellorsSeed = useMemo(() => {
+    const names = new Set<string>();
+    enquiriesList.forEach(e => { if (e.counsellor) names.add(e.counsellor); });
+    leadsList.forEach(l => { if (l.counsellor) names.add(l.counsellor); });
+    return Array.from(names).map(name => {
+      const initials = name.split(" ").map(p => p[0]).join("").toUpperCase().slice(0, 2) || "C";
+      const gradients = [
+        "from-pink-500 to-rose-400",
+        "from-blue-500 to-indigo-400",
+        "from-emerald-500 to-teal-400",
+        "from-violet-500 to-purple-400",
+        "from-amber-500 to-orange-400"
+      ];
+      let hash = 0;
+      for (let i = 0; i < name.length; i++) {
+        hash = name.charCodeAt(i) + ((hash << 5) - hash);
+      }
+      const gradient = gradients[Math.abs(hash) % gradients.length];
+      return { name, initials, gradient };
+    });
+  }, [enquiriesList, leadsList]);
 
-    return counsellors
+  const filteredCounsellors = useMemo(() => {
+    return counsellorsSeed
       .filter(c => selectedCounsellor === "All Counsellors" || c.name === selectedCounsellor)
       .filter(c => c.name.toLowerCase().includes(searchQuery.toLowerCase()))
       .map(c => {
-        const enqs = enquiriesList.filter(e => e.counsellor === c.name).length;
-        const apps = leadsList.filter(l => l.counsellor === c.name).length;
-        const adms = studentsList.filter(s => s.referral_source === "Counsellor").length / counsellors.length; // simulated proportional
-        const finalAdms = Math.round(adms) || (apps > 0 ? Math.round(apps * 0.5) : 0);
+        const enqs = enquiriesList.filter(e => e.counsellor === c.name && isWithinDateRange(e.created_at)).length;
+        const apps = leadsList.filter(l => l.counsellor === c.name && isWithinDateRange(l.created_at)).length;
+        
+        // Find matching student records where the enquiry or lead counsellor is this counsellor
+        const matchedAdmissions = studentsList.filter(s => {
+          if (!isWithinDateRange(s.created_at)) return false;
+          const matchedEnq = enquiriesList.find(e => e.email === s.email || e.phone === s.phone);
+          if (matchedEnq && matchedEnq.counsellor === c.name) return true;
+          const matchedLead = leadsList.find(l => l.email === s.email || l.phone === s.phone);
+          if (matchedLead && matchedLead.counsellor === c.name) return true;
+          return false;
+        }).length;
+
         return {
           ...c,
           enquiries: enqs,
           applications: apps,
-          admissions: finalAdms,
-          convRate: enqs > 0 ? `${((finalAdms / enqs) * 100).toFixed(1)}%` : "0.0%",
+          admissions: matchedAdmissions,
+          convRate: enqs > 0 ? `${((matchedAdmissions / enqs) * 100).toFixed(1)}%` : "0.0%",
           convChange: "1.2%"
         };
       });
-  }, [enquiriesList, leadsList, studentsList, selectedCounsellor, searchQuery]);
+  }, [enquiriesList, leadsList, studentsList, counsellorsSeed, selectedCounsellor, searchQuery, dateRange]);
 
   // Scaled / Dynamic charts data
   const currentTrendData = useMemo(() => {
     const days: any[] = [];
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      const dayStr = d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    const start = new Date(dateRange.start);
+    const end = new Date(dateRange.end);
+    
+    // Loop from start to end date
+    let current = new Date(start);
+    while (current <= end) {
+      const dayStr = current.toLocaleDateString("en-US", { month: "short", day: "numeric" });
       days.push({ day: dayStr, enquiries: 0, applications: 0, admissions: 0 });
+      current.setDate(current.getDate() + 1);
     }
 
     filteredEnquiries.forEach((e: any) => {
-      const dStr = new Date(e.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+      const eDate = new Date(e.created_at);
+      const dStr = eDate.toLocaleDateString("en-US", { month: "short", day: "numeric" });
       const found = days.find(x => x.day === dStr);
       if (found) found.enquiries++;
     });
 
     filteredLeads.forEach((l: any) => {
-      const dStr = new Date(l.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+      const lDate = new Date(l.created_at);
+      const dStr = lDate.toLocaleDateString("en-US", { month: "short", day: "numeric" });
       const found = days.find(x => x.day === dStr);
       if (found) found.applications++;
     });
 
     filteredStudents.forEach((s: any) => {
-      const dStr = new Date(s.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+      const sDate = new Date(s.created_at);
+      const dStr = sDate.toLocaleDateString("en-US", { month: "short", day: "numeric" });
       const found = days.find(x => x.day === dStr);
       if (found) found.admissions++;
     });
 
     return days;
-  }, [filteredEnquiries, filteredLeads, filteredStudents]);
+  }, [filteredEnquiries, filteredLeads, filteredStudents, dateRange]);
 
   const currentProgramData = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -327,61 +362,97 @@ export default function Page() {
       <div className="flex-grow p-4 flex flex-col min-h-0 overflow-hidden space-y-4">
         
         {/* Breadcrumb & Header Title */}
-        <PageHeader
-          title="Admission Reports"
-          description="Analyze real-time student acquisitions, application statuses, and conversion funnels."
-          breadcrumbs={[
-            { label: "Dashboard", href: "/admission-manager/dashboard" },
-            { label: "Reports" }
-          ]}
-          actions={
-            <div className="flex items-center gap-2">
-              <button 
-                onClick={() => setShowCalendar(!showCalendar)}
-                className="flex items-center gap-2 h-10 px-4 bg-white border border-slate-200 text-slate-700 text-[14px] font-semibold rounded-xl shadow-xs hover:bg-slate-50 transition-all duration-150 cursor-pointer"
-              >
-                <Calendar className="w-4 h-4 text-slate-400" />
-                <span>May 16 - May 22, 2025</span>
-              </button>
-              
-              <button 
-                onClick={handleExport}
-                className="flex items-center gap-2 h-10 px-4 bg-[#613AF5] text-white text-[14px] font-semibold rounded-xl shadow-xs hover:bg-[#4f2de8] transition-all duration-150 cursor-pointer hover:scale-[1.02] active:scale-[0.98]"
-              >
-                <Download className="w-4 h-4 text-white" />
-                <span>Export Report</span>
-              </button>
-            </div>
-          }
-          className="py-3 mb-2"
-        />
+                {/* Header */}
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 py-3 mb-2 text-left">
+          <div className="flex-1 min-w-0">
+            <nav aria-label="Breadcrumb" className="flex items-center gap-1 mb-1.5 flex-wrap">
+              <div className="flex items-center text-[12px] font-medium">
+                <Link href="/admission-manager/dashboard" className="text-[#613AF5] hover:text-[#4f2de8] transition-colors">Dashboard</Link>
+              </div>
+              <ChevronRight className="w-3 h-3 text-[#94A3B8] mx-0.5" />
+              <span className="text-[12px] font-medium text-[#64748B]">Reports</span>
+            </nav>
+            <h1 className="text-[24px] font-bold text-slate-800 tracking-tight leading-[29px]">
+              Admission Reports
+            </h1>
+            <p className="text-[12px] font-medium text-[#64748B] mt-1.5">
+              Analyze real-time student acquisitions, application statuses, and conversion funnels.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 flex-shrink-0 self-end md:self-center">
+            <button 
+              onClick={() => setShowCalendar(!showCalendar)}
+              className="flex items-center gap-2 h-10 px-4 bg-white border border-slate-200 text-slate-750 text-[14px] font-semibold rounded-xl shadow-xs hover:bg-slate-50 transition-all duration-150 cursor-pointer"
+            >
+              <Calendar className="w-4 h-4 text-slate-400" />
+              <span>{formatDateLabel(dateRange)}</span>
+            </button>
+            
+            <button 
+              onClick={handleExport}
+              className="flex items-center gap-2 h-10 px-4 bg-[#613AF5] text-white text-[14px] font-semibold rounded-xl shadow-xs hover:bg-[#4f2de8] transition-all duration-150 cursor-pointer hover:scale-[1.02] active:scale-[0.98]"
+            >
+              <Upload className="w-4 h-4 text-white" />
+              <span>Export Report</span>
+            </button>
+          </div>
+        </div>
 
         {showCalendar && (
-          <div className="absolute right-4 top-24 bg-white border border-slate-200 rounded-xl p-3 shadow-lg z-50 w-52 text-[10px] font-sans">
+          <div className="absolute right-4 top-24 bg-white border border-slate-200 rounded-xl p-3 shadow-lg z-50 w-52 text-[12px] font-sans">
             <div className="flex items-center justify-between pb-1.5 border-b border-slate-100 mb-1.5">
-              <span className="font-bold text-slate-800 text-[11px]">May 2025</span>
+              <span className="font-bold text-slate-800 text-[13px]">{monthNames[calMonth]} {calYear}</span>
               <div className="flex gap-1">
-                <button className="p-0.5 hover:bg-slate-100 rounded text-slate-450">{"<"}</button>
-                <button className="p-0.5 hover:bg-slate-100 rounded text-slate-450">{">"}</button>
+                <button 
+                  onClick={() => {
+                    if (calMonth === 0) {
+                      setCalMonth(11);
+                      setCalYear(prev => prev - 1);
+                    } else {
+                      setCalMonth(prev => prev - 1);
+                    }
+                  }}
+                  className="p-0.5 hover:bg-slate-100 rounded text-slate-450 cursor-pointer"
+                >
+                  {"<"}
+                </button>
+                <button 
+                  onClick={() => {
+                    if (calMonth === 11) {
+                      setCalMonth(0);
+                      setCalYear(prev => prev + 1);
+                    } else {
+                      setCalMonth(prev => prev + 1);
+                    }
+                  }}
+                  className="p-0.5 hover:bg-slate-100 rounded text-slate-450 cursor-pointer"
+                >
+                  {">"}
+                </button>
               </div>
             </div>
             <div className="grid grid-cols-7 gap-1 text-center text-slate-400 font-bold mb-1">
                <span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span>
             </div>
             <div className="grid grid-cols-7 gap-1 text-center">
-              {Array.from({ length: 31 }).map((_, idx) => {
+              {Array.from({ length: new Date(calYear, calMonth + 1, 0).getDate() }).map((_, idx) => {
                 const day = idx + 1;
-                const isSelected = day >= 16 && day <= 22;
+                const clickedDate = new Date(calYear, calMonth, day);
+                const isSelected = dateRange && clickedDate >= dateRange.start && clickedDate <= dateRange.end;
                 return (
                   <button
                     key={day}
                     onClick={() => {
+                      const start = new Date(calYear, calMonth, day);
+                      const end = new Date(calYear, calMonth, day + 6);
+                      setDateRange({ start, end });
                       setShowCalendar(false);
                     }}
-                    className={`p-1 rounded text-center font-bold transition-colors ${
+                    className={`p-1 rounded text-center font-bold transition-colors cursor-pointer ${
                       isSelected 
-                        ? 'bg-[#613AF5] text-white font-extrabold shadow-xs' 
-                        : 'text-slate-700 hover:bg-slate-100'
+                        ? 'bg-[#613AF5] text-white font-bold shadow-xs' 
+                        : 'text-slate-705 hover:bg-slate-100'
                     }`}
                   >
                     {day}
@@ -392,88 +463,73 @@ export default function Page() {
           </div>
         )}
 
-        {/* KPI Summary Row (Trainer Portal matching grid) */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-5 flex-shrink-0 mb-2">
-          
+        {/* KPI Summary Row (Admissions page matching style) */}
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3 flex-shrink-0 mb-4">
           {/* Total Enquiries */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl p-5 flex items-center justify-start gap-4 shadow-sm relative overflow-hidden transition-all duration-300 ease-out hover:border-indigo-400 hover:shadow-[0_0_12px_rgba(99,102,241,0.15)] hover:scale-[1.02] min-h-[110px]">
-            <div className="w-14 h-14 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center border border-indigo-100/60 shadow-xs flex-shrink-0">
-              <Users className="w-6 h-6" />
+          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md">
+            <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 flex-shrink-0">
+              <Users className="w-4.5 h-4.5" />
             </div>
-            <div className="space-y-0.5 min-w-0">
-              <span className="text-[20px] font-bold text-slate-800 block leading-tight">{enquiries.toLocaleString()}</span>
-              <span className="text-[13px] font-semibold text-slate-500 block truncate">Total Enquiries</span>
-              <span className="text-[11px] font-semibold text-emerald-600 block mt-0.5">
-                ↑ 18.6% <span className="text-slate-400 font-normal text-[10px]">vs last week</span>
-              </span>
+            <div>
+              <span className="text-[24px] font-bold text-slate-800 block leading-[29px]">{enquiries.toLocaleString()}</span>
+              <span className="text-[14px] font-medium text-slate-500 block leading-[20px]">Total Enquiries</span>
             </div>
           </div>
 
           {/* Applications Received */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl p-5 flex items-center justify-start gap-4 shadow-sm relative overflow-hidden transition-all duration-300 ease-out hover:border-emerald-400 hover:shadow-[0_0_12px_rgba(16,185,129,0.15)] hover:scale-[1.02] min-h-[110px]">
-            <div className="w-14 h-14 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 shadow-xs flex-shrink-0">
-              <FileText className="w-6 h-6" />
+          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md">
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0">
+              <FileText className="w-4.5 h-4.5" />
             </div>
-            <div className="space-y-0.5 min-w-0">
-              <span className="text-[20px] font-bold text-slate-800 block leading-tight">{applications.toLocaleString()}</span>
-              <span className="text-[13px] font-semibold text-slate-500 block truncate">Applications Received</span>
-              <span className="text-[11px] font-semibold text-emerald-600 block mt-0.5">
-                ↑ 21.3% <span className="text-slate-400 font-normal text-[10px]">vs last week</span>
-              </span>
+            <div>
+              <span className="text-[24px] font-bold text-slate-800 block leading-[29px]">{applications.toLocaleString()}</span>
+              <span className="text-[14px] font-medium text-slate-500 block leading-[20px]">Applications Received</span>
             </div>
           </div>
 
           {/* Offers Sent */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl p-5 flex items-center justify-start gap-4 shadow-sm relative overflow-hidden transition-all duration-300 ease-out hover:border-amber-400 hover:shadow-[0_0_12px_rgba(245,158,11,0.15)] hover:scale-[1.02] min-h-[110px]">
-            <div className="w-14 h-14 rounded-2xl bg-orange-50 text-orange-600 flex items-center justify-center border border-orange-100/60 shadow-xs flex-shrink-0">
-              <Send className="w-6 h-6 rotate-45" />
+          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-rose-300 hover:shadow-md">
+            <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center border border-rose-100/60 flex-shrink-0">
+              <Send className="w-4.5 h-4.5 rotate-45" />
             </div>
-            <div className="space-y-0.5 min-w-0">
-              <span className="text-[20px] font-bold text-slate-800 block leading-tight">{offersSent.toLocaleString()}</span>
-              <span className="text-[13px] font-semibold text-slate-500 block truncate">Offers Sent</span>
-              <span className="text-[11px] font-semibold text-emerald-600 block mt-0.5">
-                ↑ 14.2% <span className="text-slate-400 font-normal text-[10px]">vs last week</span>
-              </span>
+            <div>
+              <span className="text-[24px] font-bold text-slate-800 block leading-[29px]">{offersSent.toLocaleString()}</span>
+              <span className="text-[14px] font-medium text-slate-500 block leading-[20px]">Offers Sent</span>
             </div>
           </div>
 
           {/* Admissions Confirmed */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl p-5 flex items-center justify-start gap-4 shadow-sm relative overflow-hidden transition-all duration-300 ease-out hover:border-blue-400 hover:shadow-[0_0_12px_rgba(59,130,246,0.15)] hover:scale-[1.02] min-h-[110px]">
-            <div className="w-14 h-14 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 shadow-xs flex-shrink-0">
-              <UserCheck className="w-6 h-6" />
+          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-blue-300 hover:shadow-md">
+            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 flex-shrink-0">
+              <UserCheck className="w-4.5 h-4.5" />
             </div>
-            <div className="space-y-0.5 min-w-0">
-              <span className="text-[20px] font-bold text-slate-800 block leading-tight">{admissions.toLocaleString()}</span>
-              <span className="text-[13px] font-semibold text-slate-500 block truncate">Admissions Confirmed</span>
-              <span className="text-[11px] font-semibold text-emerald-600 block mt-0.5">
-                ↑ 23.7% <span className="text-slate-400 font-normal text-[10px]">vs last week</span>
-              </span>
+            <div>
+              <span className="text-[24px] font-bold text-slate-800 block leading-[29px]">{admissions.toLocaleString()}</span>
+              <span className="text-[14px] font-medium text-slate-500 block leading-[20px]">Admissions Confirmed</span>
             </div>
           </div>
 
           {/* Conversion Rate */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl p-5 flex items-center justify-start gap-4 shadow-sm relative overflow-hidden transition-all duration-300 ease-out hover:border-purple-400 hover:shadow-[0_0_12px_rgba(168,85,247,0.15)] hover:scale-[1.02] min-h-[110px]">
-            <div className="w-14 h-14 rounded-2xl bg-purple-50 text-purple-600 flex items-center justify-center border border-purple-100/60 shadow-xs flex-shrink-0">
-              <Target className="w-6 h-6" />
+          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-purple-300 hover:shadow-md">
+            <div className="w-10 h-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center border border-purple-100/60 flex-shrink-0">
+              <Target className="w-4.5 h-4.5" />
             </div>
-            <div className="space-y-0.5 min-w-0">
-              <span className="text-[20px] font-bold text-slate-800 block leading-tight">{conversionRate}%</span>
-              <span className="text-[13px] font-semibold text-slate-500 block truncate">Conversion Rate</span>
-              <span className="text-[11px] font-semibold text-emerald-600 block mt-0.5">
-                ↑ 3.4% <span className="text-slate-400 font-normal text-[10px]">vs last week</span>
-              </span>
+            <div>
+              <span className="text-[24px] font-bold text-slate-800 block leading-[29px]">{conversionRate}%</span>
+              <span className="text-[14px] font-medium text-slate-500 block leading-[20px]">Conversion Rate</span>
             </div>
           </div>
         </div>
-{/* Grid of Panels & Charts */}
-      <div className="flex-grow flex flex-col gap-3 pb-3">
-        {/* Row 1: Admissions Trend, Admissions by Program, Admissions by Source */}
-        <div className="grid grid-cols-1 lg:grid-cols-10 gap-3">
+
+      {/* Grid of Panels & Charts */}
+      <div className="flex-grow flex flex-col gap-4 pb-3">
+        {/* Row 1: Admissions Trend, Admissions by Country */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {/* Admissions Trend */}
-          <div className="bg-white border border-slate-100/80 rounded-xl flex flex-col h-[300px] min-h-[300px] shadow-sm col-span-1 lg:col-span-4 transition-all duration-300 ease-out hover:border-violet-400/80 hover:shadow-[0_0_12px_rgba(109,40,217,0.12)]">
+          <div className="bg-white border border-slate-200/60 rounded-2xl flex flex-col h-[380px] min-h-[380px] shadow-sm transition-all duration-300 ease-out hover:border-violet-300 hover:shadow-md">
             <div className="flex items-center justify-between px-3 py-1.5 border-b border-slate-100/80 flex-shrink-0">
-              <h3 className="font-extrabold text-[10.5px] text-slate-800">Admissions Trend</h3>
-              <select className="bg-white border border-slate-200/80 text-slate-655 text-[9px] font-bold px-1.5 py-0.5 rounded cursor-pointer focus:outline-none">
+              <h3 className="font-semibold text-[16px] text-slate-800">Admissions Trend</h3>
+              <select className="bg-white border border-slate-200/80 text-slate-655 text-[14px] font-semibold px-1.5 py-0.5 rounded cursor-pointer focus:outline-none">
                 <option>Daily</option>
                 <option>Weekly</option>
                 <option>Monthly</option>
@@ -482,7 +538,7 @@ export default function Page() {
 
             <div className="flex-1 min-h-0 p-2.5 flex flex-col justify-between">
               {/* Custom Legend */}
-              <div className="flex items-center gap-3.5 text-[8.5px] font-bold text-slate-500 pb-1 flex-shrink-0">
+              <div className="flex items-center gap-3.5 text-[12px] font-medium text-slate-500 pb-1 flex-shrink-0">
                 <div className="flex items-center gap-1">
                   <span className="w-2 h-2 rounded-full bg-[#6d28d9]"></span>
                   <span>Enquiries</span>
@@ -503,8 +559,8 @@ export default function Page() {
                   <ResponsiveContainer width="100%" height="100%">
                     <LineChart data={currentTrendData} margin={{ top: 5, right: 10, left: -25, bottom: 0 }}>
                       <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                      <XAxis dataKey="day" tickLine={false} axisLine={false} tick={{ fill: '#94a3b8', fontSize: 7.5, fontWeight: 600 }} />
-                      <YAxis tickLine={false} axisLine={false} tick={{ fill: '#94a3b8', fontSize: 7.5, fontWeight: 600 }} />
+                      <XAxis dataKey="day" tickLine={false} axisLine={false} tick={{ fill: '#94a3b8', fontSize: 12, fontWeight: 600 }} />
+                      <YAxis tickLine={false} axisLine={false} tick={{ fill: '#94a3b8', fontSize: 12, fontWeight: 600 }} />
                       <Tooltip content={<CustomTooltip />} />
                       <Line type="monotone" dataKey="enquiries" stroke="#6d28d9" strokeWidth={2} dot={{ r: 1.5, fill: '#6d28d9', strokeWidth: 0 }} activeDot={{ r: 3 }} />
                       <Line type="monotone" dataKey="applications" stroke="#10b981" strokeWidth={2} dot={{ r: 1.5, fill: '#10b981', strokeWidth: 0 }} activeDot={{ r: 3 }} />
@@ -518,249 +574,10 @@ export default function Page() {
             </div>
           </div>
 
-          {/* Admissions by Program - centered doughnut chart label alignment fix */}
-          <div className="bg-white border border-slate-100/80 rounded-xl flex flex-col h-[300px] min-h-[300px] shadow-sm col-span-1 lg:col-span-3 transition-all duration-300 ease-out hover:border-violet-400/80 hover:shadow-[0_0_12px_rgba(109,40,217,0.12)]">
-            <div className="flex items-center justify-between px-3 py-1.5 border-b border-slate-100/80 flex-shrink-0">
-              <h3 className="font-extrabold text-[10.5px] text-slate-800">Admissions by Program</h3>
-            </div>
-
-            <div className="flex-1 min-h-0 p-2.5 flex flex-col justify-between">
-              <div className="flex-1 min-h-0 flex items-center justify-center gap-6 min-w-0">
-                {/* Dedicated left side square for Doughnut & perfectly centered label */}
-                <div className="relative w-[140px] h-[140px] flex-shrink-0">
-                  {mounted ? (
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart>
-                        <Pie
-                          data={currentProgramData}
-                          cx="50%"
-                          cy="50%"
-                          innerRadius={35}
-                          outerRadius={55}
-                          dataKey="value"
-                        >
-                          {currentProgramData.map((entry: any, index: number) => (
-                            <Cell key={`cell-${index}`} fill={entry.color} />
-                          ))}
-                        </Pie>
-                      </PieChart>
-                    </ResponsiveContainer>
-                  ) : (
-                    <div className="w-[110px] h-[110px] rounded-full border-4 border-slate-100/50 animate-pulse m-auto" />
-                  )}
-                  {/* Perfect Center Label Guarantee */}
-                  <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                    <span className="text-[17px] font-extrabold text-slate-800 leading-none">{admissions}</span>
-                    <span className="text-[8.5px] text-slate-400 font-extrabold uppercase tracking-wider leading-none mt-0.5 font-sans">Total</span>
-                  </div>
-                </div>
-
-                {/* Legends list on the right */}
-                <div className="w-[165px] flex flex-col justify-center space-y-1 text-[9.5px] font-bold text-slate-500 min-w-0">
-                  {currentProgramData.map((item: any, idx: number) => (
-                    <div key={idx} className="flex items-center justify-between w-full">
-                      <div className="flex items-center gap-1.5 truncate max-w-[95px]">
-                        <span className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ backgroundColor: item.color }}></span>
-                        <span className="truncate">{item.name}</span>
-                      </div>
-                      <span className="text-slate-700 font-extrabold ml-1">
-                        {item.value} ({admissions > 0 ? ((item.value / admissions) * 100).toFixed(0) : 0}%)
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="pt-1.5 border-t border-slate-50 flex items-center justify-center flex-shrink-0">
-                <button 
-                  onClick={() => setActiveModal("program")}
-                  className="flex items-center gap-1 text-[8.5px] font-extrabold text-violet-600 hover:text-violet-755 transition-colors cursor-pointer"
-                >
-                  <span>View Full Report</span>
-                  <svg className="w-2.5 h-2.5" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
-                  </svg>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Admissions by Source - centered doughnut chart label alignment fix */}
-          <div className="bg-white border border-slate-100/80 rounded-xl flex flex-col h-[300px] min-h-[300px] shadow-sm col-span-1 lg:col-span-3 transition-all duration-300 ease-out hover:border-violet-400/80 hover:shadow-[0_0_12px_rgba(109,40,217,0.12)]">
-            <div className="flex items-center justify-between px-3 py-1.5 border-b border-slate-100/80 flex-shrink-0">
-              <h3 className="font-extrabold text-[10.5px] text-slate-800">Admissions by Source</h3>
-            </div>
-
-            <div className="flex-1 min-h-0 p-2.5 flex flex-col justify-between">
-              <div className="flex-1 min-h-0 flex items-center justify-center gap-6 min-w-0">
-                {/* Dedicated left side square for Doughnut & perfectly centered label */}
-                <div className="relative w-[140px] h-[140px] flex-shrink-0">
-                  {mounted ? (
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart>
-                        <Pie
-                          data={currentSourceData}
-                          cx="50%"
-                          cy="50%"
-                          innerRadius={35}
-                          outerRadius={55}
-                          dataKey="value"
-                        >
-                          {currentSourceData.map((entry: any, index: number) => (
-                            <Cell key={`cell-${index}`} fill={entry.color} />
-                          ))}
-                        </Pie>
-                      </PieChart>
-                    </ResponsiveContainer>
-                  ) : (
-                    <div className="w-[110px] h-[110px] rounded-full border-4 border-slate-100/50 animate-pulse m-auto" />
-                  )}
-                  {/* Perfect Center Label Guarantee */}
-                  <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                    <span className="text-[17px] font-extrabold text-slate-800 leading-none">{admissions}</span>
-                    <span className="text-[8.5px] text-slate-400 font-extrabold uppercase tracking-wider leading-none mt-0.5 font-sans">Total</span>
-                  </div>
-                </div>
-
-                {/* Legends list on the right */}
-                <div className="w-[165px] flex flex-col justify-center space-y-1 text-[9.5px] font-bold text-slate-500 min-w-0">
-                  {currentSourceData.map((item: any, idx: number) => (
-                    <div key={idx} className="flex items-center justify-between w-full">
-                      <div className="flex items-center gap-1.5 truncate max-w-[95px]">
-                        <span className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ backgroundColor: item.color }}></span>
-                        <span className="truncate">{item.name}</span>
-                      </div>
-                      <span className="text-slate-700 font-extrabold ml-1">
-                        {item.value} ({admissions > 0 ? ((item.value / admissions) * 100).toFixed(0) : 0}%)
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="pt-1.5 border-t border-slate-50 flex items-center justify-center flex-shrink-0">
-                <button 
-                  onClick={() => setActiveModal("source")}
-                  className="flex items-center gap-1 text-[8.5px] font-extrabold text-violet-600 hover:text-violet-755 transition-colors cursor-pointer"
-                >
-                  <span>View Full Report</span>
-                  <svg className="w-2.5 h-2.5" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
-                  </svg>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Row 2: Admissions by Counsellor, Admissions Funnel, Admissions by Country */}
-        <div className="grid grid-cols-1 lg:grid-cols-10 gap-3">
-          {/* Admissions by Counsellor */}
-          <div className="bg-white border border-slate-100/80 rounded-xl flex flex-col h-[300px] min-h-[300px] shadow-sm col-span-1 lg:col-span-4 transition-all duration-300 ease-out hover:border-violet-400/80 hover:shadow-[0_0_12px_rgba(109,40,217,0.12)]">
-            <div className="flex items-center justify-between px-3 py-1.5 border-b border-slate-100/80 flex-shrink-0">
-              <h3 className="font-extrabold text-[10.5px] text-slate-800">Admissions by Counsellor</h3>
-            </div>
-
-            <div className="flex-1 min-h-0 p-2.5 flex flex-col justify-between">
-              <div className="flex-1 min-h-0 overflow-y-auto pr-1">
-                <table className="w-full text-left text-[8.5px]">
-                  <thead>
-                    <tr className="text-slate-400 font-bold border-b border-slate-50 pb-1">
-                      <th className="pb-1">Counsellor</th>
-                      <th className="pb-1 text-center">Enquiries</th>
-                      <th className="pb-1 text-center">Applications</th>
-                      <th className="pb-1 text-center">Admissions</th>
-                      <th className="pb-1 text-right">Conversion Rate</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-50">
-                    {filteredCounsellors.map((item: any, index: number) => (
-                      <tr key={index} className="text-slate-655">
-                        <td className="py-1 flex items-center gap-1.5 font-bold text-slate-800">
-                          <div className={`w-4.5 h-4.5 rounded-full flex items-center justify-center text-[6.5px] text-white font-extrabold bg-gradient-to-tr ${item.gradient} flex-shrink-0`}>
-                            {item.initials}
-                          </div>
-                          <span className="truncate max-w-[65px]">{item.name}</span>
-                        </td>
-                        <td className="py-1 text-center font-bold text-slate-800">{item.enquiries}</td>
-                        <td className="py-1 text-center font-semibold">{item.applications}</td>
-                        <td className="py-1 text-center font-semibold">{item.admissions}</td>
-                        <td className="py-1 text-right font-bold text-emerald-600">
-                          <span className="flex items-center justify-end gap-0.5">
-                            <span>{item.convRate}</span>
-                            <span className="text-[7.5px] font-extrabold">↑ {item.convChange}</span>
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="pt-1.5 border-t border-slate-50 flex items-center justify-center flex-shrink-0">
-                <button 
-                  onClick={() => setActiveModal("counsellor")}
-                  className="flex items-center gap-1 text-[8.5px] font-extrabold text-violet-600 hover:text-violet-755 transition-colors cursor-pointer"
-                >
-                  <span>View Full Report</span>
-                  <svg className="w-2.5 h-2.5" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
-                  </svg>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Admissions Funnel - textAnchor alignment fixes */}
-          <div className="bg-white border border-slate-100/80 rounded-xl flex flex-col h-[300px] min-h-[300px] shadow-sm col-span-1 lg:col-span-3 transition-all duration-300 ease-out hover:border-violet-400/80 hover:shadow-[0_0_12px_rgba(109,40,217,0.12)]">
-            <div className="flex items-center justify-between px-3 py-1.5 border-b border-slate-100/80 flex-shrink-0">
-              <h3 className="font-extrabold text-[10.5px] text-slate-800">Admissions Funnel</h3>
-            </div>
-
-            <div className="flex-1 min-h-0 p-2.5 flex flex-col justify-between">
-              <div className="flex-1 min-h-0 flex items-center justify-center">
-                <svg viewBox="0 0 320 100" className="w-full h-full font-sans max-h-[110px]">
-                  {/* Layer 1: Enquiries */}
-                  <polygon points="105,2 215,2 202,22 118,22" fill="#3b82f6" />
-                  <text x="10" y="14" textAnchor="start" className="text-[9.5px] fill-slate-500 font-extrabold">Enquiries</text>
-                  <text x="260" y="14" textAnchor="end" className="text-[9.5px] fill-slate-800 font-extrabold">{enquiries.toLocaleString()}</text>
-                  <text x="315" y="14" textAnchor="end" className="text-[9.5px] fill-slate-400 font-extrabold">{enquiriesPct}</text>
-
-                  {/* Layer 2: Applications */}
-                  <polygon points="120,25 200,25 188,45 132,45" fill="#10b981" />
-                  <text x="10" y="37" textAnchor="start" className="text-[9.5px] fill-slate-500 font-extrabold">Applications</text>
-                  <text x="260" y="37" textAnchor="end" className="text-[9.5px] fill-slate-800 font-extrabold">{applications.toLocaleString()}</text>
-                  <text x="315" y="37" textAnchor="end" className="text-[9.5px] fill-slate-400 font-extrabold">{applicationsPct}</text>
-
-                  {/* Layer 3: Offers Sent */}
-                  <polygon points="134,48 186,48 176,68 144,68" fill="#f59e0b" />
-                  <text x="10" y="60" textAnchor="start" className="text-[9.5px] fill-slate-500 font-extrabold">Offers Sent</text>
-                  <text x="260" y="60" textAnchor="end" className="text-[9.5px] fill-slate-800 font-extrabold">{offersSent.toLocaleString()}</text>
-                  <text x="315" y="60" textAnchor="end" className="text-[9.5px] fill-slate-400 font-extrabold">{offersPct}</text>
-
-                  {/* Layer 4: Admissions */}
-                  <polygon points="146,71 174,71 168,91 152,91" fill="#6366f1" />
-                  <text x="10" y="83" textAnchor="start" className="text-[9.5px] fill-slate-500 font-extrabold">Admissions</text>
-                  <text x="260" y="83" textAnchor="end" className="text-[9.5px] fill-slate-800 font-extrabold">{admissions.toLocaleString()}</text>
-                  <text x="315" y="83" textAnchor="end" className="text-[9.5px] fill-slate-400 font-extrabold">{admissionsPct}</text>
-                </svg>
-              </div>
-
-              <div className="pt-1.5 border-t border-slate-50 flex items-center justify-between text-[8.5px] flex-shrink-0 font-bold">
-                <span className="text-slate-400">Overall Conversion Rate</span>
-                <div className="flex items-center gap-1">
-                  <span className="text-slate-800 text-[10px] font-extrabold">{conversionRate}%</span>
-                  <span className="text-emerald-600 flex items-center">↑ 3.4%</span>
-                  <span className="text-slate-400 font-semibold">vs May 9 – May 15</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
           {/* Admissions by Country */}
-          <div className="bg-white border border-slate-100/80 rounded-xl flex flex-col h-[300px] min-h-[300px] shadow-sm col-span-1 lg:col-span-3 transition-all duration-300 ease-out hover:border-violet-400/80 hover:shadow-[0_0_12px_rgba(109,40,217,0.12)]">
+          <div className="bg-white border border-slate-200/60 rounded-2xl flex flex-col h-[380px] min-h-[380px] shadow-sm transition-all duration-300 ease-out hover:border-violet-300 hover:shadow-md">
             <div className="flex items-center justify-between px-3 py-1.5 border-b border-slate-100/80 flex-shrink-0">
-              <h3 className="font-extrabold text-[10.5px] text-slate-800">Admissions by Country</h3>
+              <h3 className="font-semibold text-[16px] text-slate-800">Admissions by Country</h3>
             </div>
 
             <div className="flex-1 min-h-0 p-2.5 flex flex-col justify-between">
@@ -859,11 +676,11 @@ export default function Page() {
                 </div>
 
                 {/* Country details list */}
-                <div className="w-[55%] flex flex-col justify-center space-y-1 text-[8.5px] font-bold text-slate-500">
+                <div className="w-[55%] flex flex-col justify-center space-y-2 text-[12px] font-normal text-slate-500">
                   {currentCountryData.map((item: any, idx: number) => (
                     <div key={idx} className="flex items-center justify-between w-full">
-                      <span className="truncate max-w-[62px]">{item.name}</span>
-                      <span className="text-slate-700 font-extrabold ml-1">{item.value} ({admissions > 0 ? ((item.value/admissions)*100).toFixed(1) : "0.0"}%)</span>
+                      <span className="truncate max-w-[120px]">{item.name}</span>
+                      <span className="text-slate-700 font-semibold ml-1">{item.value} ({admissions > 0 ? ((item.value/admissions)*100).toFixed(1) : "0.0"}%)</span>
                     </div>
                   ))}
                 </div>
@@ -872,7 +689,184 @@ export default function Page() {
               <div className="pt-1.5 border-t border-slate-50 flex items-center justify-center flex-shrink-0">
                 <button 
                   onClick={() => setActiveModal("country")}
-                  className="flex items-center gap-1 text-[8.5px] font-extrabold text-violet-600 hover:text-violet-755 transition-colors cursor-pointer"
+                  className="flex items-center gap-1 text-[14px] font-semibold text-violet-600 hover:text-violet-755 transition-colors cursor-pointer"
+                >
+                  <span>View Full Report</span>
+                  <svg className="w-2.5 h-2.5" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Row 2: Admissions by Counsellor, Admissions Funnel, Admissions by Source */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {/* Admissions by Counsellor */}
+          <div className="bg-white border border-slate-200/60 rounded-2xl flex flex-col h-[380px] min-h-[380px] shadow-sm transition-all duration-300 ease-out hover:border-violet-300 hover:shadow-md">
+            <div className="flex items-center justify-between px-3 py-2.5 border-b border-slate-100/80 flex-shrink-0">
+              <h3 className="font-semibold text-[16px] text-slate-800">Admissions by Counsellor</h3>
+            </div>
+
+            <div className="flex-1 min-h-0 p-2.5 flex flex-col justify-between">
+              <div className="flex-1 min-h-0 overflow-y-auto pr-1">
+                <table className="w-full text-left text-[14px]">
+                  <thead>
+                    <tr className="text-slate-400 font-medium border-b border-slate-50 pb-1.5">
+                      <th className="pb-1">Counsellor</th>
+                      <th className="pb-1 text-center">Enquiries</th>
+                      <th className="pb-1 text-center">Applications</th>
+                      <th className="pb-1 text-center">Admissions</th>
+                      <th className="pb-1 text-right">Conversion Rate</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-50">
+                    {filteredCounsellors.map((item: any, index: number) => (
+                      <tr key={index} className="text-slate-655">
+                        <td className="py-1 flex items-center gap-1.5 font-bold text-slate-800">
+                          <div className={`w-5.5 h-5.5 rounded-full flex items-center justify-center text-[8px] text-white font-semibold bg-gradient-to-tr ${item.gradient} flex-shrink-0`}>
+                            {item.initials}
+                          </div>
+                          <span className="truncate max-w-[120px]">{item.name}</span>
+                        </td>
+                        <td className="py-1 text-center font-bold text-slate-800">{item.enquiries}</td>
+                        <td className="py-1 text-center font-semibold">{item.applications}</td>
+                        <td className="py-1 text-center font-semibold">{item.admissions}</td>
+                        <td className="py-1 text-right font-bold text-emerald-600">
+                          <span className="flex items-center justify-end gap-0.5">
+                            <span>{item.convRate}</span>
+                            <span className="text-[12px] font-medium">↑ {item.convChange}</span>
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="pt-1.5 border-t border-slate-50 flex items-center justify-center flex-shrink-0">
+                <button 
+                  onClick={() => setActiveModal("counsellor")}
+                  className="flex items-center gap-1 text-[14px] font-semibold text-violet-600 hover:text-violet-755 transition-colors cursor-pointer"
+                >
+                  <span>View Full Report</span>
+                  <svg className="w-2.5 h-2.5" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Admissions Funnel - textAnchor alignment fixes */}
+          <div className="bg-white border border-slate-200/60 rounded-2xl flex flex-col h-[380px] min-h-[380px] shadow-sm transition-all duration-300 ease-out hover:border-violet-300 hover:shadow-md">
+            <div className="flex items-center justify-between px-3 py-1.5 border-b border-slate-100/80 flex-shrink-0">
+              <h3 className="font-semibold text-[16px] text-slate-800">Admissions Funnel</h3>
+            </div>
+
+            <div className="flex-1 min-h-0 p-2.5 flex flex-col justify-between">
+              <div className="flex-1 min-h-0 flex items-center justify-center">
+                <svg viewBox="0 0 320 100" className="w-full h-full font-sans max-h-[160px]">
+                  {/* Layer 1: Enquiries */}
+                  <polygon points="105,2 215,2 202,22 118,22" fill="#3b82f6" />
+                  <text x="10" y="14" textAnchor="start" fontSize="12" className=" fill-slate-500 font-extrabold">Enquiries</text>
+                  <text x="260" y="14" textAnchor="end" fontSize="12" className=" fill-slate-800 font-extrabold">{enquiries.toLocaleString()}</text>
+                  <text x="315" y="14" textAnchor="end" fontSize="12" className=" fill-slate-400 font-extrabold">{enquiriesPct}</text>
+
+                  {/* Layer 2: Applications */}
+                  <polygon points="120,25 200,25 188,45 132,45" fill="#10b981" />
+                  <text x="10" y="37" textAnchor="start" fontSize="12" className=" fill-slate-500 font-extrabold">Applications</text>
+                  <text x="260" y="37" textAnchor="end" fontSize="12" className=" fill-slate-800 font-extrabold">{applications.toLocaleString()}</text>
+                  <text x="315" y="37" textAnchor="end" fontSize="12" className=" fill-slate-400 font-extrabold">{applicationsPct}</text>
+
+                  {/* Layer 3: Offers Sent */}
+                  <polygon points="134,48 186,48 176,68 144,68" fill="#f59e0b" />
+                  <text x="10" y="60" textAnchor="start" fontSize="12" className=" fill-slate-500 font-extrabold">Offers Sent</text>
+                  <text x="260" y="60" textAnchor="end" fontSize="12" className=" fill-slate-800 font-extrabold">{offersSent.toLocaleString()}</text>
+                  <text x="315" y="60" textAnchor="end" className="text-[9.5px] fill-slate-400 font-extrabold">{offersPct}</text>
+
+                  {/* Layer 4: Admissions */}
+                  <polygon points="146,71 174,71 168,91 152,91" fill="#6366f1" />
+                  <text x="10" y="83" textAnchor="start" className="text-[9.5px] fill-slate-500 font-extrabold">Admissions</text>
+                  <text x="260" y="83" textAnchor="end" className="text-[9.5px] fill-slate-800 font-extrabold">{admissions.toLocaleString()}</text>
+                  <text x="315" y="83" textAnchor="end" className="text-[9.5px] fill-slate-400 font-extrabold">{admissionsPct}</text>
+                </svg>
+              </div>
+
+              <div className="pt-1.5 border-t border-slate-50 flex items-center justify-between text-[14px] flex-shrink-0 font-medium">
+                <span className="text-slate-400">Overall Conversion Rate</span>
+                <div className="flex items-center gap-1">
+                  <span className="text-slate-800 font-semibold">{conversionRate}%</span>
+                  <span className="text-emerald-600 flex items-center hidden">↑ 3.4%</span>
+                  <span className="text-slate-400 font-semibold"></span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+                    {/* Admissions by Source */}
+          <div className="bg-white border border-slate-200/60 rounded-2xl flex flex-col h-[380px] min-h-[380px] shadow-sm transition-all duration-300 ease-out hover:border-violet-300 hover:shadow-md">
+            <div className="flex items-center justify-between px-3 py-1.5 border-b border-slate-100/80 flex-shrink-0">
+              <h3 className="font-semibold text-[16px] text-slate-800 leading-[24px]">Admissions by Source</h3>
+            </div>
+
+            <div className="flex-1 min-h-0 p-2.5 flex flex-col justify-between">
+              {currentSourceData.length === 0 ? (
+                <div className="flex-grow flex items-center justify-center text-slate-450 font-semibold text-[14px] py-12">
+                  No traffic source data found
+                </div>
+              ) : (
+                <div className="flex-grow flex flex-col items-center justify-center gap-4">
+                  {/* Doughnut Chart */}
+                  <div className="relative w-[140px] h-[140px] flex-shrink-0 mx-auto">
+                    {mounted ? (
+                      <ResponsiveContainer width="100%" height="100%">
+                        <PieChart>
+                          <Pie
+                            data={currentSourceData}
+                            cx="50%"
+                            cy="50%"
+                            innerRadius={40}
+                            outerRadius={55}
+                            dataKey="value"
+                          >
+                            {currentSourceData.map((entry, index) => (
+                              <Cell key={`cell-${index}`} fill={entry.color} />
+                            ))}
+                          </Pie>
+                        </PieChart>
+                      </ResponsiveContainer>
+                    ) : (
+                      <div className="w-[90px] h-[90px] rounded-full border-4 border-slate-100/50 animate-pulse m-auto" />
+                    )}
+                    <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                      <span className="text-[24px] font-bold text-slate-800 leading-[29px]">{admissions}</span>
+                      <span className="text-[12px] text-slate-400 font-semibold uppercase tracking-wider leading-none mt-1">Total</span>
+                    </div>
+                  </div>
+
+                  {/* Legends list centered below chart */}
+                  <div className="w-full flex flex-col space-y-1 text-[14px] font-normal text-slate-600 max-w-[220px]">
+                    {currentSourceData.map((item, idx) => (
+                      <div key={idx} className="flex items-center justify-between w-full">
+                        <div className="flex items-center gap-1.5 truncate">
+                          <span className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ backgroundColor: item.color }}></span>
+                          <span className="truncate">{item.name}</span>
+                        </div>
+                        <span className="text-slate-700 font-semibold ml-2 flex-shrink-0">
+                          {item.value} ({admissions > 0 ? ((item.value / admissions) * 100).toFixed(0) : 0}%)
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="pt-1.5 border-t border-slate-50 flex items-center justify-center flex-shrink-0">
+                <button 
+                  onClick={() => setActiveModal("source")}
+                  className="flex items-center gap-1 text-[14px] font-semibold text-violet-600 hover:text-violet-755 transition-colors cursor-pointer"
                 >
                   <span>View Full Report</span>
                   <svg className="w-2.5 h-2.5" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
@@ -884,21 +878,15 @@ export default function Page() {
           </div>
         </div>
       </div>
-
+      
             </div>
-
-      {/* Info Status Bar (Bottom) */}
-      <footer className="h-7 bg-[#eff6ff] border-t border-blue-100 flex items-center px-4 gap-2 text-[9px] text-blue-700 font-bold flex-shrink-0">
-        <Info className="w-3.5 h-3.5 text-blue-500" />
-        <span>Reports are updated in real-time. All times are shown in Asia/Kolkata (IST).</span>
-      </footer>
 
       {/* 1. REPORT DETAILS DIALOG MODAL (Click to open functionality) */}
       {activeModal && (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4 transition-all duration-300">
           <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-xl shadow-xl overflow-hidden flex flex-col font-sans">
             <div className="px-5 py-4 border-b border-slate-150 flex items-center justify-between bg-slate-50/50">
-              <h3 className="text-[13px] font-bold text-slate-805">
+              <h3 className="text-[16px] font-semibold text-slate-800">
                 {activeModal === "program" && "Detailed Program Enrollment Report"}
                 {activeModal === "source" && "Detailed Traffic Source Report"}
                 {activeModal === "counsellor" && "Detailed Counsellor Performance Report"}
@@ -915,17 +903,17 @@ export default function Page() {
               {activeModal === "program" && (
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-slate-100 text-slate-400 font-bold pb-2 text-[9.5px] uppercase">
+                    <tr className="border-b border-slate-100 text-slate-400 font-bold pb-2 text-[12px] uppercase">
                       <th className="pb-2">Program</th>
                       <th className="pb-2 text-center">Admissions</th>
                       <th className="pb-2 text-center">Pct Contribution</th>
                       <th className="pb-2 text-right">Est. Revenue</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-50 text-[10.5px]">
+                  <tbody className="divide-y divide-slate-50 text-[14px]">
                     {currentProgramData.map((item: any, idx: number) => (
                       <tr key={idx} className="text-slate-700">
-                        <td className="py-2.5 font-bold flex items-center gap-2">
+                        <td className="py-2.5 font-medium text-slate-700 flex items-center gap-2">
                           <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: item.color }}></span>
                           {item.name}
                         </td>
@@ -945,17 +933,17 @@ export default function Page() {
               {activeModal === "source" && (
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-slate-100 text-slate-400 font-bold pb-2 text-[9.5px] uppercase">
+                    <tr className="border-b border-slate-100 text-slate-400 font-bold pb-2 text-[12px] uppercase">
                       <th className="pb-2">Traffic Source</th>
                       <th className="pb-2 text-center">Admissions</th>
                       <th className="pb-2 text-center">Pct Contribution</th>
                       <th className="pb-2 text-right">Est. Value</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-50 text-[10.5px]">
+                  <tbody className="divide-y divide-slate-50 text-[14px]">
                     {currentSourceData.map((item: any, idx: number) => (
                       <tr key={idx} className="text-slate-700">
-                        <td className="py-2.5 font-bold flex items-center gap-2">
+                        <td className="py-2.5 font-medium text-slate-700 flex items-center gap-2">
                           <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: item.color }}></span>
                           {item.name}
                         </td>
@@ -975,7 +963,7 @@ export default function Page() {
               {activeModal === "counsellor" && (
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-slate-100 text-slate-400 font-bold pb-2 text-[9.5px] uppercase">
+                    <tr className="border-b border-slate-100 text-slate-400 font-bold pb-2 text-[12px] uppercase">
                       <th className="pb-2">Counsellor</th>
                       <th className="pb-2 text-center">Enquiries</th>
                       <th className="pb-2 text-center">Applications</th>
@@ -983,10 +971,10 @@ export default function Page() {
                       <th className="pb-2 text-right">Conversion Rate</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-50 text-[10.5px]">
+                  <tbody className="divide-y divide-slate-50 text-[14px]">
                     {filteredCounsellors.map((item: any, idx: number) => (
                       <tr key={idx} className="text-slate-700">
-                        <td className="py-2.5 font-bold flex items-center gap-2">
+                        <td className="py-2.5 font-medium text-slate-700 flex items-center gap-2">
                           <div className={`w-5 h-5 rounded-full flex items-center justify-center text-[7px] text-white font-extrabold bg-gradient-to-tr ${item.gradient}`}>
                             {item.initials}
                           </div>
@@ -1005,17 +993,17 @@ export default function Page() {
               {activeModal === "country" && (
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-slate-100 text-slate-400 font-bold pb-2 text-[9.5px] uppercase">
+                    <tr className="border-b border-slate-100 text-slate-400 font-bold pb-2 text-[12px] uppercase">
                       <th className="pb-2">Country</th>
                       <th className="pb-2 text-center">Admissions</th>
                       <th className="pb-2 text-center">Pct Contribution</th>
                       <th className="pb-2 text-right">Est. Revenue</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-50 text-[10.5px]">
+                  <tbody className="divide-y divide-slate-50 text-[14px]">
                     {currentCountryData.map((item: any, idx: number) => (
                       <tr key={idx} className="text-slate-700">
-                        <td className="py-2.5 font-bold flex items-center gap-2">
+                        <td className="py-2.5 font-medium text-slate-700 flex items-center gap-2">
                           <span className="w-2.5 h-2.5 rounded-full bg-violet-600"></span>
                           {item.name}
                         </td>
@@ -1035,7 +1023,7 @@ export default function Page() {
             <div className="px-5 py-4 border-t border-slate-100 bg-slate-50 flex justify-end gap-2 flex-shrink-0">
               <button 
                 onClick={() => setActiveModal(null)}
-                className="px-4 py-2 bg-white border border-slate-200 text-slate-600 rounded-lg text-[10.5px] font-bold hover:bg-slate-50 transition-colors cursor-pointer"
+                className="px-4 py-2 bg-white border border-slate-200 text-slate-600 rounded-lg text-[14px] font-semibold hover:bg-slate-50 transition-colors cursor-pointer"
               >
                 Cancel
               </button>
@@ -1044,7 +1032,7 @@ export default function Page() {
                   alert("Data exported successfully!");
                   setActiveModal(null);
                 }}
-                className="px-4 py-2 bg-violet-600 text-white rounded-lg text-[10.5px] font-bold hover:bg-violet-700 transition-colors cursor-pointer"
+                className="px-4 py-2 bg-violet-600 text-white rounded-lg text-[14px] font-semibold hover:bg-violet-700 transition-colors cursor-pointer"
               >
                 Export CSV
               </button>
@@ -1065,15 +1053,15 @@ export default function Page() {
       {exportProgress !== null && (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xl w-80 text-center font-sans">
-            <h4 className="text-[12px] font-bold text-slate-800 mb-2">Exporting Admission Report</h4>
-            <p className="text-[9.5px] text-slate-400 mb-4">Generating PDF document... Please wait.</p>
+            <h4 className="text-[16px] font-semibold text-slate-800 mb-2">Exporting Admission Report</h4>
+            <p className="text-[12px] text-slate-500 mb-4">Generating PDF document... Please wait.</p>
             <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden mb-3">
               <div 
                 className="bg-violet-600 h-full rounded-full transition-all duration-200" 
                 style={{ width: `${exportProgress}%` }}
               ></div>
             </div>
-            <span className="text-[11px] font-extrabold text-violet-600">{exportProgress}%</span>
+            <span className="text-[14px] font-semibold text-violet-600">{exportProgress}%</span>
           </div>
         </div>
       )}
