@@ -1,11 +1,14 @@
 "use client";
 
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useRef, useCallback } from "react";
+import ReactDOM from "react-dom";
+import { jsPDF } from "jspdf";
 import Link from "next/link";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import CSVImporter, { FieldDefinition } from "@/app/components/CSVImporter";
 import { exportToCSV } from "@/app/components/csvUtils";
 import { Download } from "lucide-react";
+import EduSelect from "@/components/ui/EduSelect";
 import {
   Search,
   Plus,
@@ -95,6 +98,28 @@ function UsersContent() {
     }
     return String(name).trim().slice(0, 2).toUpperCase();
   };
+
+  const getUserProfileImageUrl = useCallback((avatar?: string) => {
+    if (!avatar || typeof avatar !== "string") return "";
+    if (avatar.startsWith("http://") || avatar.startsWith("https://")) {
+      return avatar;
+    }
+    if (avatar.startsWith("PWD:") || avatar.length <= 3) {
+      return "";
+    }
+    // Retrieve correct Supabase Storage public URL
+    const { data: urlData } = supabase.storage
+      .from("trainer-profile-images")
+      .getPublicUrl(avatar);
+    return urlData?.publicUrl || "";
+  }, []);
+
+  const getReportingManagerName = useCallback((reportingToId: string) => {
+    if (!reportingToId) return "—";
+    const manager = users.find(u => u.id === reportingToId);
+    return manager ? manager.name : reportingToId;
+  }, [users]);
+
 
   const fetchUsers = async () => {
     try {
@@ -210,11 +235,23 @@ function UsersContent() {
   const [profileImageFile, setProfileImageFile] = useState<File | null>(null);
   const [profileImagePreview, setProfileImagePreview] = useState<string>("");
   const [isSaving, setIsSaving] = useState(false);
-  const [formDateOfJoining, setFormDateOfJoining] = useState("2025-05-22");
+  const [formDateOfJoining, setFormDateOfJoining] = useState(() => new Date().toISOString().split("T")[0]);
 
   const [formRole, setFormRole] = useState<UserRecord["role"]>("Telecaller");
   const [formDept, setFormDept] = useState<UserRecord["department"]>("Admissions");
   const [formReportingTo, setFormReportingTo] = useState("");
+
+  const managerOptions = useMemo(() => {
+    return users
+      .filter(u => u.role !== "Student" && u.status === "Active")
+      .map(u => ({ value: u.id, label: `${u.name} (${u.role})` }));
+  }, [users]);
+
+  const getEditManagerOptions = useCallback((userIdToExclude: string) => {
+    return users
+      .filter(u => u.id !== userIdToExclude && u.role !== "Student" && u.status === "Active")
+      .map(u => ({ value: u.id, label: `${u.name} (${u.role})` }));
+  }, [users]);
   const [formCampus, setFormCampus] = useState("Main Campus");
   const [formProgramAccess, setFormProgramAccess] = useState("All Programs");
   // action menu 
@@ -223,6 +260,102 @@ function UsersContent() {
   const [formModules, setFormModules] = useState<string[]>([
     "Leads", "Enquiries", "Applications", "Admissions", "Communications", "Tasks", "Documents", "Reports & Analytics", "Settings"
   ]);
+
+  const [formErrors, setFormErrors] = useState<Record<string, string>>({});
+  const [editAvatarFile, setEditAvatarFile] = useState<File | null>(null);
+  const [editAvatarPreview, setEditAvatarPreview] = useState<string>("");
+  const [editFormModules, setEditFormModules] = useState<string[]>([
+    "Leads", "Enquiries", "Applications", "Admissions", "Communications", "Tasks", "Documents", "Reports & Analytics", "Settings"
+  ]);
+  const [editFormPassword, setEditFormPassword] = useState("");
+  const [editFormConfirmPassword, setEditFormConfirmPassword] = useState("");
+
+  const handleOpenEditModal = useCallback((user: UserRecord) => {
+    setEditPopupItem({ ...user });
+    setEditAvatarFile(null);
+    setEditAvatarPreview(getUserProfileImageUrl(user.avatar));
+    setEditFormModules(
+      user.accessLevel === "Custom Access"
+        ? [
+            "Leads", "Enquiries", "Applications", "Admissions", 
+            "Communications", "Tasks", "Documents", "Reports & Analytics", "Settings"
+          ]
+        : [
+            "Leads", "Enquiries", "Applications", "Admissions", 
+            "Communications", "Tasks", "Documents", "Reports & Analytics", "Settings"
+          ]
+    );
+    setEditFormPassword("");
+    setEditFormConfirmPassword("");
+    setMenuOpenId(null);
+  }, [getUserProfileImageUrl]);
+
+
+  const validateStep = (step: number): boolean => {
+    const errors: Record<string, string> = {};
+
+    if (step === 1) {
+      if (!formName || !formName.trim()) {
+        errors.name = "Full Name is required";
+      } else if (formName.trim().length < 2) {
+        errors.name = "Full Name must be at least 2 characters";
+      }
+      if (!formEmail || !formEmail.trim()) {
+        errors.email = "Email Address is required";
+      } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formEmail.trim())) {
+        errors.email = "Please enter a valid email address";
+      }
+      if (!formPhone || !formPhone.trim()) {
+        errors.phone = "Phone number is required";
+      }
+      if (!formStatus) {
+        errors.status = "Status is required";
+      }
+      if (!formDateOfJoining) {
+        errors.dateOfJoining = "Date of joining is required";
+      }
+    } else if (step === 2) {
+      if (!formRole) {
+        errors.role = "Role is required";
+      }
+      if (!formDept) {
+        errors.department = "Department is required";
+      }
+      if (!formCampus) {
+        errors.campus = "Campus Location is required";
+      }
+
+      if (!formProgramAccess) {
+        errors.programAccess = "Program Access is required";
+      }
+      if (formPassword || formConfirmPassword) {
+        if (formPassword.trim().length < 6) {
+          errors.password = "Password must be at least 6 characters long";
+        }
+        if (formPassword !== formConfirmPassword) {
+          errors.confirmPassword = "Passwords do not match";
+        }
+      }
+    } else if (step === 3) {
+      if (!formAccessLevel) {
+        errors.accessLevel = "Access level is required";
+      }
+      if (formAccessLevel === "Custom Access" && formModules.length === 0) {
+        errors.modules = "At least one module permission must be selected";
+      }
+    }
+
+    setFormErrors(errors);
+
+    if (Object.keys(errors).length > 0) {
+      const firstError = Object.values(errors)[0];
+      addToast(firstError, "warning");
+      return false;
+    }
+
+    return true;
+  };
+
 
   useEffect(() => {
     setIsMounted(true);
@@ -279,26 +412,43 @@ function UsersContent() {
 
   const handleUploadAvatar = async (file: File, userId: string): Promise<string | null> => {
     try {
-      const fileExt = file.name.split('.').pop() || 'png';
-      const filePath = `user-avatars/${userId}_${Date.now()}.${fileExt}`;
-      const { error } = await supabase.storage
-        .from("trainer-profile-images")
-        .upload(filePath, file, { upsert: true });
+      // Validate file type client-side for fast feedback
+      const allowedTypes = ["image/jpeg", "image/jpg", "image/png", "image/webp"];
+      if (!allowedTypes.includes(file.type.toLowerCase())) {
+        addToast("Please upload a JPG, PNG, or WebP image.", "warning");
+        return null;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        addToast("Profile picture must be smaller than 5 MB.", "warning");
+        return null;
+      }
 
-      if (error) throw error;
-      const { data: urlData } = supabase.storage
-        .from("trainer-profile-images")
-        .getPublicUrl(filePath);
+      // Upload via server-side API route — uses service role, bypasses Storage RLS
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("userId", userId);
 
-      return urlData.publicUrl;
+      const res = await fetch("/api/users/upload-avatar", {
+        method: "POST",
+        body: formData,
+      });
+
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        console.error("Profile picture upload failed:", data);
+        addToast(data.message || "Unable to upload profile picture. Please try again.", "error");
+        return null;
+      }
+
+      return data.url as string;
     } catch (err: any) {
       console.error("Error uploading avatar:", err);
+      addToast("Unable to upload profile picture. Please try again.", "error");
       return null;
     }
   };
 
-  const handleSaveUser = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSaveUser = async () => {
     if (!formName.trim()) {
       addToast("Please enter Full Name", "warning");
       return;
@@ -325,98 +475,61 @@ function UsersContent() {
     try {
       const emailClean = formEmail.trim().toLowerCase();
       const pwdClean = formPassword.trim();
-      let newUserId = `USR-2025-${Math.floor(100 + Math.random() * 900)}`;
+      const tempIdForFile = `USR-2025-${Math.floor(100 + Math.random() * 900)}`;
 
-      // 1. SignUp in Supabase Auth if password provided (using non-persisting client)
-      if (pwdClean) {
-        try {
-          const tempClient = createClient(
-            process.env.NEXT_PUBLIC_SUPABASE_URL || "https://xyz.supabase.co",
-            process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "",
-            { auth: { persistSession: false } }
-          );
-          const { data: signUpData, error: signUpError } = await tempClient.auth.signUp({
-            email: emailClean,
-            password: pwdClean,
-            options: {
-              data: {
-                name: formName,
-                role: formRole
-              }
-            }
-          });
-          if (signUpError) {
-            throw signUpError;
-          }
-          if (signUpData?.user) {
-            newUserId = signUpData.user.id;
-          }
-        } catch (authErr: any) {
-          console.error("Auth signup failed:", authErr);
-          throw new Error(`Auth Signup failed: ${authErr.message}`);
-        }
-      }
-
-      // Upload profile image if present
+      // Upload profile image if present — uploads server-side via /api/users/upload-avatar
       let avatarValue = formName.split(" ").map(w => w[0]).join("").toUpperCase() || "U";
+      let avatarPath: string | undefined;
       if (profileImageFile) {
-        const uploadedUrl = await handleUploadAvatar(profileImageFile, newUserId);
-        if (uploadedUrl) {
-          avatarValue = uploadedUrl;
+        const formData = new FormData();
+        formData.append("file", profileImageFile);
+        formData.append("userId", tempIdForFile);
+
+        const uploadRes = await fetch("/api/users/upload-avatar", {
+          method: "POST",
+          body: formData,
+        });
+        const uploadData = await uploadRes.json();
+        if (!uploadRes.ok || !uploadData.success) {
+          // Upload failed — show the message and stop; do not proceed to profile creation
+          addToast(uploadData.message || "Unable to upload profile picture. Please try again.", "error");
+          setIsSaving(false);
+          return;
         }
+        avatarValue = uploadData.url;
+        avatarPath = uploadData.path; // for orphan cleanup if profile creation fails
       }
 
-      const { data: { user: authUser } } = await supabase.auth.getUser();
-      const currentUserId = authUser?.id || "USR-AM-01";
-
-      // 2. Insert into users table
-      const { error } = await supabase
-        .from("users")
-        .insert({
-          id: newUserId,
+      // Secure API user creation call
+      const res = await fetch("/api/users/create", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
           name: formName,
           email: emailClean,
           phone: `${formCountryCode} ${formPhone}`,
           role: formRole,
           department: formDept,
           status: formStatus,
-          last_login: "Never Logged In",
-          avatar: avatarValue,
-          date_of_joining: formDateOfJoining,
-          created_by_id: currentUserId,
-          reporting_to_id: currentUserId,
+          dateOfJoining: formDateOfJoining,
           campus: formCampus,
-          access_level: formAccessLevel,
-          program_access: formProgramAccess
-        });
+          accessLevel: formAccessLevel,
+          programAccess: formProgramAccess,
+          reportingTo: formReportingTo || undefined,
+          password: pwdClean || undefined,
+          avatar: avatarValue,
+          avatarPath,  // allows server to clean up orphaned file on failure
+        })
+      });
 
-      if (error) throw error;
-
-      // 3. Sync to students table if role is Student
-      if (formRole === "Student") {
-        const studentId = `ENR-2025-${Math.floor(1000 + Math.random() * 9000)}`;
-        await supabase.from("students").insert({
-          name: formName,
-          username: studentId,
-          course: "General Program",
-          batch: "Default Batch",
-          status: formStatus,
-          phone: `${formCountryCode} ${formPhone}`,
-          email: emailClean,
-          avatar_url: profileImageFile ? avatarValue : (pwdClean ? `PWD:${pwdClean}` : "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=facearea&facepad=2&w=256&h=256&q=80"),
-          admission_date: new Date().toLocaleDateString("en-GB")
-        });
-      }
-
-      // 4. Sync to telecallers table if role is Telecaller
-      if (formRole === "Telecaller") {
-        await supabase.from("telecallers").insert({
-          name: formName,
-          email: emailClean,
-          phone: `${formCountryCode} ${formPhone}`,
-          status: formStatus,
-          avatar: profileImageFile ? avatarValue : (pwdClean ? `PWD:${pwdClean}` : null)
-        });
+      const resData = await res.json();
+      if (!res.ok || !resData.success) {
+        if (resData.code === "EMAIL_ALREADY_EXISTS") {
+          throw new Error("An account with this email already exists. Please use a different email address.");
+        }
+        throw new Error(resData.message || "Failed to create user.");
       }
 
       addToast("User account & profile created successfully!", "success");
@@ -429,7 +542,7 @@ function UsersContent() {
       setFormPassword("");
       setFormConfirmPassword("");
       setFormStatus("Active");
-      setFormDateOfJoining("2025-05-22");
+      setFormDateOfJoining(new Date().toISOString().split("T")[0]);
       setFormRole("Student");
       setFormDept("Admissions");
       setFormReportingTo("");
@@ -447,6 +560,196 @@ function UsersContent() {
       setIsSaving(false);
     }
   };
+
+  // ─── Portal-based action menu state ───────────────────────────────────────
+  const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
+  const [menuPosition, setMenuPosition] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  const openMenu = useCallback((id: string, triggerEl: HTMLElement) => {
+    const rect = triggerEl.getBoundingClientRect();
+    const menuWidth = 152;
+    const menuHeight = 168; // approx 4 items × 42px
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const spaceAbove = rect.top;
+    const showAbove = spaceBelow < menuHeight && spaceAbove > menuHeight;
+    setMenuPosition({
+      top: showAbove ? rect.top - menuHeight - 4 : rect.bottom + 4,
+      left: Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8),
+    });
+    setMenuOpenId(id);
+  }, []);
+
+  useEffect(() => {
+    if (!menuOpenId) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpenId(null);
+      }
+    };
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpenId(null);
+    };
+    const handleScroll = () => {
+      setMenuOpenId(null);
+    };
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleEscape);
+    window.addEventListener("scroll", handleScroll, { capture: true, passive: true });
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleEscape);
+      window.removeEventListener("scroll", handleScroll, { capture: true });
+    };
+  }, [menuOpenId]);
+
+  // ─── PDF Generator ──────────────────────────────────────────────────────
+  const generateUserPDF = (user: UserRecord) => {
+    const doc = new jsPDF({
+      orientation: "portrait",
+      unit: "mm",
+      format: "a4"
+    });
+
+    const formatDate = (d: string) => {
+      if (!d) return "—";
+      try { return new Date(d).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }); }
+      catch { return d; }
+    };
+
+    // Header bar (Primary Purple color)
+    doc.setFillColor(97, 58, 245);
+    doc.rect(0, 0, 210, 15, "F");
+
+    // Corporate Header Title
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10);
+    doc.setTextColor(255, 255, 255);
+    doc.text("EduCRM AI - OFFICIAL USER PROFILE RECORD", 15, 10);
+
+    // Main Profile Card Header
+    doc.setFillColor(248, 250, 252);
+    doc.roundedRect(15, 25, 180, 35, 3, 3, "F");
+    doc.setDrawColor(226, 232, 240);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(15, 25, 180, 35, 3, 3, "D");
+
+    // Draw Initials Circle Avatar
+    doc.setFillColor(97, 58, 245);
+    doc.circle(35, 42, 10, "F");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(12);
+    doc.setTextColor(255, 255, 255);
+    const initials = getCleanInitials(user.name, user.avatar);
+    doc.text(initials, 35, 43, { align: "center" });
+
+    // User Basic Details (Name, Role, ID)
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(16);
+    doc.setTextColor(15, 23, 42); // slate-900
+    doc.text(user.name, 50, 37);
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10);
+    doc.setTextColor(97, 58, 245); // purple
+    doc.text(user.role, 50, 44);
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+    doc.setTextColor(100, 116, 139); // slate-500
+    doc.text(`User ID: ${user.id}   |   Status: ${user.status}`, 50, 50);
+
+    // Section 1: Contact & Identity
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(11);
+    doc.setTextColor(97, 58, 245);
+    doc.text("CONTACT & IDENTITY", 15, 75);
+    doc.setDrawColor(241, 245, 249);
+    doc.line(15, 77, 195, 77);
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9);
+    doc.setTextColor(148, 163, 184); // slate-400
+    doc.text("Email Address", 15, 84);
+    doc.text("Phone Number", 110, 84);
+    doc.text("Date of Joining", 15, 96);
+    doc.text("Last Logged In", 110, 96);
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(10);
+    doc.setTextColor(30, 41, 59); // slate-800
+    doc.text(user.email || "—", 15, 89);
+    doc.text(user.phone || "—", 110, 89);
+    doc.text(formatDate(user.dateOfJoining), 15, 101);
+    doc.text(user.lastLogin || "—", 110, 101);
+
+    // Section 2: Organisation
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(11);
+    doc.setTextColor(97, 58, 245);
+    doc.text("ORGANISATION & LOCATION", 15, 115);
+    doc.line(15, 117, 195, 117);
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9);
+    doc.setTextColor(148, 163, 184);
+    doc.text("Department", 15, 124);
+    doc.text("Campus Location", 110, 124);
+    doc.text("Reporting Manager", 15, 136);
+    doc.text("Program Access", 110, 136);
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(10);
+    doc.setTextColor(30, 41, 59);
+    doc.text(user.department || "—", 15, 129);
+    doc.text(user.campus || "—", 110, 129);
+    doc.text(getReportingManagerName(user.reportingTo), 15, 141);
+    doc.text(user.programAccess || "—", 110, 141);
+
+    // Section 3: System Access
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(11);
+    doc.setTextColor(97, 58, 245);
+    doc.text("SYSTEM ACCESS & PERMISSIONS", 15, 155);
+    doc.line(15, 157, 195, 157);
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9);
+    doc.setTextColor(148, 163, 184);
+    doc.text("Access Level", 15, 164);
+    doc.text("Authorized Modules", 15, 176);
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(10);
+    doc.setTextColor(30, 41, 59);
+    doc.text(user.accessLevel || "—", 15, 169);
+
+    const modulesList = user.accessLevel === "Full Access" 
+      ? "All Modules (Unrestricted Access)"
+      : user.accessLevel === "View Only"
+        ? "All Modules (Read-only Access)"
+        : "Leads, Enquiries, Applications, Admissions, Communications, Tasks, Documents, Reports & Analytics, Settings";
+    doc.setFontSize(9.5);
+    doc.text(modulesList, 15, 181, { maxWidth: 180 });
+
+    // Footer Info
+    doc.setDrawColor(226, 232, 240);
+    doc.setLineWidth(0.3);
+    doc.line(15, 260, 195, 260);
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
+    doc.setTextColor(148, 163, 184);
+    const printedDate = new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
+    doc.text(`Generated automatically by EduCRM System on ${printedDate}`, 15, 266);
+    doc.text("Confidential Profile Document", 195, 266, { align: "right" });
+
+    // Trigger download
+    const filename = `User_${user.id}_${user.name.trim().replace(/\s+/g, "_")}.pdf`;
+    doc.save(filename);
+    addToast("PDF generated and downloaded!", "success");
+  };
+
 
   // KPI Calculations
   const stats = useMemo(() => {
@@ -584,186 +887,165 @@ function UsersContent() {
           {/* HEADER ROW */}
           <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4 flex-shrink-0">
             <div>
-              <h1 className="text-[24px] font-bold text-[#07104d] leading-none">Users</h1>
-              <p className="text-[14px] text-slate-500 mt-1.5 font-normal">Manage system users, their roles and access permissions.</p>
+              <nav aria-label="Breadcrumb" className="flex items-center gap-1 mb-1.5 flex-wrap">
+                <div className="flex items-center text-[10px] font-bold">
+                  <Link href="/admission-manager/dashboard" className="text-[#613AF5] hover:text-[#4f2de8] transition-colors">Dashboard</Link>
+                </div>
+                <ChevronRight className="w-3 h-3 text-[#94A3B8] mx-0.5" />
+                <span className="text-[10px] font-bold text-[#64748B]">Users</span>
+              </nav>
+              <h1 className="text-[20px] font-black text-[#07104d] tracking-tight leading-none">Users</h1>
+              <p className="text-[12px] font-semibold text-[#64748B] mt-1.5">Manage system users, their roles and access permissions.</p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-shrink-0 self-end md:self-center">
               <button 
                 onClick={() => setIsImportOpen(true)}
-                className="flex items-center gap-1.5 h-11 px-4 bg-white border border-slate-200 text-slate-700 font-semibold rounded-xl hover:bg-slate-50 cursor-pointer shadow-sm text-[14px] transition-colors"
+                className="flex items-center gap-1.5 h-10 px-4 bg-white border border-slate-200 text-slate-700 font-semibold rounded-xl hover:bg-slate-50 cursor-pointer shadow-sm text-[13px] transition-colors"
               >
-                <Upload className="w-4 h-4 text-slate-400" />
+                <Download className="w-4 h-4 text-slate-400" />
                 Import Users
               </button>
               <button 
                 onClick={handleExportUsers}
-                className="flex items-center gap-1.5 h-11 px-4 bg-white border border-slate-200 text-slate-700 font-semibold rounded-xl hover:bg-slate-50 cursor-pointer shadow-sm text-[14px] transition-colors"
+                className="flex items-center gap-1.5 h-10 px-4 bg-white border border-slate-200 text-slate-700 font-semibold rounded-xl hover:bg-slate-50 cursor-pointer shadow-sm text-[13px] transition-colors"
               >
-                <Download className="w-4 h-4 text-slate-400" />
+                <Upload className="w-4 h-4 text-slate-400" />
                 Export Users
               </button>
               <button 
                 onClick={() => setViewMode("add")}
-                className="flex items-center gap-1.5 h-11 px-4 bg-[#613AF5] hover:bg-[#4f2de8] text-white font-semibold rounded-xl cursor-pointer shadow-sm text-[14px] transition-colors"
+                className="h-10 px-4 bg-[#613AF5] hover:bg-[#4f2de8] text-white rounded-xl text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer shadow-sm hover:shadow-md active:scale-[0.98] transition-all"
               >
-                <Plus className="w-4 h-4 text-white" />
-                Add User
+                <Plus className="w-4 h-4" /> Add User
               </button>
             </div>
           </div>
 
           {/* KPI METRIC ROW */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-5 flex-shrink-0">
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 flex-shrink-0">
             {/* KPI 1: Total Users */}
-            <div 
-              onClick={() => setStatusFilter("All")}
-              className="bg-white border border-slate-200/60 rounded-2xl p-5 flex items-center justify-start gap-4 shadow-sm relative overflow-hidden transition-all duration-300 ease-out hover:border-violet-400 hover:shadow-[0_0_12px_rgba(109,40,217,0.15)] hover:scale-[1.02] cursor-pointer min-h-[110px]"
-            >
-              <div className="w-14 h-14 rounded-2xl bg-violet-50 flex items-center justify-center border border-violet-100/60 shadow-xs flex-shrink-0">
-                <Users className="w-6 h-6 text-violet-600" />
+            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md">
+              <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 flex-shrink-0">
+                <Users className="w-4.5 h-4.5" />
               </div>
-              <div className="space-y-0.5">
-                <span className="text-[20px] font-bold text-slate-800 block leading-tight">{stats.total}</span>
-                <span className="text-[13px] font-semibold text-slate-500 block">Total Users</span>
-                <span className="text-emerald-600 text-[11px] font-semibold block">▲ 12.5% <span className="text-slate-400 font-normal font-medium">vs last month</span></span>
+              <div>
+                <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.total}</span>
+                <span className="text-[12px] font-semibold text-slate-500 block">Total Users</span>
               </div>
             </div>
 
             {/* KPI 2: Active Users */}
-            <div 
-              onClick={() => setStatusFilter("Active")}
-              className="bg-white border border-slate-200/60 rounded-2xl p-5 flex items-center justify-start gap-4 shadow-sm relative overflow-hidden transition-all duration-300 ease-out hover:border-emerald-400 hover:shadow-[0_0_12px_rgba(16,185,129,0.15)] hover:scale-[1.02] cursor-pointer min-h-[110px]"
-            >
-              <div className="w-14 h-14 rounded-2xl bg-emerald-50 flex items-center justify-center border border-emerald-100/60 shadow-xs flex-shrink-0">
-                <UserCheck className="w-6 h-6 text-emerald-600" />
+            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md">
+              <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0">
+                <UserCheck className="w-4.5 h-4.5" />
               </div>
-              <div className="space-y-0.5">
-                <span className="text-[20px] font-bold text-slate-800 block leading-tight">{stats.active}</span>
-                <span className="text-[13px] font-semibold text-slate-500 block">Active Users</span>
-                <span className="text-slate-450 text-[11px] font-semibold block">87.5% <span className="text-slate-400 font-normal font-medium">of total users</span></span>
+              <div>
+                <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.active}</span>
+                <span className="text-[12px] font-semibold text-slate-500 block">Active Users</span>
               </div>
             </div>
 
             {/* KPI 3: New This Month */}
-            <div 
-              onClick={() => { setStatusFilter("All"); addToast("Filtered view by new user accounts", "info"); }}
-              className="bg-white border border-slate-200/60 rounded-2xl p-5 flex items-center justify-start gap-4 shadow-sm relative overflow-hidden transition-all duration-300 ease-out hover:border-amber-400 hover:shadow-[0_0_12px_rgba(245,158,11,0.15)] hover:scale-[1.02] cursor-pointer min-h-[110px]"
-            >
-              <div className="w-14 h-14 rounded-2xl bg-amber-50 flex items-center justify-center border border-amber-100/60 shadow-xs flex-shrink-0">
-                <Calendar className="w-6 h-6 text-amber-600" />
+            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-amber-300 hover:shadow-md">
+              <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100/60 flex-shrink-0">
+                <Calendar className="w-4.5 h-4.5" />
               </div>
-              <div className="space-y-0.5">
-                <span className="text-[20px] font-bold text-slate-800 block leading-tight">{stats.newThisMonth}</span>
-                <span className="text-[13px] font-semibold text-slate-500 block">New This Month</span>
-                <span className="text-emerald-600 text-[11px] font-semibold block">▲ 33.3% <span className="text-slate-400 font-normal font-medium">vs last month</span></span>
+              <div>
+                <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.newThisMonth}</span>
+                <span className="text-[12px] font-semibold text-slate-500 block">New This Month</span>
               </div>
             </div>
 
             {/* KPI 4: Roles */}
-            <div 
-              onClick={() => { setRoleFilter("All"); addToast("Filtered table by all roles", "info"); }}
-              className="bg-white border border-slate-200/60 rounded-2xl p-5 flex items-center justify-start gap-4 shadow-sm relative overflow-hidden transition-all duration-300 ease-out hover:border-blue-400 hover:shadow-[0_0_12px_rgba(59,130,246,0.15)] hover:scale-[1.02] cursor-pointer min-h-[110px]"
-            >
-              <div className="w-14 h-14 rounded-2xl bg-blue-50 flex items-center justify-center border border-blue-100/60 shadow-xs flex-shrink-0">
-                <Briefcase className="w-6 h-6 text-blue-600" />
+            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-blue-300 hover:shadow-md">
+              <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 flex-shrink-0">
+                <Briefcase className="w-4.5 h-4.5" />
               </div>
-              <div className="space-y-0.5">
-                <span className="text-[20px] font-bold text-slate-800 block leading-tight">{stats.roles}</span>
-                <span className="text-[13px] font-semibold text-slate-500 block">Roles</span>
-                <span className="text-slate-400 text-[11px] font-semibold block">System roles created</span>
+              <div>
+                <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.roles}</span>
+                <span className="text-[12px] font-semibold text-slate-500 block">Roles</span>
               </div>
             </div>
 
             {/* KPI 5: Departments */}
-            <div 
-              onClick={() => { setDeptFilter("All"); addToast("Filtered table by all departments", "info"); }}
-              className="bg-white border border-slate-200/60 rounded-2xl p-5 flex items-center justify-start gap-4 shadow-sm relative overflow-hidden transition-all duration-300 ease-out hover:border-indigo-400 hover:shadow-[0_0_12px_rgba(99,102,241,0.15)] hover:scale-[1.02] cursor-pointer min-h-[110px]"
-            >
-              <div className="w-14 h-14 rounded-2xl bg-indigo-50 flex items-center justify-center border border-indigo-100/60 shadow-xs flex-shrink-0">
-                <Layers className="w-6 h-6 text-indigo-600" />
+            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-indigo-300 hover:shadow-md">
+              <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center border border-indigo-100/60 flex-shrink-0">
+                <Layers className="w-4.5 h-4.5" />
               </div>
-              <div className="space-y-0.5">
-                <span className="text-[20px] font-bold text-slate-800 block leading-tight">{stats.depts}</span>
-                <span className="text-[13px] font-semibold text-slate-500 block">Departments</span>
-                <span className="text-slate-400 text-[11px] font-semibold block">Across all roles</span>
+              <div>
+                <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.depts}</span>
+                <span className="text-[12px] font-semibold text-slate-500 block">Departments</span>
+              </div>
             </div>
           </div>
-        </div>
 
           {/* SEARCH AND FILTERS BAR */}
-          <div className="bg-white border border-slate-200/85 rounded-2xl p-4 flex flex-wrap gap-3 items-center justify-between shadow-sm flex-shrink-0">
-            <div className="relative w-full sm:w-80">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+          <div className="bg-white border border-slate-200/85 rounded-2xl p-4 flex items-center gap-3 shadow-sm flex-shrink-0 flex-wrap">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
               <input
                 type="text"
                 placeholder="Search by name, email or phone..."
                 value={tableSearch}
                 onChange={(e) => handleTableSearchChange(e.target.value)}
-                className="w-full h-11 bg-white border border-slate-200 rounded-xl pl-10 pr-10 py-2.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] transition-colors"
+                className="w-full h-9 bg-white border border-slate-200 rounded-lg pl-10 pr-3 text-[13px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] transition-colors"
               />
               {tableSearch && (
                 <button
                   onClick={() => handleTableSearchChange("")}
-                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-655"
+                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
                 >
-                  <X className="w-4 h-4" />
+                  <X className="w-3.5 h-3.5" />
                 </button>
               )}
             </div>
 
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <select
-                value={roleFilter}
-                onChange={(e) => setRoleFilter(e.target.value)}
-                className="h-11 bg-white border border-slate-200 rounded-xl px-3.5 text-[14px] font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] cursor-pointer hover:bg-slate-50 transition-colors"
-              >
-                <option value="All">All Roles</option>
-                <option value="Student">Student</option>
-                <option value="Telecaller">Telecaller</option>
-                <option value="Counsellor">Counsellor</option>
-                <option value="Senior Counsellor">Senior Counsellor</option>
-                <option value="Team Lead">Team Lead</option>
-                <option value="Marketing Executive">Marketing Executive</option>
-                <option value="Admission Manager">Admission Manager</option>
-                <option value="Super Admin">Super Admin</option>
-              </select>
+            <EduSelect
+              value={roleFilter}
+              onChange={(val) => setRoleFilter(val)}
+              className="w-full sm:w-40 flex-shrink-0"
+              options={[
+                { value: "All", label: "All Roles" },
+                { value: "Student", label: "Student" },
+                { value: "Telecaller", label: "Telecaller" },
+                { value: "Counsellor", label: "Counsellor" },
+                { value: "Senior Counsellor", label: "Senior Counsellor" },
+                { value: "Team Lead", label: "Team Lead" },
+                { value: "Marketing Executive", label: "Marketing Executive" },
+                { value: "Admission Manager", label: "Admission Manager" },
+                { value: "Super Admin", label: "Super Admin" },
+                { value: "Trainer", label: "Trainer" }
+              ]}
+            />
 
-              <select
-                value={deptFilter}
-                onChange={(e) => setDeptFilter(e.target.value)}
-                className="h-11 bg-white border border-slate-200 rounded-xl px-3.5 text-[14px] font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] cursor-pointer hover:bg-slate-50 transition-colors"
-              >
-                <option value="All">All Departments</option>
-                <option value="Admissions">Admissions</option>
-                <option value="MBA Programs">MBA Programs</option>
-                <option value="Engineering">Engineering</option>
-                <option value="Marketing">Marketing</option>
-                <option value="IT">IT</option>
-                <option value="BBA Programs">BBA Programs</option>
-              </select>
+            <EduSelect
+              value={deptFilter}
+              onChange={(val) => setDeptFilter(val)}
+              className="w-full sm:w-44 flex-shrink-0"
+              options={[
+                { value: "All", label: "All Departments" },
+                { value: "Admissions", label: "Admissions" },
+                { value: "MBA Programs", label: "MBA Programs" },
+                { value: "Engineering", label: "Engineering" },
+                { value: "Marketing", label: "Marketing" },
+                { value: "IT", label: "IT" },
+                { value: "BBA Programs", label: "BBA Programs" }
+              ]}
+            />
 
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                className="h-11 bg-white border border-slate-200 rounded-xl px-3.5 text-[14px] font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] cursor-pointer hover:bg-slate-50 transition-colors"
-              >
-                <option value="All">All Status</option>
-                <option value="Active">Active</option>
-                <option value="Inactive">Inactive</option>
-              </select>
+            <EduSelect
+              value={statusFilter}
+              onChange={(val) => setStatusFilter(val)}
+              className="w-full sm:w-36 flex-shrink-0"
+              options={[
+                { value: "All", label: "All Status" },
+                { value: "Active", label: "Active" },
+                { value: "Inactive", label: "Inactive" }
+              ]}
+            />
 
-              <div className="bg-violet-50 text-[#613AF5] border border-[#613AF5]/20 rounded-xl px-4 h-11 flex items-center justify-center font-semibold text-[14px] flex-shrink-0">
-                {filteredUsers.length} Users
-              </div>
-
-              {(roleFilter !== "All" || deptFilter !== "All" || statusFilter !== "All" || tableSearch) && (
-                <button
-                  onClick={handleResetFilters}
-                  className="h-11 text-[14px] font-semibold text-[#613AF5] hover:text-[#4f2de8] flex items-center gap-1.5 border border-violet-100 hover:border-violet-200 bg-violet-50/50 hover:bg-violet-50 px-3.5 rounded-xl cursor-pointer transition-colors"
-                >
-                  <Filter className="w-4 h-4" /> Reset
-                </button>
-              )}
+            <div className="flex-shrink-0 bg-violet-50 text-[#613AF5] border border-[#613AF5]/20 rounded-lg px-3 h-9 flex items-center justify-center font-semibold text-[12px]">
+              {filteredUsers.length} Users
             </div>
           </div>
 
@@ -772,159 +1054,101 @@ function UsersContent() {
             <div className="flex-grow overflow-x-auto min-h-0">
               <table className="w-full text-left border-collapse min-w-[800px]">
                 <thead>
-                  <tr className="border-b border-slate-200 text-slate-500 uppercase text-[12px] font-semibold tracking-wider bg-[#F8FAFC]">
-                    <th className="py-4 px-5 w-[50px]">
-                      <input
-                        type="checkbox"
-                        checked={
-                          paginatedUsers.length > 0 &&
-                          paginatedUsers.every((u) => selectedUserIds.includes(u.id))
-                        }
-                        onChange={(e) => {
-                          if (e.target.checked) {
-                            const pageIds = paginatedUsers.map((u) => u.id);
-                            setSelectedUserIds((prev) => Array.from(new Set([...prev, ...pageIds])));
-                          } else {
-                            const pageIds = new Set(paginatedUsers.map((u) => u.id));
-                            setSelectedUserIds((prev) => prev.filter((id) => !pageIds.has(id)));
-                          }
-                        }}
-                        className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer w-4 h-4"
-                      />
-                    </th>
-                    <th className="px-5 py-4 text-[12px] font-semibold text-slate-500 uppercase tracking-wider bg-[#F8FAFC]">User</th>
-                    <th className="px-5 py-4 text-[12px] font-semibold text-slate-500 uppercase tracking-wider bg-[#F8FAFC]">Role</th>
-                    <th className="px-5 py-4 text-[12px] font-semibold text-slate-500 uppercase tracking-wider bg-[#F8FAFC]">Department</th>
-                    <th className="px-5 py-4 text-[12px] font-semibold text-slate-500 uppercase tracking-wider bg-[#F8FAFC]">Email</th>
-                    <th className="px-5 py-4 text-[12px] font-semibold text-slate-500 uppercase tracking-wider bg-[#F8FAFC]">Phone</th>
-                    <th className="px-5 py-4 text-[12px] font-semibold text-slate-500 uppercase tracking-wider bg-[#F8FAFC] w-[100px]">Status</th>
-                    <th className="px-5 py-4 text-[12px] font-semibold text-slate-500 uppercase tracking-wider bg-[#F8FAFC] w-[150px]">Last Login</th>
-                    <th className="px-5 py-4 text-[12px] font-semibold text-slate-500 uppercase tracking-wider bg-[#F8FAFC] w-[80px] text-center">Actions</th>
+                  <tr className="border-b border-slate-200 text-slate-500 uppercase text-[11px] font-semibold tracking-wide bg-[#F8FAFC]">
+                    <th className="py-2.5 px-4 w-10 text-center rounded-tl-2xl">#</th>
+                    <th className="py-2.5 px-3 min-w-[160px]">User</th>
+                    <th className="py-2.5 px-3 min-w-[120px]">Role</th>
+                    <th className="py-2.5 px-3 min-w-[120px]">Department</th>
+                    <th className="py-2.5 px-3 min-w-[160px]">Email</th>
+                    <th className="py-2.5 px-3 min-w-[120px]">Phone</th>
+                    <th className="py-2.5 px-3 w-[88px]">Status</th>
+                    <th className="py-2.5 px-3 min-w-[120px]">Last Login</th>
+                    <th className="py-2.5 px-3 text-center w-[60px] rounded-tr-2xl">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 bg-white">
-                  {paginatedUsers.map((item) => (
+                <tbody className="divide-y divide-slate-100">
+                  {paginatedUsers.map((item, idx) => (
                     <tr 
                       key={item.id}
                       onClick={() => setViewPopupItem(item)}
-                      className="hover:bg-[#F8FAFC] transition-colors duration-150 cursor-pointer group"
+                      className="hover:bg-[#F8FAFC] transition-colors duration-150 cursor-pointer group text-[12px]"
                     >
-                      <td className="py-4 px-5" onClick={(e) => e.stopPropagation()}>
-                        <input
-                          type="checkbox"
-                          checked={selectedUserIds.includes(item.id)}
-                          onChange={(e) => {
-                            e.stopPropagation();
-                            if (e.target.checked) {
-                              setSelectedUserIds((prev) => [...prev, item.id]);
-                            } else {
-                              setSelectedUserIds((prev) => prev.filter((id) => id !== item.id));
-                            }
-                          }}
-                          className="rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer w-4 h-4"
-                        />
+                      <td className="py-3 px-4 text-center font-semibold text-slate-400" onClick={(e) => e.stopPropagation()}>
+                        {(currentPage - 1) * pageSize + idx + 1}
                       </td>
-                      <td className="px-5 py-4">
+                      <td className="px-3 py-3">
                         <div className="flex items-center gap-3">
                           <div className="w-9 h-9 rounded-full border overflow-hidden flex items-center justify-center flex-shrink-0">
-                            {item.avatar && item.avatar.length > 3 ? (
-                              <img src={item.avatar} alt={item.name} className="w-full h-full object-cover" />
+                            {getUserProfileImageUrl(item.avatar) ? (
+                              <img
+                                src={getUserProfileImageUrl(item.avatar)}
+                                alt={item.name}
+                                className="w-full h-full object-cover"
+                                onError={(e) => {
+                                  const target = e.currentTarget;
+                                  target.style.display = "none";
+                                  const parent = target.parentElement;
+                                  if (parent) {
+                                    const fallbackDiv = document.createElement("div");
+                                    fallbackDiv.className = `w-full h-full flex items-center justify-center font-bold text-[11px] ${getAvatarStyle(item.avatar)}`;
+                                    fallbackDiv.textContent = getCleanInitials(item.name, item.avatar);
+                                    parent.appendChild(fallbackDiv);
+                                  }
+                                }}
+                              />
                             ) : (
-                              <div className={`w-full h-full flex items-center justify-center font-bold text-[12px] ${getAvatarStyle(item.avatar)}`}>
+                              <div className={`w-full h-full flex items-center justify-center font-bold text-[11px] ${getAvatarStyle(item.avatar)}`}>
                                 {getCleanInitials(item.name, item.avatar)}
                               </div>
                             )}
                           </div>
                           <div className="min-w-0 leading-tight">
-                            <span className="text-[14px] font-semibold text-slate-800 block truncate group-hover:text-[#613AF5] transition-colors">{item.name}</span>
-                            <span className="text-[12px] text-slate-500 block truncate mt-0.5">{item.email}</span>
+                            <span className="text-[12px] font-semibold text-slate-800 block truncate group-hover:text-[#613AF5] transition-colors">{item.name}</span>
+                            <span className="text-[11px] text-slate-500 block truncate mt-0.5">{item.email}</span>
                           </div>
                         </div>
                       </td>
-                      <td className="px-5 py-4">
-                        <span className={`px-2.5 py-0.5 rounded-full text-[12px] font-medium border inline-block ${getRoleBadgeStyle(item.role)}`}>
+                      <td className="px-3 py-3">
+                        <span className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold border ${getRoleBadgeStyle(item.role)}`}>
                           {item.role}
                         </span>
                       </td>
-                      <td className="px-5 py-4 text-[14px] font-semibold text-slate-800">{item.department}</td>
-                      <td className="px-5 py-4 text-[14px] font-normal text-slate-655">{item.email}</td>
-                      <td className="px-5 py-4 text-[14px] font-medium text-slate-655">{item.phone}</td>
-                      <td className="px-5 py-4">
-                        <span className={`px-2.5 py-0.5 rounded-full text-[12px] font-medium border inline-block ${
+                      <td className="px-3 py-3 font-semibold text-slate-700">{item.department}</td>
+                      <td className="px-3 py-3 text-slate-500 font-medium">{item.email}</td>
+                      <td className="px-3 py-3 text-slate-500 font-medium">{item.phone}</td>
+                      <td className="px-3 py-3">
+                        <span className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
                           item.status === "Active"
-                            ? "bg-emerald-50 text-emerald-700 border-emerald-100"
-                            : "bg-rose-50 text-rose-700 border-rose-100"
+                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                            : "bg-rose-50 text-rose-700 border-rose-200"
                         }`}>
                           {item.status}
                         </span>
                       </td>
-                      <td className="px-5 py-4 text-[12px] text-slate-500 font-medium">{item.lastLogin}</td>
-                      <td className="px-5 py-4 text-center relative" onClick={(e) => e.stopPropagation()}>
+                      <td className="px-3 py-3 text-slate-500 font-medium">{item.lastLogin}</td>
+                      <td className="px-3 py-3 text-center relative" onClick={(e) => e.stopPropagation()}>
                           <div className="flex items-center justify-center">
                             <button 
-                              onClick={() => setActiveDropdownId(activeDropdownId === item.id ? null : item.id)}
-                              className="p-1.5 border border-slate-200/80 rounded-lg hover:bg-slate-50 text-slate-500 hover:text-slate-700 cursor-pointer shadow-xs bg-white"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                const btn = e.currentTarget as HTMLElement;
+                                if (menuOpenId === item.id) {
+                                  setMenuOpenId(null);
+                                } else {
+                                  openMenu(item.id, btn);
+                                }
+                              }}
+                              className={`p-1 border rounded-lg cursor-pointer bg-white transition-all ${menuOpenId === item.id ? "border-[#613AF5] text-[#613AF5] bg-violet-50/50" : "border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-700"}`}
                             >
-                              <MoreVertical className="w-4 h-4" />
+                              <MoreVertical className="w-3.5 h-3.5" />
                             </button>
-
-                            {activeDropdownId === item.id && (
-                              <>
-                                <div className="fixed inset-0 z-10" onClick={() => setActiveDropdownId(null)}></div>
-                                <div className="absolute right-4 top-10 bg-white border border-slate-150 rounded-xl shadow-lg p-1.5 z-20 w-36 text-left space-y-0.5 animate-in fade-in slide-in-from-top-2 duration-150">
-                                  <button 
-                                    onClick={() => {
-                                      setViewPopupItem(item);
-                                      setActiveDropdownId(null);
-                                    }}
-                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
-                                  >
-                                    <Eye className="w-4 h-4 text-slate-400" /> View
-                                  </button>
-                                  <button 
-                                    onClick={() => {
-                                      setEditPopupItem({ ...item });
-                                      setActiveDropdownId(null);
-                                    }}
-                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
-                                  >
-                                    <Pencil className="w-4 h-4 text-slate-400" /> Edit
-                                  </button>
-                                  <button 
-                                    onClick={async () => {
-                                      try {
-                                        const { error } = await supabase.from("users").delete().eq("id", item.id);
-                                        if (error) throw error;
-                                        setUsers((prev) => prev.filter((u) => u.id !== item.id));
-                                        addToast(`Deleted user ${item.id}`, "success");
-                                      } catch (err: any) {
-                                        addToast(`Error deleting user: ${err.message}`, "error");
-                                      }
-                                      setActiveDropdownId(null);
-                                    }}
-                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
-                                  >
-                                    <Trash2 className="w-4 h-4 text-rose-450" /> Delete
-                                  </button>
-                                  <button 
-                                    onClick={() => {
-                                      addToast(`Downloading PDF report for ${item.id}`, "success");
-                                      setActiveDropdownId(null);
-                                    }}
-                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
-                                  >
-                                    <FileText className="w-4 h-4 text-slate-400" /> Download PDF
-                                  </button>
-                                </div>
-                              </>
-                            )}
                           </div>
                         </td>
                     </tr>
                   ))}
                   {paginatedUsers.length === 0 && (
                     <tr>
-                      <td colSpan={9} className="text-center py-12 text-slate-400 font-semibold text-[14px]">
+                      <td colSpan={9} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
                         No system users found matching filters.
                       </td>
                     </tr>
@@ -934,44 +1158,47 @@ function UsersContent() {
             </div>
 
             {/* PAGINATOR CONTROLS */}
-            <div className="p-4 border-t border-slate-150 bg-[#F8FAFC] flex justify-between items-center flex-shrink-0">
-              <span className="text-[13px] text-slate-500 font-medium">
-                Showing {filteredUsers.length === 0 ? 0 : (currentPage - 1) * pageSize + 1} to {Math.min(currentPage * pageSize, filteredUsers.length)} of {filteredUsers.length} users
+            <div className="flex items-center justify-between px-4 py-2.5 border-t border-slate-100 bg-[#F8FAFC] rounded-b-2xl flex-shrink-0">
+              <span className="text-[12px] font-semibold text-slate-500">
+                Showing {filteredUsers.length === 0 ? 0 : (currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, filteredUsers.length)} of {filteredUsers.length} users
               </span>
 
-              <div className="flex items-center gap-4">
+              <div className="flex items-center gap-3">
                 <div className="flex items-center gap-1.5">
                   <button
                     disabled={currentPage === 1}
                     onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
                     className="p-2 border border-slate-200 bg-white rounded-xl hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors shadow-xs"
                   >
-                    <ChevronLeft className="w-4 h-4 text-slate-655" />
+                    <ChevronLeft className="w-4 h-4 text-slate-600" />
                   </button>
 
-                  {getPaginatorRange().map((p, idx) => (
-                    <button
-                      key={idx}
-                      disabled={p === "..."}
-                      onClick={() => typeof p === "number" && setCurrentPage(p)}
-                      className={`px-3 py-1 rounded-xl text-[13px] font-semibold transition-all ${
-                        p === currentPage
-                          ? "bg-[#613AF5] text-white shadow-xs"
-                          : p === "..."
-                          ? "text-slate-400 cursor-default"
-                          : "text-slate-655 bg-white border border-slate-200 hover:bg-slate-50 cursor-pointer shadow-xs"
-                      }`}
-                    >
-                      {p}
-                    </button>
-                  ))}
+                  <div className="flex items-center gap-1">
+                    {getPaginatorRange().map((p, idx) => (
+                      p === "..." ? (
+                        <span key={idx} className="text-slate-400 text-[10px] font-bold px-0.5">...</span>
+                      ) : (
+                        <button
+                          key={idx}
+                          onClick={() => typeof p === "number" && setCurrentPage(p)}
+                          className={`w-7 h-7 rounded-lg text-[11px] font-extrabold flex items-center justify-center cursor-pointer transition-colors ${
+                            p === currentPage
+                              ? "bg-violet-600 text-white shadow-md shadow-violet-100"
+                              : "text-slate-500 hover:bg-slate-100"
+                          }`}
+                        >
+                          {p}
+                        </button>
+                      )
+                    ))}
+                  </div>
 
                   <button
                     disabled={currentPage === totalPages}
                     onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
                     className="p-2 border border-slate-200 bg-white rounded-xl hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors shadow-xs"
                   >
-                    <ChevronRight className="w-4 h-4 text-slate-655" />
+                    <ChevronRight className="w-4 h-4 text-slate-600" />
                   </button>
                 </div>
 
@@ -981,7 +1208,7 @@ function UsersContent() {
                     setPageSize(Number(e.target.value));
                     setCurrentPage(1);
                   }}
-                  className="h-10 bg-white border border-slate-200 rounded-xl px-2.5 text-[13px] font-medium text-slate-655 focus:outline-none cursor-pointer hover:bg-slate-50 transition-colors shadow-xs"
+                  className="h-8 bg-white border border-slate-200 rounded-lg px-2 text-[11px] font-semibold text-slate-500 focus:outline-none cursor-pointer hover:bg-slate-50 transition-colors shadow-xs"
                 >
                   <option value={5}>5 / page</option>
                   <option value={10}>10 / page</option>
@@ -1001,599 +1228,677 @@ function UsersContent() {
         </div>
       ) : (
         /* ==================== ADD NEW USER FORM VIEW ==================== */
-        <div className="flex flex-col flex-grow bg-[#f8fafc]">
+        <div className="flex-1 bg-slate-50/40 flex flex-col relative font-sans min-h-screen">
+          {/* Centered Workspace Container */}
+          <div className="max-w-4xl mx-auto w-full flex flex-col gap-4 p-4 lg:p-6 text-[13px] text-slate-700">
 
-          {/* HEADER ACTION BAR */}
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 px-6 py-5 bg-white border-b border-slate-200 shadow-sm flex-shrink-0">
-            <div className="min-w-0">
-              <nav className="flex items-center gap-1 mb-2">
-                <button
-                  type="button"
-                  onClick={() => setViewMode("list")}
-                  className="text-[13px] font-semibold text-[#613AF5] hover:text-[#4f2de8] transition-colors cursor-pointer"
-                >
-                  Users
-                </button>
-                <span className="text-slate-400 text-[13px] mx-0.5">/</span>
-                <span className="text-[13px] font-semibold text-slate-500">Add User</span>
-              </nav>
-              <h1 className="text-[24px] font-bold text-[#07104d] leading-[1.25] tracking-tight">Add User</h1>
-              <p className="text-[14px] font-normal text-slate-500 mt-1">Create a new user and configure access.</p>
+            {/* HEADER ACTION BAR */}
+            <div className="flex justify-between items-center flex-shrink-0 mb-2">
+              <div>
+                <div className="flex items-center gap-1.5 text-slate-400 font-bold text-[9px] uppercase tracking-wider text-left">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode("list")}
+                    className="hover:text-[#613AF5] cursor-pointer transition-colors"
+                  >
+                    Users
+                  </button>
+                  <span>&gt;</span>
+                  <span className="text-slate-500 font-extrabold">Add User</span>
+                </div>
+                <h1 className="text-[20px] font-bold text-slate-800 leading-none mt-1 text-left">Add User</h1>
+                <p className="text-[12px] text-slate-400 font-semibold mt-1 tracking-wide text-left">
+                  {currentStep === 4
+                    ? "Review the user configuration details before saving."
+                    : "Create a new user and configure access permissions."}
+                </p>
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                setFormName("");
-                setFormEmail("");
-                setFormPhone("");
-                setFormPassword("");
-                setFormConfirmPassword("");
-                setProfileImageFile(null);
-                setProfileImagePreview("");
-                setCurrentStep(1);
-                setViewMode("list");
-              }}
-              className="h-10 px-5 border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold rounded-xl cursor-pointer transition-colors shadow-sm text-[14px] self-end sm:self-center"
-            >
-              Cancel
-            </button>
-          </div>
 
-          {/* STEP PROGRESS NAVIGATION */}
-          <div className="bg-white border-b border-slate-200 px-6 py-4 flex-shrink-0">
-            <div className="max-w-4xl mx-auto flex items-center justify-between gap-2 overflow-x-auto py-1 scrollbar-thin">
+            {/* Step Indicator */}
+            <div className="flex items-center justify-between w-full mb-2 bg-white border border-slate-200/60 p-4 rounded-xl shadow-xs">
               {[
-                { step: 1, label: "Basic Information" },
-                { step: 2, label: "Role & Department" },
-                { step: 3, label: "Permissions" },
-                { step: 4, label: "Review & Confirm" }
-              ].map((item, idx) => {
-                const isCompleted = currentStep > item.step;
-                const isActive = currentStep === item.step;
+                { num: 1, label: "Basic Info" },
+                { num: 2, label: "Role & Dept" },
+                { num: 3, label: "Permissions" },
+                { num: 4, label: "Preview" }
+              ].map((s, idx, arr) => {
+                const isCompleted = currentStep > s.num;
+                const isActive = currentStep === s.num;
                 return (
-                  <React.Fragment key={item.step}>
-                    {idx > 0 && (
-                      <div className={`h-0.5 w-12 flex-shrink-0 ${isCompleted ? 'bg-emerald-500' : 'bg-slate-100'}`} />
-                    )}
-                    <div className="flex items-center gap-2 flex-shrink-0">
-                      <div className={`w-6 h-6 rounded-full flex items-center justify-center font-bold text-[11px] border transition-all ${
-                        isCompleted
-                          ? "bg-emerald-50 border-emerald-200 text-emerald-600"
-                          : isActive
-                          ? "bg-[#613AF5]/15 border-[#613AF5]/30 text-[#613AF5]"
-                          : "bg-slate-50 border-slate-200 text-slate-400"
+                  <React.Fragment key={s.num}>
+                    <div 
+                      onClick={() => {
+                        if (s.num < currentStep) {
+                          setCurrentStep(s.num);
+                        }
+                      }}
+                      className={`flex items-center gap-2 text-left ${s.num < currentStep ? "cursor-pointer hover:opacity-80" : ""}`}
+                    >
+                      <div className={`w-7 h-7 rounded-lg flex items-center justify-center text-[12px] font-bold border transition-colors ${
+                        isActive
+                          ? "bg-[#613AF5] text-white border-[#613AF5]"
+                          : isCompleted
+                          ? "bg-emerald-50 text-emerald-600 border-emerald-200"
+                          : "bg-slate-50 text-slate-400 border-slate-200"
                       }`}>
-                        {isCompleted ? <Check className="w-3.5 h-3.5" /> : item.step}
+                        {isCompleted ? "✓" : s.num}
                       </div>
-                      <span className={`text-[13px] font-semibold ${isActive ? "text-[#613AF5]" : isCompleted ? "text-emerald-700" : "text-slate-400"}`}>
-                        {item.label}
+                      <span className={`text-[13px] font-semibold hidden sm:inline ${
+                        isActive
+                          ? "text-slate-800"
+                          : isCompleted
+                          ? "text-emerald-600"
+                          : "text-slate-400"
+                      }`}>
+                        {s.label}
                       </span>
                     </div>
+                    {idx < arr.length - 1 && (
+                      <div className={`flex-1 h-0.5 mx-2 md:mx-4 ${
+                        isCompleted ? "bg-emerald-200" : "bg-slate-100"
+                      }`} />
+                    )}
                   </React.Fragment>
                 );
               })}
             </div>
-          </div>
 
-          {/* WIZARD CONTENT AREA */}
-          <div className="max-w-4xl mx-auto p-6 w-full flex-grow">
-            <div className="space-y-6">
+            {/* Form Card Body */}
+            <div className="bg-white border border-slate-200/60 rounded-2xl p-6 flex flex-col shadow-sm text-[12px] font-bold text-slate-500">
 
               {/* STEP 1: BASIC INFORMATION */}
               {currentStep === 1 && (
-                <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
-                  <div className="flex items-center gap-2.5 px-6 py-4 border-b border-slate-100">
-                    <User className="w-4.5 h-4.5 text-[#613AF5]" />
-                    <h3 className="text-[15px] font-semibold text-slate-800">1. Basic Information</h3>
+                <div className="space-y-6 text-left">
+                  <div>
+                    <h3 className="text-[16px] font-bold text-slate-800">1. Basic Information</h3>
+                    <p className="text-[12px] text-slate-500 mt-1 font-semibold">Provide user identity details, contact info, and profile photo.</p>
                   </div>
-                  <div className="p-6 space-y-4">
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                      <div className="space-y-1.5">
-                        <label className="text-[13px] font-medium text-slate-700">Full Name <span className="text-rose-500">*</span></label>
-                        <input
-                          type="text"
-                          placeholder="Enter user full name"
-                          value={formName}
-                          onChange={(e) => setFormName(e.target.value)}
-                          className="w-full h-[42px] bg-white border border-slate-200 rounded-xl px-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] transition-colors"
-                          required
-                        />
-                        <p className="text-[11px] text-slate-400 font-normal">Please enter the user&apos;s full name.</p>
+
+                  {/* PROFILE IMAGE UPLOAD */}
+                  <div className="flex items-center gap-4 bg-slate-50/50 p-3 rounded-xl border border-slate-150 mb-4 font-sans">
+                    <div className="relative w-16 h-16 rounded-full overflow-hidden bg-slate-100 border border-slate-200 flex items-center justify-center flex-shrink-0 cursor-pointer group">
+                      {profileImagePreview ? (
+                        <img src={profileImagePreview} alt="Uploaded Avatar" className="w-full h-full object-cover rounded-full" />
+                      ) : (
+                        <Upload className="w-5 h-5 text-slate-400" />
+                      )}
+                      <div className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-[9px] font-bold">
+                        Upload
                       </div>
-                      <div className="space-y-1.5">
-                        <label className="text-[13px] font-medium text-slate-700">Email Address <span className="text-rose-500">*</span></label>
-                        <input
-                          type="email"
-                          placeholder="Enter email address"
-                          value={formEmail}
-                          onChange={(e) => setFormEmail(e.target.value)}
-                          className="w-full h-[42px] bg-white border border-slate-200 rounded-xl px-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] transition-colors"
-                          required
-                        />
-                        <p className="text-[11px] text-slate-400 font-normal">Portal login credentials will be dispatched here.</p>
-                      </div>
-                      <div className="space-y-1.5">
-                        <label className="text-[13px] font-medium text-slate-700">Phone Number <span className="text-rose-500">*</span></label>
-                        <div className="flex gap-2">
-                          <select
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) {
+                            if (file.size > 5 * 1024 * 1024) {
+                              addToast("Image size must be less than 5MB.", "warning");
+                              return;
+                            }
+                            setProfileImageFile(file);
+                            setProfileImagePreview(URL.createObjectURL(file));
+                            addToast("Profile picture selected successfully!", "success");
+                          }
+                        }}
+                        className="absolute inset-0 opacity-0 cursor-pointer"
+                      />
+                    </div>
+                    <div className="leading-tight">
+                      <p className="text-slate-800 font-extrabold text-[12px]">Profile Picture</p>
+                      <p className="text-slate-400 font-semibold text-[10px] mt-0.5">PNG, JPG up to 5MB. Click to upload.</p>
+                      {profileImagePreview && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setProfileImagePreview("");
+                            setProfileImageFile(null);
+                            addToast("Profile picture removed.", "info");
+                          }}
+                          className="text-rose-500 font-bold text-[9px] hover:underline mt-1 block"
+                        >
+                          Remove Photo
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                    <div className="flex flex-col gap-1.5">
+                      <label className="text-[13px] font-semibold text-slate-700">Full Name <span className="text-rose-500">*</span></label>
+                      <input
+                        type="text"
+                        placeholder="Enter full name"
+                        value={formName}
+                        onChange={(e) => {
+                          setFormName(e.target.value);
+                          if (formErrors.name) setFormErrors(prev => { const copy = { ...prev }; delete copy.name; return copy; });
+                        }}
+                        className={`w-full h-[42px] bg-white border rounded-xl px-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 transition-colors ${
+                          formErrors.name
+                            ? "border-rose-500 focus:ring-rose-500/20 focus:border-rose-500"
+                            : "border-slate-200 focus:ring-[#613AF5]/20 focus:border-[#613AF5]"
+                        }`}
+                      />
+                      {formErrors.name && (
+                        <span className="text-rose-500 text-[10px] block mt-1 font-bold">{formErrors.name}</span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-col gap-1.5">
+                      <label className="text-[13px] font-semibold text-slate-700">Email Address <span className="text-rose-500">*</span></label>
+                      <input
+                        type="email"
+                        placeholder="Enter email address"
+                        value={formEmail}
+                        onChange={(e) => {
+                          setFormEmail(e.target.value);
+                          if (formErrors.email) setFormErrors(prev => { const copy = { ...prev }; delete copy.email; return copy; });
+                        }}
+                        className={`w-full h-[42px] bg-white border rounded-xl px-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 transition-colors ${
+                          formErrors.email
+                            ? "border-rose-500 focus:ring-rose-500/20 focus:border-rose-500"
+                            : "border-slate-200 focus:ring-[#613AF5]/20 focus:border-[#613AF5]"
+                        }`}
+                      />
+                      {formErrors.email && (
+                        <span className="text-rose-500 text-[10px] block mt-1 font-bold">{formErrors.email}</span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                    <div className="flex flex-col gap-1.5">
+                      <label className="text-[13px] font-semibold text-slate-700">Phone Number <span className="text-rose-500">*</span></label>
+                      <div className="flex gap-2 items-start">
+                        <div className="w-[100px] flex-shrink-0">
+                          <EduSelect
                             value={formCountryCode}
-                            onChange={(e) => setFormCountryCode(e.target.value)}
-                            className="h-[42px] bg-white border border-slate-200 rounded-xl px-2.5 text-[14px] text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] cursor-pointer transition-colors"
-                          >
-                            <option value="+91">+91</option>
-                            <option value="+1">+1</option>
-                            <option value="+44">+44</option>
-                          </select>
+                            onChange={(val) => setFormCountryCode(val)}
+                            options={[
+                              { value: "+91", label: "+91" },
+                              { value: "+1", label: "+1" },
+                              { value: "+44", label: "+44" },
+                              { value: "+971", label: "+971" }
+                            ]}
+                          />
+                        </div>
+                        <div className="flex-1 min-w-0">
                           <input
                             type="tel"
                             placeholder="Phone number"
                             value={formPhone}
-                            onChange={(e) => setFormPhone(e.target.value)}
-                            className="flex-grow h-[42px] bg-white border border-slate-200 rounded-xl px-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] transition-colors"
-                            required
+                            onChange={(e) => {
+                              setFormPhone(e.target.value.replace(/\D/g, ""));
+                              if (formErrors.phone) setFormErrors(prev => { const copy = { ...prev }; delete copy.phone; return copy; });
+                            }}
+                            className={`w-full h-[42px] bg-white border rounded-xl px-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 transition-colors ${
+                              formErrors.phone
+                                ? "border-rose-500 focus:ring-rose-550/20 focus:border-rose-500"
+                                : "border-slate-200 focus:ring-[#613AF5]/20 focus:border-[#613AF5]"
+                            }`}
                           />
                         </div>
                       </div>
+                      {formErrors.phone && (
+                        <span className="text-rose-500 text-[10px] block mt-1 font-bold">{formErrors.phone}</span>
+                      )}
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                      <div className="space-y-1.5">
-                        <label className="text-[13px] font-medium text-slate-700">Status <span className="text-rose-500">*</span></label>
-                        <select
-                          value={formStatus}
-                          onChange={(e) => setFormStatus(e.target.value as any)}
-                          className="w-full h-[42px] bg-white border border-slate-200 rounded-xl px-3.5 text-[14px] text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] cursor-pointer transition-colors"
-                        >
-                          <option value="Active">Active</option>
-                          <option value="Inactive">Inactive</option>
-                        </select>
-                      </div>
-                      <div className="space-y-1.5">
-                        <label className="text-[13px] font-medium text-slate-700">Date of Joining <span className="text-rose-500">*</span></label>
-                        <input
-                          type="date"
-                          value={formDateOfJoining}
-                          onChange={(e) => setFormDateOfJoining(e.target.value)}
-                          className="w-full h-[42px] bg-white border border-slate-200 rounded-xl px-3.5 text-[14px] text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] cursor-pointer transition-colors"
-                          required
-                        />
-                      </div>
-                      <div className="space-y-1.5">
-                        <label className="text-[13px] font-medium text-slate-700 block">Profile Picture</label>
-                        <div className="flex items-center gap-3">
-                          <div className="w-12 h-12 rounded-xl border border-slate-200 overflow-hidden bg-slate-50 flex items-center justify-center flex-shrink-0 shadow-sm">
-                            {profileImagePreview ? (
-                              <img src={profileImagePreview} alt="Preview" className="w-full h-full object-cover" />
-                            ) : (
-                              <User className="w-5 h-5 text-slate-400" />
-                            )}
-                          </div>
-                          <div className="flex flex-col gap-1">
-                            <div className="flex gap-2">
-                              <label className="px-3 py-1.5 bg-[#613AF5] hover:bg-[#4f2de8] text-white text-[12px] font-semibold rounded-xl cursor-pointer transition-colors shadow-sm">
-                                Upload Photo
-                                <input
-                                  type="file"
-                                  accept="image/jpeg,image/png,image/webp"
-                                  className="hidden"
-                                  onChange={(e) => {
-                                    const file = e.target.files?.[0];
-                                    if (file) {
-                                      if (file.size > 5 * 1024 * 1024) {
-                                        addToast("Image size must be less than 5 MB", "warning");
-                                        return;
-                                      }
-                                      setProfileImageFile(file);
-                                      setProfileImagePreview(URL.createObjectURL(file));
-                                    }
-                                  }}
-                                />
-                              </label>
-                              {profileImagePreview && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setProfileImageFile(null);
-                                    setProfileImagePreview("");
-                                  }}
-                                  className="px-3 py-1.5 border border-slate-200 hover:bg-slate-50 text-slate-655 text-[12px] font-semibold rounded-xl cursor-pointer transition-colors shadow-sm"
-                                >
-                                  Remove
-                                </button>
-                              )}
-                            </div>
-                            <span className="text-[10px] text-slate-400 font-medium">Max 5MB</span>
-                          </div>
-                        </div>
-                      </div>
+                    <div className="flex flex-col gap-1.5">
+                      <label className="text-[13px] font-semibold text-slate-700">Status <span className="text-rose-500">*</span></label>
+                      <EduSelect
+                        value={formStatus}
+                        onChange={(val) => setFormStatus(val as any)}
+                        options={[
+                          { value: "Active", label: "Active" },
+                          { value: "Inactive", label: "Inactive" }
+                        ]}
+                      />
                     </div>
+                  </div>
 
-                    <div className="flex justify-end pt-4 border-t border-slate-100">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (!formName.trim()) {
-                            addToast("Please enter Full Name", "warning");
-                            return;
-                          }
-                          if (!formEmail.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formEmail.trim())) {
-                            addToast("Please enter a valid Email Address", "warning");
-                            return;
-                          }
-                          if (!formPhone.trim()) {
-                            addToast("Please enter Phone Number", "warning");
-                            return;
-                          }
-                          setCurrentStep(2);
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                    <div className="flex flex-col gap-1.5">
+                      <label className="text-[13px] font-semibold text-slate-700">Date of Joining <span className="text-rose-500">*</span></label>
+                      <input
+                        type="date"
+                        value={formDateOfJoining}
+                        onChange={(e) => {
+                          setFormDateOfJoining(e.target.value);
+                          if (formErrors.dateOfJoining) setFormErrors(prev => { const copy = { ...prev }; delete copy.dateOfJoining; return copy; });
                         }}
-                        className="px-5 h-10 bg-[#613AF5] hover:bg-[#4f2de8] text-white font-semibold rounded-xl cursor-pointer transition-colors shadow-sm flex items-center gap-1 text-[14px]"
-                      >
-                        Next step
-                      </button>
+                        className={`w-full h-[42px] bg-white border rounded-xl px-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 transition-colors ${
+                          formErrors.dateOfJoining
+                            ? "border-rose-500 focus:ring-rose-550/20 focus:border-rose-500"
+                            : "border-slate-200 focus:ring-[#613AF5]/20 focus:border-[#613AF5]"
+                        }`}
+                      />
+                      {formErrors.dateOfJoining && (
+                        <span className="text-rose-500 text-[10px] block mt-1 font-bold">{formErrors.dateOfJoining}</span>
+                      )}
                     </div>
+                  </div>
+
+                  <div className="flex justify-end gap-3 pt-5 border-t border-slate-100 mt-6">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFormName("");
+                        setFormEmail("");
+                        setFormPhone("");
+                        setFormPassword("");
+                        setFormConfirmPassword("");
+                        setProfileImageFile(null);
+                        setProfileImagePreview("");
+                        setCurrentStep(1);
+                        setViewMode("list");
+                      }}
+                      className="h-10 px-5 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold rounded-xl text-[13px] shadow-xs cursor-pointer transition-all active:scale-95 flex items-center justify-center"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (validateStep(1)) {
+                          setCurrentStep(2);
+                        }
+                      }}
+                      className="h-10 px-6 bg-[#613AF5] hover:bg-[#4f2de8] text-white font-semibold rounded-xl text-[13px] shadow-sm hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center justify-center cursor-pointer"
+                    >
+                      Next Step
+                    </button>
                   </div>
                 </div>
               )}
 
               {/* STEP 2: ROLE & DEPARTMENT */}
               {currentStep === 2 && (
-                <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
-                  <div className="flex items-center gap-2.5 px-6 py-4 border-b border-slate-100">
-                    <Briefcase className="w-4.5 h-4.5 text-[#613AF5]" />
-                    <h3 className="text-[15px] font-semibold text-slate-800">2. Role &amp; Department</h3>
+                <div className="space-y-6 text-left">
+                  <div>
+                    <h3 className="text-[16px] font-bold text-slate-800">2. Role &amp; Department</h3>
+                    <p className="text-[12px] text-slate-500 mt-1 font-semibold">Specify role assignment, reporting flow, and set credentials.</p>
                   </div>
-                  <div className="p-6 space-y-5">
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                      <div className="space-y-1.5">
-                        <label className="text-[13px] font-medium text-slate-700">Role <span className="text-rose-500">*</span></label>
-                        <select
-                          value={formRole}
-                          onChange={(e) => setFormRole(e.target.value as any)}
-                          className="w-full h-[42px] bg-white border border-slate-200 rounded-xl px-3.5 text-[14px] text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] cursor-pointer transition-colors"
-                          required
-                        >
-                          <option value="Telecaller">Telecaller</option>
-                          <option value="Counsellor">Counsellor</option>
-                          <option value="Senior Counsellor">Senior Counsellor</option>
-                          <option value="Team Lead">Team Lead</option>
-                          <option value="Marketing Executive">Marketing Executive</option>
-                          <option value="Admission Manager">Admission Manager</option>
-                          <option value="Super Admin">Super Admin</option>
-                        </select>
-                      </div>
-                      <div className="space-y-1.5">
-                        <label className="text-[13px] font-medium text-slate-700">Department <span className="text-rose-500">*</span></label>
-                        <select
-                          value={formDept}
-                          onChange={(e) => setFormDept(e.target.value as any)}
-                          className="w-full h-[42px] bg-white border border-slate-200 rounded-xl px-3.5 text-[14px] text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] cursor-pointer transition-colors"
-                          required
-                        >
-                          <option value="Admissions">Admissions</option>
-                          <option value="MBA Programs">MBA Programs</option>
-                          <option value="Engineering">Engineering</option>
-                          <option value="Marketing">Marketing</option>
-                          <option value="IT">IT</option>
-                          <option value="BBA Programs">BBA Programs</option>
-                        </select>
-                      </div>
-                      <div className="space-y-1.5">
-                        <label className="text-[13px] font-medium text-slate-700">Reporting To</label>
-                        <input
-                          type="text"
-                          placeholder="e.g. Senior Manager Name"
-                          value={formReportingTo}
-                          onChange={(e) => setFormReportingTo(e.target.value)}
-                          className="w-full h-[42px] bg-white border border-slate-200 rounded-xl px-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] transition-colors"
-                        />
-                      </div>
-                    </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div className="space-y-1.5">
-                        <label className="text-[13px] font-medium text-slate-700">Campus Location <span className="text-rose-500">*</span></label>
-                        <select
-                          value={formCampus}
-                          onChange={(e) => setFormCampus(e.target.value)}
-                          className="w-full h-[42px] bg-white border border-slate-200 rounded-xl px-3.5 text-[14px] text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] cursor-pointer transition-colors"
-                          required
-                        >
-                          <option value="Main Campus">Main Campus</option>
-                          <option value="South Campus">South Campus</option>
-                          <option value="North Campus">North Campus</option>
-                        </select>
-                      </div>
-                      <div className="space-y-1.5">
-                        <label className="text-[13px] font-medium text-slate-700">Program Access</label>
-                        <select
-                          value={formProgramAccess}
-                          onChange={(e) => setFormProgramAccess(e.target.value)}
-                          className="w-full h-[42px] bg-white border border-slate-200 rounded-xl px-3.5 text-[14px] text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] cursor-pointer transition-colors"
-                        >
-                          <option value="All Programs">All Programs</option>
-                          <option value="MBA Only">MBA Only</option>
-                          <option value="Engineering Only">Engineering Only</option>
-                        </select>
-                      </div>
-                    </div>
-
-                    <div className="border-t border-slate-100 pt-4 space-y-3">
-                      <h4 className="text-[14px] font-semibold text-slate-800 flex items-center gap-1.5">
-                        <Key className="w-4 h-4 text-slate-400" /> Portal Login Credentials
-                      </h4>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div className="space-y-1.5">
-                          <label className="text-[13px] font-medium text-slate-700">Login Password</label>
-                          <input
-                            type="password"
-                            placeholder="Set secure password"
-                            value={formPassword}
-                            onChange={(e) => setFormPassword(e.target.value)}
-                            className="w-full h-[42px] bg-white border border-slate-200 rounded-xl px-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] transition-colors"
-                          />
-                          <p className="text-[11px] text-slate-400 font-normal">Minimum length of 6 characters required.</p>
-                        </div>
-                        <div className="space-y-1.5">
-                          <label className="text-[13px] font-medium text-slate-700">Confirm Password</label>
-                          <input
-                            type="password"
-                            placeholder="Re-enter password"
-                            value={formConfirmPassword}
-                            onChange={(e) => setFormConfirmPassword(e.target.value)}
-                            className="w-full h-[42px] bg-white border border-slate-200 rounded-xl px-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] transition-colors"
-                          />
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex justify-between items-center pt-4 border-t border-slate-100">
-                      <button
-                        type="button"
-                        onClick={() => setCurrentStep(1)}
-                        className="h-10 px-5 border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold rounded-xl cursor-pointer transition-colors shadow-sm text-[14px]"
-                      >
-                        Previous
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (formPassword || formConfirmPassword) {
-                            if (formPassword.trim().length < 6) {
-                              addToast("Password must be at least 6 characters long", "warning");
-                              return;
-                            }
-                            if (formPassword !== formConfirmPassword) {
-                              addToast("Passwords do not match", "warning");
-                              return;
-                            }
-                          }
-                          setCurrentStep(3);
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                    <div className="flex flex-col gap-1.5">
+                      <label className="text-[13px] font-semibold text-slate-700">Role <span className="text-rose-500">*</span></label>
+                      <EduSelect
+                        value={formRole}
+                        onChange={(val) => {
+                          setFormRole(val as any);
+                          if (formErrors.role) setFormErrors(prev => { const copy = { ...prev }; delete copy.role; return copy; });
                         }}
-                        className="px-5 h-10 bg-[#613AF5] hover:bg-[#4f2de8] text-white font-semibold rounded-xl cursor-pointer transition-colors shadow-sm flex items-center gap-1 text-[14px]"
-                      >
-                        Next step
-                      </button>
+                        options={[
+                          { value: "Telecaller", label: "Telecaller" },
+                          { value: "Counsellor", label: "Counsellor" },
+                          { value: "Senior Counsellor", label: "Senior Counsellor" },
+                          { value: "Team Lead", label: "Team Lead" },
+                          { value: "Marketing Executive", label: "Marketing Executive" },
+                          { value: "Admission Manager", label: "Admission Manager" },
+                          { value: "Super Admin", label: "Super Admin" }
+                        ]}
+                      />
                     </div>
+
+                    <div className="flex flex-col gap-1.5">
+                      <label className="text-[13px] font-semibold text-slate-700">Department <span className="text-rose-500">*</span></label>
+                      <EduSelect
+                        value={formDept}
+                        onChange={(val) => {
+                          setFormDept(val as any);
+                          if (formErrors.department) setFormErrors(prev => { const copy = { ...prev }; delete copy.department; return copy; });
+                        }}
+                        options={[
+                          { value: "Admissions", label: "Admissions" },
+                          { value: "MBA Programs", label: "MBA Programs" },
+                          { value: "Engineering", label: "Engineering" },
+                          { value: "Marketing", label: "Marketing" },
+                          { value: "IT", label: "IT" },
+                          { value: "BBA Programs", label: "BBA Programs" }
+                        ]}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                    <div className="flex flex-col gap-1.5">
+                      <label className="text-[13px] font-semibold text-slate-700">Reporting Manager <span className="text-rose-500">*</span></label>
+                      <EduSelect
+                        value={formReportingTo}
+                        onChange={(val) => {
+                          setFormReportingTo(val);
+                          if (formErrors.reportingTo) setFormErrors(prev => { const copy = { ...prev }; delete copy.reportingTo; return copy; });
+                        }}
+                        placeholder="Select a reporting manager..."
+                        error={formErrors.reportingTo}
+                        options={managerOptions}
+                      />
+                    </div>
+
+                    <div className="flex flex-col gap-1.5">
+                      <label className="text-[13px] font-semibold text-slate-700">Campus Location <span className="text-rose-500">*</span></label>
+                      <EduSelect
+                        value={formCampus}
+                        onChange={(val) => {
+                          setFormCampus(val);
+                          if (formErrors.campus) setFormErrors(prev => { const copy = { ...prev }; delete copy.campus; return copy; });
+                        }}
+                        options={[
+                          { value: "Main Campus", label: "Main Campus" },
+                          { value: "South Campus", label: "South Campus" },
+                          { value: "North Campus", label: "North Campus" }
+                        ]}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                    <div className="flex flex-col gap-1.5">
+                      <label className="text-[13px] font-semibold text-slate-700">Program Access <span className="text-rose-500">*</span></label>
+                      <EduSelect
+                        value={formProgramAccess}
+                        onChange={(val) => {
+                          setFormProgramAccess(val);
+                          if (formErrors.programAccess) setFormErrors(prev => { const copy = { ...prev }; delete copy.programAccess; return copy; });
+                        }}
+                        options={[
+                          { value: "All Programs", label: "All Programs" },
+                          { value: "MBA Only", label: "MBA Only" },
+                          { value: "Engineering Only", label: "Engineering Only" }
+                        ]}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="border-t border-slate-100 pt-6 space-y-4">
+                    <h4 className="text-[14px] font-bold text-slate-800">Credentials</h4>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                      <div className="flex flex-col gap-1.5">
+                        <label className="text-[13px] font-semibold text-slate-700">Login Password</label>
+                        <input
+                          type="password"
+                          placeholder="Set secure password"
+                          value={formPassword}
+                          onChange={(e) => {
+                            setFormPassword(e.target.value);
+                            if (formErrors.password) setFormErrors(prev => { const copy = { ...prev }; delete copy.password; return copy; });
+                          }}
+                          className={`w-full h-[42px] bg-white border rounded-xl px-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 transition-colors ${
+                            formErrors.password
+                              ? "border-rose-500 focus:ring-rose-500/20 focus:border-rose-500"
+                              : "border-slate-200 focus:ring-[#613AF5]/20 focus:border-[#613AF5]"
+                          }`}
+                        />
+                        {formErrors.password ? (
+                          <span className="text-rose-500 text-[10px] block mt-1 font-bold">{formErrors.password}</span>
+                        ) : (
+                          <span className="text-slate-400 text-[10px] block mt-1 font-normal">Minimum length of 6 characters required.</span>
+                        )}
+                      </div>
+
+                      <div className="flex flex-col gap-1.5">
+                        <label className="text-[13px] font-semibold text-slate-700">Confirm Password</label>
+                        <input
+                          type="password"
+                          placeholder="Re-enter password"
+                          value={formConfirmPassword}
+                          onChange={(e) => {
+                            setFormConfirmPassword(e.target.value);
+                            if (formErrors.confirmPassword) setFormErrors(prev => { const copy = { ...prev }; delete copy.confirmPassword; return copy; });
+                          }}
+                          className={`w-full h-[42px] bg-white border rounded-xl px-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 transition-colors ${
+                            formErrors.confirmPassword
+                              ? "border-rose-500 focus:ring-rose-550/20 focus:border-rose-550"
+                              : "border-slate-200 focus:ring-[#613AF5]/20 focus:border-[#613AF5]"
+                          }`}
+                        />
+                        {formErrors.confirmPassword && (
+                          <span className="text-rose-500 text-[10px] block mt-1 font-bold">{formErrors.confirmPassword}</span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end gap-3 pt-5 border-t border-slate-100 mt-6">
+                    <button
+                      type="button"
+                      onClick={() => setCurrentStep(1)}
+                      className="h-10 px-5 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold rounded-xl text-[13px] shadow-xs cursor-pointer transition-all active:scale-95 flex items-center justify-center"
+                    >
+                      Back
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (validateStep(2)) {
+                          setCurrentStep(3);
+                        }
+                      }}
+                      className="h-10 px-6 bg-[#613AF5] hover:bg-[#4f2de8] text-white font-semibold rounded-xl text-[13px] shadow-sm hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center justify-center cursor-pointer"
+                    >
+                      Next Step
+                    </button>
                   </div>
                 </div>
               )}
 
               {/* STEP 3: PERMISSIONS */}
               {currentStep === 3 && (
-                <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
-                  <div className="flex items-center gap-2.5 px-6 py-4 border-b border-slate-100">
-                    <Layers className="w-4.5 h-4.5 text-[#613AF5]" />
-                    <h3 className="text-[15px] font-semibold text-slate-800">3. System Access Permissions</h3>
+                <div className="space-y-6 text-left">
+                  <div>
+                    <h3 className="text-[16px] font-bold text-slate-800">3. Permissions</h3>
+                    <p className="text-[12px] text-slate-500 mt-1 font-semibold">Assign system access permissions and feature module authorizations.</p>
                   </div>
-                  <div className="p-6 space-y-6">
-                    <div className="space-y-3">
-                      <label className="text-[14px] font-semibold text-slate-700 block">Access Level</label>
-                      <div className="flex flex-col sm:flex-row gap-3">
-                        {[
-                          { level: "Full Access", desc: "Unrestricted module permissions" },
-                          { level: "Custom Access", desc: "Select specific modules below" },
-                          { level: "View Only", desc: "Read-only access to assigned modules" }
-                        ].map((item) => (
-                          <label key={item.level} className="flex-1 p-4 border border-slate-200 rounded-xl flex items-start gap-2.5 cursor-pointer hover:bg-slate-50/50 transition-all">
-                            <input
-                              type="radio"
-                              name="accessLevel"
-                              checked={formAccessLevel === item.level}
-                              onChange={() => {
-                                setFormAccessLevel(item.level as any);
-                                if (item.level === "Full Access") {
-                                  setFormModules([
-                                    "Leads", "Enquiries", "Applications", "Admissions", 
-                                    "Communications", "Tasks", "Documents", "Reports & Analytics", "Settings"
-                                  ]);
-                                }
-                              }}
-                              className="mt-1 cursor-pointer text-[#613AF5] focus:ring-[#613AF5]"
-                            />
-                            <div>
-                              <span className="text-[13px] font-bold text-slate-800 block">{item.level}</span>
-                              <span className="text-[11px] text-slate-400 block mt-0.5 font-normal leading-normal">{item.desc}</span>
-                            </div>
-                          </label>
-                        ))}
-                      </div>
-                    </div>
 
-                    <div className="space-y-3 pt-2">
-                      <label className="text-[14px] font-semibold text-slate-700 block">Modules Permission</label>
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 p-4 bg-slate-50/50 border border-slate-200 rounded-2xl">
-                        {[
-                          "Leads", "Enquiries", "Applications", "Admissions", 
-                          "Communications", "Tasks", "Documents", "Reports & Analytics", "Settings"
-                        ].map((mod) => (
-                          <label key={mod} className="flex items-center gap-2.5 cursor-pointer p-2.5 rounded-xl hover:bg-white transition-all border border-transparent hover:border-slate-100">
-                            <input
-                              type="checkbox"
-                              checked={formModules.includes(mod)}
-                              onChange={() => toggleModuleSelection(mod)}
-                              disabled={formAccessLevel === "Full Access" || formAccessLevel === "View Only"}
-                              className="rounded border-slate-300 text-[#613AF5] focus:ring-[#613AF5] cursor-pointer disabled:opacity-50"
-                            />
-                            <span className="text-[13px] font-semibold text-slate-750">{mod}</span>
-                          </label>
-                        ))}
-                      </div>
+                  <div className="space-y-4">
+                    <label className="text-[13px] font-semibold text-slate-700 block">Access Level</label>
+                    <div className="flex flex-col sm:flex-row gap-3">
+                      {[
+                        { level: "Full Access", desc: "Unrestricted module permissions" },
+                        { level: "Custom Access", desc: "Select specific modules below" },
+                        { level: "View Only", desc: "Read-only access to assigned modules" }
+                      ].map((item) => (
+                        <label key={item.level} className="flex-1 p-4 border border-slate-200 rounded-xl flex items-start gap-2.5 cursor-pointer hover:bg-slate-50/50 transition-all">
+                          <input
+                            type="radio"
+                            name="accessLevel"
+                            checked={formAccessLevel === item.level}
+                            onChange={() => {
+                              setFormAccessLevel(item.level as any);
+                              if (item.level === "Full Access") {
+                                setFormModules([
+                                  "Leads", "Enquiries", "Applications", "Admissions", 
+                                  "Communications", "Tasks", "Documents", "Reports & Analytics", "Settings"
+                                ]);
+                              }
+                            }}
+                            className="mt-1 cursor-pointer text-[#613AF5] focus:ring-[#613AF5]"
+                          />
+                          <div>
+                            <span className="text-[13px] font-bold text-slate-800 block">{item.level}</span>
+                            <span className="text-[11px] text-slate-400 block mt-0.5 font-normal leading-normal">{item.desc}</span>
+                          </div>
+                        </label>
+                      ))}
                     </div>
+                  </div>
 
-                    <div className="flex justify-between items-center pt-4 border-t border-slate-100">
-                      <button
-                        type="button"
-                        onClick={() => setCurrentStep(2)}
-                        className="h-10 px-5 border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold rounded-xl cursor-pointer transition-colors shadow-sm text-[14px]"
-                      >
-                        Previous
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCurrentStep(4)}
-                        className="px-5 h-10 bg-[#613AF5] hover:bg-[#4f2de8] text-white font-semibold rounded-xl cursor-pointer transition-colors shadow-sm flex items-center gap-1 text-[14px]"
-                      >
-                        Next step
-                      </button>
+                  <div className="space-y-3 pt-2">
+                    <label className="text-[13px] font-semibold text-slate-700 block">Modules Permission</label>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 p-4 bg-slate-50/50 border border-slate-200 rounded-2xl">
+                      {[
+                        "Leads", "Enquiries", "Applications", "Admissions", 
+                        "Communications", "Tasks", "Documents", "Reports & Analytics", "Settings"
+                      ].map((mod) => (
+                        <label key={mod} className="flex items-center gap-2.5 cursor-pointer p-2.5 rounded-xl hover:bg-white transition-all border border-transparent hover:border-slate-100">
+                          <input
+                            type="checkbox"
+                            checked={formModules.includes(mod)}
+                            onChange={() => toggleModuleSelection(mod)}
+                            disabled={formAccessLevel === "Full Access" || formAccessLevel === "View Only"}
+                            className="rounded border-slate-300 text-[#613AF5] focus:ring-[#613AF5] cursor-pointer disabled:opacity-50"
+                          />
+                          <span className="text-[13px] font-semibold text-slate-755">{mod}</span>
+                        </label>
+                      ))}
                     </div>
+                  </div>
+
+                  <div className="flex justify-end gap-3 pt-5 border-t border-slate-100 mt-6">
+                    <button
+                      type="button"
+                      onClick={() => setCurrentStep(2)}
+                      className="h-10 px-5 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold rounded-xl text-[13px] shadow-xs cursor-pointer transition-all active:scale-95 flex items-center justify-center"
+                    >
+                      Back
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (validateStep(3)) {
+                          setCurrentStep(4);
+                        }
+                      }}
+                      className="h-10 px-6 bg-[#613AF5] hover:bg-[#4f2de8] text-white font-semibold rounded-xl text-[13px] shadow-sm hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center justify-center cursor-pointer"
+                    >
+                      Next Step
+                    </button>
                   </div>
                 </div>
               )}
 
               {/* STEP 4: REVIEW & CONFIRM */}
               {currentStep === 4 && (
-                <div className="space-y-5">
-                  <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
-                    <div className="flex items-center gap-2.5 px-6 py-4 border-b border-slate-100">
-                      <ShieldCheck className="w-4.5 h-4.5 text-[#613AF5]" />
-                      <h3 className="text-[15px] font-semibold text-slate-800">4. Review &amp; Confirm</h3>
-                    </div>
-                    <div className="p-6 space-y-6">
+                <div className="space-y-6 text-left">
+                  <div>
+                    <h3 className="text-[16px] font-bold text-slate-800">4. Review &amp; Confirm</h3>
+                    <p className="text-[12px] text-slate-500 mt-1 font-semibold">Review user configuration details below before final creation.</p>
+                  </div>
 
-                      {/* Basic info details */}
-                      <div className="space-y-4">
-                        <h4 className="text-[14px] font-bold text-slate-900 border-b border-slate-100 pb-1.5">Basic Information</h4>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-                          <div>
-                            <span className="text-[12px] text-slate-400 font-medium block">Full Name</span>
-                            <span className="text-[14px] text-slate-800 font-semibold mt-0.5 block">{formName}</span>
-                          </div>
-                          <div>
-                            <span className="text-[12px] text-slate-400 font-medium block">Email Address</span>
-                            <span className="text-[14px] text-slate-800 font-semibold mt-0.5 block">{formEmail}</span>
-                          </div>
-                          <div>
-                            <span className="text-[12px] text-slate-400 font-medium block">Phone Number</span>
-                            <span className="text-[14px] text-slate-800 font-semibold mt-0.5 block">{formCountryCode} {formPhone}</span>
-                          </div>
-                          <div>
-                            <span className="text-[12px] text-slate-400 font-medium block">Status</span>
-                            <span className={`px-2 py-0.5 text-[11px] font-semibold rounded-full border inline-block mt-0.5 ${
-                              formStatus === "Active" ? "bg-emerald-50 text-emerald-700 border-emerald-100" : "bg-rose-50 text-rose-700 border-rose-100"
-                            }`}>{formStatus}</span>
-                          </div>
-                          <div>
-                            <span className="text-[12px] text-slate-400 font-medium block">Date of Joining</span>
-                            <span className="text-[14px] text-slate-800 font-semibold mt-0.5 block">
-                              {formDateOfJoining ? new Date(formDateOfJoining).toLocaleDateString("en-GB", { day: '2-digit', month: 'short', year: 'numeric' }) : "-"}
-                            </span>
-                          </div>
-                          <div>
-                            <span className="text-[12px] text-slate-400 font-medium block">Profile Picture</span>
-                            <div className="w-10 h-10 rounded-xl border border-slate-200 overflow-hidden bg-slate-50 flex items-center justify-center mt-1.5 shadow-xs">
-                              {profileImagePreview ? (
-                                <img src={profileImagePreview} alt="Preview" className="w-full h-full object-cover" />
-                              ) : (
-                                <User className="w-5 h-5 text-slate-400" />
-                              )}
-                            </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                    {/* Basic Info Panel */}
+                    <div className="bg-slate-50/50 border border-slate-150 rounded-2xl p-5 space-y-3">
+                      <h4 className="text-[12px] font-extrabold text-[#613AF5] uppercase tracking-wider border-b border-slate-200 pb-1.5">
+                        Basic Information
+                      </h4>
+                      <div className="space-y-2">
+                        <div className="flex justify-between border-b border-slate-100 pb-1">
+                          <span className="text-slate-400">Full Name</span>
+                          <span className="text-slate-800 font-bold">{formName}</span>
+                        </div>
+                        <div className="flex justify-between border-b border-slate-100 pb-1">
+                          <span className="text-slate-400">Email Address</span>
+                          <span className="text-slate-800 font-bold">{formEmail}</span>
+                        </div>
+                        <div className="flex justify-between border-b border-slate-100 pb-1">
+                          <span className="text-slate-400">Phone Number</span>
+                          <span className="text-slate-800 font-bold">{formCountryCode} {formPhone}</span>
+                        </div>
+                        <div className="flex justify-between border-b border-slate-100 pb-1">
+                          <span className="text-slate-400">Account Status</span>
+                          <span className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold border ${formStatus === "Active" ? "bg-emerald-50 text-emerald-700 border-emerald-100" : "bg-rose-50 text-rose-700 border-rose-100"}`}>
+                            {formStatus}
+                          </span>
+                        </div>
+                        <div className="flex justify-between border-b border-slate-100 pb-1">
+                          <span className="text-slate-400">Date of Joining</span>
+                          <span className="text-slate-800 font-bold">
+                            {formDateOfJoining ? new Date(formDateOfJoining).toLocaleDateString("en-GB", { day: '2-digit', month: 'short', year: 'numeric' }) : "—"}
+                          </span>
+                        </div>
+                        <div className="flex justify-between items-center">
+                          <span className="text-slate-400">Profile Image</span>
+                          <div className="w-8 h-8 rounded-full border border-slate-250 overflow-hidden bg-white flex items-center justify-center shadow-xs">
+                            {profileImagePreview ? (
+                              <img src={profileImagePreview} alt="Preview" className="w-full h-full object-cover" />
+                            ) : (
+                              <div className="text-[10px] font-bold text-slate-400">None</div>
+                            )}
                           </div>
                         </div>
-                      </div>
-
-                      {/* Role & Department details */}
-                      <div className="space-y-4 pt-2">
-                        <h4 className="text-[14px] font-bold text-slate-900 border-b border-slate-100 pb-1.5">Role &amp; Department</h4>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-                          <div>
-                            <span className="text-[12px] text-slate-400 font-medium block">Role</span>
-                            <span className="text-[14px] text-slate-800 font-semibold mt-0.5 block">{formRole}</span>
-                          </div>
-                          <div>
-                            <span className="text-[12px] text-slate-400 font-medium block">Department</span>
-                            <span className="text-[14px] text-slate-800 font-semibold mt-0.5 block">{formDept}</span>
-                          </div>
-                          <div>
-                            <span className="text-[12px] text-slate-400 font-medium block">Reporting To</span>
-                            <span className="text-[14px] text-slate-800 font-semibold mt-0.5 block">{formReportingTo || <span className="text-slate-300 font-normal">—</span>}</span>
-                          </div>
-                          <div>
-                            <span className="text-[12px] text-slate-400 font-medium block">Campus Location</span>
-                            <span className="text-[14px] text-slate-800 font-semibold mt-0.5 block">{formCampus}</span>
-                          </div>
-                          <div>
-                            <span className="text-[12px] text-slate-400 font-medium block">Program Access</span>
-                            <span className="text-[14px] text-slate-800 font-semibold mt-0.5 block">{formProgramAccess}</span>
-                          </div>
-                          <div>
-                            <span className="text-[12px] text-slate-400 font-medium block">Credentials</span>
-                            <span className="text-[14px] text-slate-800 font-semibold mt-0.5 block">{formPassword ? "Passwords configured" : "No login password set"}</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Permissions details */}
-                      <div className="space-y-4 pt-2">
-                        <h4 className="text-[14px] font-bold text-slate-900 border-b border-slate-100 pb-1.5">Permissions</h4>
-                        <div className="grid grid-cols-1 gap-3">
-                          <div>
-                            <span className="text-[12px] text-slate-400 font-medium block">Access Level</span>
-                            <span className="text-[14px] text-slate-800 font-semibold mt-0.5 block">{formAccessLevel}</span>
-                          </div>
-                          <div>
-                            <span className="text-[12px] text-slate-400 font-medium block">Selected Modules</span>
-                            <div className="flex flex-wrap gap-1.5 mt-2">
-                              {formModules.length === 0 ? (
-                                <span className="text-[12px] text-slate-400 font-semibold">No modules assigned</span>
-                              ) : (
-                                formModules.map((mod) => (
-                                  <span key={mod} className="px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-full text-[12px] font-semibold text-slate-655">{mod}</span>
-                                ))
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Bottom action navigation */}
-                      <div className="flex justify-between items-center pt-5 border-t border-slate-100">
-                        <button
-                          type="button"
-                          onClick={() => setCurrentStep(3)}
-                          disabled={isSaving}
-                          className="h-10 px-5 border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold rounded-xl cursor-pointer transition-colors shadow-sm text-[14px] disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                          Previous
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleSaveUser}
-                          disabled={isSaving}
-                          className="px-5 h-10 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl cursor-pointer transition-colors shadow-sm flex items-center gap-1.5 text-[14px] disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                          {isSaving ? (
-                            <>
-                              <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                              Creating User...
-                            </>
-                          ) : (
-                            <>
-                              <Check className="w-4 h-4" /> Save User
-                            </>
-                          )}
-                        </button>
                       </div>
                     </div>
+
+                    {/* Role & Dept Panel */}
+                    <div className="bg-slate-50/50 border border-slate-150 rounded-2xl p-5 space-y-3">
+                      <h4 className="text-[12px] font-extrabold text-[#613AF5] uppercase tracking-wider border-b border-slate-200 pb-1.5">
+                        Role &amp; Department
+                      </h4>
+                      <div className="space-y-2">
+                        <div className="flex justify-between border-b border-slate-100 pb-1">
+                          <span className="text-slate-400">Assigned Role</span>
+                          <span className="text-slate-800 font-bold">{formRole}</span>
+                        </div>
+                        <div className="flex justify-between border-b border-slate-100 pb-1">
+                          <span className="text-slate-400">Department</span>
+                          <span className="text-slate-800 font-bold">{formDept}</span>
+                        </div>
+                        <div className="flex justify-between border-b border-slate-100 pb-1">
+                          <span className="text-slate-400">Reporting To</span>
+                          <span className="text-slate-800 font-bold">{formReportingTo || "—"}</span>
+                        </div>
+                        <div className="flex justify-between border-b border-slate-100 pb-1">
+                          <span className="text-slate-400">Campus Location</span>
+                          <span className="text-slate-800 font-bold">{formCampus}</span>
+                        </div>
+                        <div className="flex justify-between border-b border-slate-100 pb-1">
+                          <span className="text-slate-400">Program Access</span>
+                          <span className="text-slate-800 font-bold">{formProgramAccess}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-400">Password Access</span>
+                          <span className="text-slate-800 font-bold">{formPassword ? "Configured" : "None"}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Permissions Panel */}
+                    <div className="bg-slate-50/50 border border-slate-150 rounded-2xl p-5 col-span-full space-y-3">
+                      <h4 className="text-[12px] font-extrabold text-[#613AF5] uppercase tracking-wider border-b border-slate-200 pb-1.5">
+                        Permissions &amp; Access Control
+                      </h4>
+                      <div className="space-y-3">
+                        <div className="flex justify-between border-b border-slate-100 pb-1.5">
+                          <span className="text-slate-400">Access Level</span>
+                          <span className="text-slate-[#613AF5] font-extrabold">{formAccessLevel}</span>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 block mb-2">Assigned Modules</span>
+                          <div className="flex flex-wrap gap-1.5">
+                            {formModules.length === 0 ? (
+                              <span className="text-slate-455 font-bold">No modules authorized</span>
+                            ) : (
+                              formModules.map((mod) => (
+                                <span key={mod} className="px-2.5 py-1 bg-white border border-slate-200 rounded-full text-[11px] font-semibold text-slate-700 shadow-2xs">
+                                  {mod}
+                                </span>
+                              ))
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end gap-3 pt-5 border-t border-slate-100 mt-6">
+                    <button
+                      type="button"
+                      disabled={isSaving}
+                      onClick={() => setCurrentStep(3)}
+                      className="h-10 px-5 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold rounded-xl text-[13px] shadow-xs cursor-pointer transition-all active:scale-95 flex items-center justify-center disabled:opacity-50"
+                    >
+                      Back
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSaving}
+                      onClick={handleSaveUser}
+                      className="h-10 px-6 bg-[#613AF5] hover:bg-[#4f2de8] text-white font-semibold rounded-xl text-[13px] shadow-sm hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center justify-center cursor-pointer disabled:opacity-50"
+                    >
+                      {isSaving ? "Saving User..." : "Create User"}
+                    </button>
                   </div>
                 </div>
               )}
@@ -1608,85 +1913,144 @@ function UsersContent() {
       {/* View User Popup Modal */}
       {viewPopupItem && (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-[150] flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-100 w-full max-w-md shadow-xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+          <div className="bg-white rounded-2xl border border-slate-200/60 w-full max-w-lg shadow-xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
             {/* Header */}
-            <div className="flex justify-between items-center px-4 py-3 bg-slate-50 border-b border-slate-100">
+            <div className="flex justify-between items-center px-6 py-4 border-b border-slate-100 bg-[#F8FAFC]">
               <div>
-                <span className="text-[9px] font-extrabold text-blue-600 bg-blue-50 border border-blue-100 px-2 py-0.5 rounded-full">{viewPopupItem.id}</span>
-                <h3 className="text-[12.5px] font-bold text-slate-800 mt-1">User Account Details</h3>
+                <h3 className="text-[16px] font-bold text-slate-800">User Account Details</h3>
+                <span className="text-[10px] font-extrabold text-[#613AF5] bg-[#613AF5]/10 px-2 py-0.5 rounded-full mt-1 inline-block">ID: {viewPopupItem.id}</span>
               </div>
-              <button onClick={() => setViewPopupItem(null)} className="p-1 rounded-lg hover:bg-slate-200 text-slate-400 hover:text-slate-600 cursor-pointer transition-colors">
-                <X className="w-4 h-4" />
+              <button onClick={() => setViewPopupItem(null)} className="p-1.5 rounded-lg hover:bg-slate-200 text-slate-400 hover:text-slate-655 cursor-pointer transition-colors">
+                <X className="w-5 h-5" />
               </button>
             </div>
+
             {/* Content */}
-            <div className="p-4 space-y-3.5 text-[10px] overflow-y-auto max-h-[350px]">
-              <div className="flex items-center gap-3 border-b border-slate-50 pb-3">
-                <div className="w-10 h-10 rounded-full border overflow-hidden flex items-center justify-center flex-shrink-0">
-                  {viewPopupItem.avatar && viewPopupItem.avatar.length > 3 ? (
-                    <img src={viewPopupItem.avatar} alt={viewPopupItem.name} className="w-full h-full object-cover" />
+            <div className="p-6 space-y-6 overflow-y-auto max-h-[75vh] scrollbar-thin text-left">
+              {/* Profile section */}
+              <div className="flex items-center gap-4 bg-slate-50/50 p-4 rounded-2xl border border-slate-100">
+                <div className="w-16 h-16 rounded-full border border-slate-200 overflow-hidden flex items-center justify-center bg-white flex-shrink-0">
+                  {getUserProfileImageUrl(viewPopupItem.avatar) ? (
+                    <img src={getUserProfileImageUrl(viewPopupItem.avatar)} alt={viewPopupItem.name} className="w-full h-full object-cover" />
                   ) : (
-                    <div className={`w-full h-full flex items-center justify-center font-bold text-[13px] ${getAvatarStyle(viewPopupItem.avatar)}`}>
+                    <div className={`w-full h-full flex items-center justify-center font-bold text-[20px] ${getAvatarStyle(viewPopupItem.avatar)}`}>
                       {getCleanInitials(viewPopupItem.name, viewPopupItem.avatar)}
                     </div>
                   )}
                 </div>
                 <div className="min-w-0 leading-tight">
-                  <span className="font-extrabold text-[12.5px] text-slate-800 block truncate">{viewPopupItem.name}</span>
-                  <span className="text-[9px] font-extrabold border px-2 py-0.5 rounded bg-slate-100 text-slate-600 mt-1 inline-block">{viewPopupItem.role}</span>
+                  <span className="font-bold text-[18px] text-slate-800 block truncate">{viewPopupItem.name}</span>
+                  <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                    <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium border inline-block ${getRoleBadgeStyle(viewPopupItem.role)}`}>
+                      {viewPopupItem.role}
+                    </span>
+                    <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium border inline-block ${
+                      viewPopupItem.status === "Active"
+                        ? "bg-emerald-50 text-emerald-700 border-emerald-100"
+                        : "bg-rose-50 text-rose-700 border-rose-100"
+                    }`}>
+                      {viewPopupItem.status}
+                    </span>
+                  </div>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3 pt-1">
-                <div>
-                  <label className="text-slate-450 font-bold uppercase tracking-wider text-[8px] block">Email Address</label>
-                  <span className="text-slate-800 font-extrabold text-[10px] block mt-0.5">{viewPopupItem.email}</span>
+              {/* Section 1: Contact & Identity */}
+              <div className="space-y-3">
+                <h4 className="text-[13px] font-bold text-[#613AF5] uppercase tracking-wider border-b border-slate-100 pb-1">Contact &amp; Identity</h4>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-400 block">Email Address</label>
+                    <span className="text-[13px] font-medium text-slate-700 mt-0.5 block break-all">{viewPopupItem.email}</span>
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-400 block">Phone Number</label>
+                    <span className="text-[13px] font-medium text-slate-700 mt-0.5 block">{viewPopupItem.phone}</span>
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-400 block">Date of Joining</label>
+                    <span className="text-[13px] font-medium text-slate-700 mt-0.5 block">
+                      {viewPopupItem.dateOfJoining ? new Date(viewPopupItem.dateOfJoining).toLocaleDateString("en-GB", { day: '2-digit', month: 'short', year: 'numeric' }) : "—"}
+                    </span>
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-400 block">Last Logged In</label>
+                    <span className="text-[13px] font-medium text-slate-700 mt-0.5 block">{viewPopupItem.lastLogin}</span>
+                  </div>
                 </div>
-                <div>
-                  <label className="text-slate-450 font-bold uppercase tracking-wider text-[8px] block">Contact Phone</label>
-                  <span className="text-slate-800 font-extrabold text-[10px] block mt-0.5">{viewPopupItem.phone}</span>
+              </div>
+
+              {/* Section 2: Organisation */}
+              <div className="space-y-3">
+                <h4 className="text-[13px] font-bold text-[#613AF5] uppercase tracking-wider border-b border-slate-100 pb-1">Organisation</h4>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-400 block">Department</label>
+                    <span className="text-[13px] font-medium text-slate-700 mt-0.5 block">{viewPopupItem.department}</span>
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-400 block">Campus</label>
+                    <span className="text-[13px] font-medium text-slate-700 mt-0.5 block">{viewPopupItem.campus}</span>
+                  </div>
+                  <div className="col-span-2 sm:col-span-1">
+                    <label className="text-[11px] font-semibold text-slate-400 block">Reporting Manager</label>
+                    <span className="text-[13px] font-medium text-slate-700 mt-0.5 block break-all">
+                      {getReportingManagerName(viewPopupItem.reportingTo)}
+                    </span>
+                  </div>
+                  <div className="col-span-2 sm:col-span-1">
+                    <label className="text-[11px] font-semibold text-slate-400 block">Program Access</label>
+                    <span className="text-[13px] font-medium text-slate-700 mt-0.5 block">{viewPopupItem.programAccess}</span>
+                  </div>
                 </div>
-                <div>
-                  <label className="text-slate-455 font-bold uppercase tracking-wider text-[8px] block">Department</label>
-                  <span className="text-slate-700 font-bold block mt-0.5">{viewPopupItem.department}</span>
-                </div>
-                <div>
-                  <label className="text-slate-455 font-bold uppercase tracking-wider text-[8px] block">Campus</label>
-                  <span className="text-slate-700 font-bold block mt-0.5">{viewPopupItem.campus}</span>
-                </div>
-                <div>
-                  <label className="text-slate-455 font-bold uppercase tracking-wider text-[8px] block">Date of Joining</label>
-                  <span className="text-slate-705 font-semibold block mt-0.5">
-                    {viewPopupItem.dateOfJoining ? new Date(viewPopupItem.dateOfJoining).toLocaleDateString("en-GB", { day: '2-digit', month: 'short', year: 'numeric' }) : "-"}
-                  </span>
-                </div>
-                <div>
-                  <label className="text-slate-455 font-bold uppercase tracking-wider text-[8px] block">Reporting Manager</label>
-                  <span className="text-slate-700 font-bold block mt-0.5">{viewPopupItem.reportingTo}</span>
-                </div>
-                <div>
-                  <label className="text-slate-455 font-bold uppercase tracking-wider text-[8px] block">Access Level</label>
-                  <span className="text-slate-700 font-extrabold block mt-0.5">{viewPopupItem.accessLevel}</span>
-                </div>
-                <div>
-                  <label className="text-slate-455 font-bold uppercase tracking-wider text-[8px] block">Program Access</label>
-                  <span className="text-slate-700 font-semibold block mt-0.5">{viewPopupItem.programAccess}</span>
-                </div>
-                <div>
-                  <label className="text-slate-455 font-bold uppercase tracking-wider text-[8px] block">Account Status</label>
-                  <span className={`px-2.5 py-0.5 rounded-full text-[8.5px] font-extrabold border inline-block mt-0.5 ${viewPopupItem.status === "Active" ? "bg-emerald-50 text-emerald-700 border-emerald-100" : "bg-rose-50 text-rose-700 border-rose-100"}`}>
-                    {viewPopupItem.status}
-                  </span>
-                </div>
-                <div>
-                  <label className="text-slate-455 font-bold uppercase tracking-wider text-[8px] block">Last Logged In</label>
-                  <span className="text-slate-600 font-bold block mt-0.5">{viewPopupItem.lastLogin}</span>
+              </div>
+
+              {/* Section 3: System Access */}
+              <div className="space-y-3">
+                <h4 className="text-[13px] font-bold text-[#613AF5] uppercase tracking-wider border-b border-slate-100 pb-1">System Access</h4>
+                <div className="space-y-3">
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-400 block">Access Level</label>
+                    <span className="text-[13px] font-medium text-slate-700 mt-0.5 block">{viewPopupItem.accessLevel}</span>
+                  </div>
+                  {viewPopupItem.accessLevel === "Custom Access" ? (
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-400 block mb-1.5">Selected Modules</label>
+                      <div className="flex flex-wrap gap-1.5">
+                        {["Leads", "Enquiries", "Applications", "Admissions", "Communications", "Tasks", "Documents", "Reports & Analytics", "Settings"].map((mod) => (
+                          <span key={mod} className="px-2.5 py-1 bg-[#613AF5]/10 border border-[#613AF5]/20 rounded-full text-[11px] font-semibold text-[#613AF5]">
+                            {mod}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ) : viewPopupItem.accessLevel === "Full Access" ? (
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-400 block mb-1.5">Selected Modules</label>
+                      <div className="flex flex-wrap gap-1.5">
+                        {["Leads", "Enquiries", "Applications", "Admissions", "Communications", "Tasks", "Documents", "Reports & Analytics", "Settings"].map((mod) => (
+                          <span key={mod} className="px-2.5 py-1 bg-emerald-50 border border-emerald-100 rounded-full text-[11px] font-semibold text-emerald-700">
+                            {mod}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-400 block mb-1.5">Selected Modules</label>
+                      <span className="text-[13px] font-medium text-slate-500">No modules authorized (View Only mode)</span>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
+
             {/* Footer */}
-            <div className="bg-slate-50 border-t border-slate-100 px-4 py-2.5 flex justify-end">
-              <button onClick={() => setViewPopupItem(null)} className="px-4 py-1.5 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold rounded-lg cursor-pointer transition-colors text-[10px]">
+            <div className="bg-[#F8FAFC] border-t border-slate-100 px-6 py-4 flex justify-end">
+              <button 
+                onClick={() => setViewPopupItem(null)} 
+                className="h-10 px-5 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold rounded-xl cursor-pointer transition-all active:scale-95 text-[13px] flex items-center justify-center"
+              >
                 Close
               </button>
             </div>
@@ -1697,158 +2061,495 @@ function UsersContent() {
       {/* Edit User Popup Modal */}
       {editPopupItem && (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-[150] flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-100 w-full max-w-md shadow-xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+          <div className="bg-white rounded-2xl border border-slate-200/60 w-full max-w-2xl shadow-xl flex flex-col overflow-hidden max-h-[90vh] animate-in fade-in zoom-in-95 duration-200">
             {/* Header */}
-            <div className="flex justify-between items-center px-4 py-3 bg-slate-50 border-b border-slate-100">
+            <div className="flex justify-between items-center px-6 py-4 border-b border-slate-100 bg-[#F8FAFC]">
               <div>
-                <span className="text-[9px] font-extrabold text-blue-600 bg-blue-50 border border-blue-100 px-2 py-0.5 rounded-full">{editPopupItem.id}</span>
-                <h3 className="text-[12.5px] font-bold text-slate-800 mt-1">Edit User Details</h3>
+                <h3 className="text-[16px] font-bold text-slate-800">Edit User Details</h3>
+                <span className="text-[10px] font-extrabold text-[#613AF5] bg-[#613AF5]/10 px-2 py-0.5 rounded-full mt-1 inline-block">ID: {editPopupItem.id}</span>
               </div>
-              <button onClick={() => setEditPopupItem(null)} className="p-1 rounded-lg hover:bg-slate-200 text-slate-400 hover:text-slate-600 cursor-pointer transition-colors">
-                <X className="w-4 h-4" />
+              <button onClick={() => setEditPopupItem(null)} className="p-1.5 rounded-lg hover:bg-slate-200 text-slate-400 hover:text-slate-655 cursor-pointer transition-colors">
+                <X className="w-5 h-5" />
               </button>
             </div>
-            {/* Content */}
-            <form onSubmit={async (e) => {
-              e.preventDefault();
-              try {
-                const { error } = await supabase
-                  .from("users")
-                  .update({
-                    name: editPopupItem.name,
-                    email: editPopupItem.email,
-                    phone: editPopupItem.phone,
-                    role: editPopupItem.role,
-                    department: editPopupItem.department,
-                    status: editPopupItem.status,
-                    campus: editPopupItem.campus,
-                    access_level: editPopupItem.accessLevel,
-                    reporting_to_id: editPopupItem.reportingTo || "USR-AM-01"
-                  })
-                  .eq("id", editPopupItem.id);
 
-                if (error) throw error;
-                addToast(`User details updated!`, "success");
-              } catch (err: any) {
-                addToast(`Error updating user: ${err.message}`, "error");
-              }
-              setEditPopupItem(null);
-            }} className="p-4 space-y-3 text-[10px] overflow-y-auto max-h-[360px]">
-              <div className="space-y-1">
-                <label className="font-bold text-slate-600">Full Name</label>
-                <input
-                  type="text"
-                  value={editPopupItem.name ?? ""}
-                  onChange={(e) => setEditPopupItem({ ...editPopupItem, name: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 focus:outline-none focus:border-blue-500"
-                  required
-                />
+            {/* Content */}
+            <form 
+              onSubmit={async (e) => {
+                e.preventDefault();
+                
+                // 1. Validation
+                const errors: Record<string, string> = {};
+                if (!editPopupItem.name || !editPopupItem.name.trim()) {
+                  errors.name = "Full Name is required";
+                }
+                if (!editPopupItem.email || !editPopupItem.email.trim()) {
+                  errors.email = "Email Address is required";
+                } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(editPopupItem.email.trim())) {
+                  errors.email = "Please enter a valid email address";
+                }
+                if (!editPopupItem.phone || !editPopupItem.phone.trim()) {
+                  errors.phone = "Phone number is required";
+                }
+                if (!editPopupItem.dateOfJoining) {
+                  errors.dateOfJoining = "Date of joining is required";
+                }
+                if (editPopupItem.reportingTo && editPopupItem.reportingTo.trim()) {
+                  const managerExists = users.some(u => u.id === editPopupItem.reportingTo);
+                  if (!managerExists) {
+                    errors.reportingTo = "Selected reporting manager does not exist.";
+                  }
+                }
+
+                if (editFormPassword || editFormConfirmPassword) {
+                  if (editFormPassword.length < 6) {
+                    errors.password = "Password must be at least 6 characters";
+                  }
+                  if (editFormPassword !== editFormConfirmPassword) {
+                    errors.confirmPassword = "Passwords do not match";
+                  }
+                }
+
+                if (Object.keys(errors).length > 0) {
+                  setFormErrors(errors);
+                  const firstError = Object.values(errors)[0];
+                  addToast(firstError, "warning");
+                  return;
+                }
+
+                setIsSaving(true);
+                try {
+                  // 2. Upload Avatar if replaced
+                  let finalAvatarUrl = editPopupItem.avatar;
+                  if (editAvatarFile) {
+                    const uploadedUrl = await handleUploadAvatar(editAvatarFile, editPopupItem.id);
+                    if (uploadedUrl) {
+                      finalAvatarUrl = uploadedUrl;
+                    }
+                  }
+
+                  // 3. Update remote postgres users table
+                  const { error: updateErr } = await supabase
+                    .from("users")
+                    .update({
+                      name: editPopupItem.name.trim(),
+                      email: editPopupItem.email.trim().toLowerCase(),
+                      phone: editPopupItem.phone.trim(),
+                      role: editPopupItem.role,
+                      department: editPopupItem.department,
+                      status: editPopupItem.status,
+                      campus: editPopupItem.campus,
+                      access_level: editPopupItem.accessLevel,
+                      program_access: editPopupItem.programAccess,
+                      date_of_joining: editPopupItem.dateOfJoining,
+                      reporting_to_id: editPopupItem.reportingTo || null,
+                      avatar: finalAvatarUrl
+                    })
+                    .eq("id", editPopupItem.id);
+
+                  if (updateErr) throw updateErr;
+
+                  // Sync to students table if role is Student
+                  if (editPopupItem.role === "Student") {
+                    await supabase.from("students")
+                      .update({
+                        name: editPopupItem.name.trim(),
+                        phone: editPopupItem.phone.trim(),
+                        email: editPopupItem.email.trim().toLowerCase(),
+                        status: editPopupItem.status,
+                        avatar_url: finalAvatarUrl
+                      })
+                      .eq("username", editPopupItem.id);
+                  }
+
+                  // Sync to telecallers table if role is Telecaller
+                  if (editPopupItem.role === "Telecaller") {
+                    await supabase.from("telecallers")
+                      .update({
+                        name: editPopupItem.name.trim(),
+                        phone: editPopupItem.phone.trim(),
+                        email: editPopupItem.email.trim().toLowerCase(),
+                        status: editPopupItem.status,
+                        avatar: finalAvatarUrl
+                      })
+                      .eq("email", editPopupItem.email);
+                  }
+
+                  addToast("User details successfully updated!", "success");
+                  await fetchUsers();
+                  setEditPopupItem(null);
+                } catch (err: any) {
+                  addToast(`Error updating user: ${err.message}`, "error");
+                  console.error("Error updating user:", err);
+                } finally {
+                  setIsSaving(false);
+                }
+              }}
+              className="p-6 overflow-y-auto space-y-6 text-left"
+            >
+              {/* PROFILE IMAGE REPLACE */}
+              <div className="flex items-center gap-4 bg-slate-50/50 p-4 rounded-xl border border-slate-100">
+                <div className="relative w-16 h-16 rounded-full overflow-hidden bg-slate-100 border border-slate-200 flex items-center justify-center flex-shrink-0 cursor-pointer group">
+                  {editAvatarPreview ? (
+                    <img src={editAvatarPreview} alt="Preview Avatar" className="w-full h-full object-cover rounded-full" />
+                  ) : (
+                    <Upload className="w-5 h-5 text-slate-400" />
+                  )}
+                  <div className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-[9px] font-bold">
+                    Change
+                  </div>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) {
+                        if (file.size > 5 * 1024 * 1024) {
+                          addToast("Image size must be less than 5MB.", "warning");
+                          return;
+                        }
+                        setEditAvatarFile(file);
+                        setEditAvatarPreview(URL.createObjectURL(file));
+                        addToast("New profile picture selected!", "success");
+                      }
+                    }}
+                    className="absolute inset-0 opacity-0 cursor-pointer"
+                  />
+                </div>
+                <div className="leading-tight">
+                  <p className="text-slate-800 font-extrabold text-[13px]">Profile Picture</p>
+                  <p className="text-slate-400 font-semibold text-[10px] mt-0.5">PNG, JPG up to 5MB. Click preview to replace.</p>
+                  {editAvatarPreview && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditAvatarPreview("");
+                        setEditAvatarFile(null);
+                        setEditPopupItem({ ...editPopupItem, avatar: "" });
+                        addToast("Profile picture cleared.", "info");
+                      }}
+                      className="text-rose-500 font-bold text-[9.5px] hover:underline mt-1 block"
+                    >
+                      Remove Photo
+                    </button>
+                  )}
+                </div>
               </div>
-              
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-600">Email Address</label>
+
+              {/* Grid Inputs */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 font-bold text-slate-500 text-[12px]">
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-[13px] font-semibold text-slate-700">Full Name <span className="text-rose-500">*</span></label>
+                  <input
+                    type="text"
+                    value={editPopupItem.name ?? ""}
+                    onChange={(e) => {
+                      setEditPopupItem({ ...editPopupItem, name: e.target.value });
+                      if (formErrors.name) setFormErrors(prev => { const copy = { ...prev }; delete copy.name; return copy; });
+                    }}
+                    className={`w-full h-[42px] bg-white border rounded-xl px-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 transition-colors ${
+                      formErrors.name
+                        ? "border-rose-500 focus:ring-rose-500/20 focus:border-rose-500"
+                        : "border-slate-200 focus:ring-[#613AF5]/20 focus:border-[#613AF5]"
+                    }`}
+                  />
+                  {formErrors.name && <span className="text-rose-500 text-[10px] mt-1 font-bold">{formErrors.name}</span>}
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-[13px] font-semibold text-slate-700">Email Address <span className="text-rose-500">*</span></label>
                   <input
                     type="email"
                     value={editPopupItem.email ?? ""}
-                    onChange={(e) => setEditPopupItem({ ...editPopupItem, email: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 focus:outline-none focus:border-blue-500"
-                    required
+                    onChange={(e) => {
+                      setEditPopupItem({ ...editPopupItem, email: e.target.value });
+                      if (formErrors.email) setFormErrors(prev => { const copy = { ...prev }; delete copy.email; return copy; });
+                    }}
+                    className={`w-full h-[42px] bg-white border rounded-xl px-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 transition-colors ${
+                      formErrors.email
+                        ? "border-rose-500 focus:ring-rose-500/20 focus:border-rose-500"
+                        : "border-slate-200 focus:ring-[#613AF5]/20 focus:border-[#613AF5]"
+                    }`}
                   />
+                  {formErrors.email && <span className="text-rose-500 text-[10px] mt-1 font-bold">{formErrors.email}</span>}
                 </div>
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-600">Phone Number</label>
-                  <input
-                    type="text"
-                    value={editPopupItem.phone ?? ""}
-                    onChange={(e) => setEditPopupItem({ ...editPopupItem, phone: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 focus:outline-none focus:border-blue-500"
-                    required
-                  />
+
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-[13px] font-semibold text-slate-700">Phone Number <span className="text-rose-500">*</span></label>
+                  {(() => {
+                    const [cCode, numberOnly] = editPopupItem.phone && editPopupItem.phone.includes(" ")
+                      ? editPopupItem.phone.split(" ")
+                      : ["+91", editPopupItem.phone || ""];
+                    return (
+                      <div className="flex gap-2 items-start">
+                        <div className="w-[100px] flex-shrink-0">
+                          <EduSelect
+                            value={cCode}
+                            onChange={(val) => {
+                              setEditPopupItem({ ...editPopupItem, phone: `${val} ${numberOnly}` });
+                            }}
+                            options={[
+                              { value: "+91", label: "+91" },
+                              { value: "+1", label: "+1" },
+                              { value: "+44", label: "+44" },
+                              { value: "+971", label: "+971" }
+                            ]}
+                          />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <input
+                            type="tel"
+                            placeholder="Phone number"
+                            value={numberOnly}
+                            onChange={(e) => {
+                              const val = e.target.value.replace(/\D/g, "");
+                              setEditPopupItem({ ...editPopupItem, phone: `${cCode} ${val}` });
+                              if (formErrors.phone) setFormErrors(prev => { const copy = { ...prev }; delete copy.phone; return copy; });
+                            }}
+                            className={`w-full h-[42px] bg-white border rounded-xl px-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 transition-colors ${
+                              formErrors.phone
+                                ? "border-rose-500 focus:ring-rose-500/20 focus:border-rose-500"
+                                : "border-slate-200 focus:ring-[#613AF5]/20 focus:border-[#613AF5]"
+                            }`}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })()}
+                  {formErrors.phone && <span className="text-rose-500 text-[10px] mt-1 font-bold">{formErrors.phone}</span>}
                 </div>
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-600">Role</label>
-                  <select
-                    value={editPopupItem.role}
-                    onChange={(e) => setEditPopupItem({ ...editPopupItem, role: e.target.value as any })}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-slate-655 font-bold focus:outline-none focus:border-blue-500 cursor-pointer"
-                  >
-                    <option value="Telecaller">Telecaller</option>
-                    <option value="Counsellor">Counsellor</option>
-                    <option value="Senior Counsellor">Senior Counsellor</option>
-                    <option value="Team Lead">Team Lead</option>
-                    <option value="Marketing Executive">Marketing Executive</option>
-                    <option value="Admission Manager">Admission Manager</option>
-                    <option value="Super Admin">Super Admin</option>
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-600">Department</label>
-                  <select
-                    value={editPopupItem.department}
-                    onChange={(e) => setEditPopupItem({ ...editPopupItem, department: e.target.value as any })}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-slate-655 font-bold focus:outline-none focus:border-blue-500 cursor-pointer"
-                  >
-                    <option value="Admissions">Admissions</option>
-                    <option value="MBA Programs">MBA Programs</option>
-                    <option value="Engineering">Engineering</option>
-                    <option value="Marketing">Marketing</option>
-                    <option value="IT">IT</option>
-                    <option value="BBA Programs">BBA Programs</option>
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-600">Status</label>
-                  <select
+
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-[13px] font-semibold text-slate-700">Status <span className="text-rose-500">*</span></label>
+                  <EduSelect
                     value={editPopupItem.status}
-                    onChange={(e) => setEditPopupItem({ ...editPopupItem, status: e.target.value as any })}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-slate-655 font-bold focus:outline-none focus:border-blue-500 cursor-pointer"
-                  >
-                    <option value="Active">Active</option>
-                    <option value="Inactive">Inactive</option>
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-600">Campus</label>
-                  <select
-                    value={editPopupItem.campus}
-                    onChange={(e) => setEditPopupItem({ ...editPopupItem, campus: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-slate-655 font-bold focus:outline-none focus:border-blue-500 cursor-pointer"
-                  >
-                    <option value="Main Campus">Main Campus</option>
-                    <option value="South Campus">South Campus</option>
-                    <option value="North Campus">North Campus</option>
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-600">Access Level</label>
-                  <select
-                    value={editPopupItem.accessLevel}
-                    onChange={(e) => setEditPopupItem({ ...editPopupItem, accessLevel: e.target.value as any })}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-slate-655 font-bold focus:outline-none focus:border-blue-500 cursor-pointer"
-                  >
-                    <option value="Full Access">Full Access</option>
-                    <option value="Custom Access">Custom Access</option>
-                    <option value="View Only">View Only</option>
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-600">Reporting To</label>
-                  <input
-                    type="text"
-                    value={editPopupItem.reportingTo ?? ""}
-                    onChange={(e) => setEditPopupItem({ ...editPopupItem, reportingTo: e.target.value })}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-slate-700 focus:outline-none focus:border-blue-500"
+                    onChange={(val) => setEditPopupItem({ ...editPopupItem, status: val as any })}
+                    options={[
+                      { value: "Active", label: "Active" },
+                      { value: "Inactive", label: "Inactive" }
+                    ]}
                   />
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-[13px] font-semibold text-slate-700">Role <span className="text-rose-500">*</span></label>
+                  <EduSelect
+                    value={editPopupItem.role}
+                    onChange={(val) => setEditPopupItem({ ...editPopupItem, role: val as any })}
+                    options={[
+                      { value: "Telecaller", label: "Telecaller" },
+                      { value: "Counsellor", label: "Counsellor" },
+                      { value: "Senior Counsellor", label: "Senior Counsellor" },
+                      { value: "Team Lead", label: "Team Lead" },
+                      { value: "Marketing Executive", label: "Marketing Executive" },
+                      { value: "Admission Manager", label: "Admission Manager" },
+                      { value: "Super Admin", label: "Super Admin" },
+                      { value: "Trainer", label: "Trainer" },
+                      { value: "Student", label: "Student" }
+                    ]}
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-[13px] font-semibold text-slate-700">Department <span className="text-rose-500">*</span></label>
+                  <EduSelect
+                    value={editPopupItem.department}
+                    onChange={(val) => setEditPopupItem({ ...editPopupItem, department: val as any })}
+                    options={[
+                      { value: "Admissions", label: "Admissions" },
+                      { value: "MBA Programs", label: "MBA Programs" },
+                      { value: "Engineering", label: "Engineering" },
+                      { value: "Marketing", label: "Marketing" },
+                      { value: "IT", label: "IT" },
+                      { value: "BBA Programs", label: "BBA Programs" }
+                    ]}
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-[13px] font-semibold text-slate-700">Reporting Manager <span className="text-rose-500">*</span></label>
+                  <EduSelect
+                    value={editPopupItem.reportingTo ?? ""}
+                    onChange={(val) => {
+                      setEditPopupItem({ ...editPopupItem, reportingTo: val });
+                      if (formErrors.reportingTo) setFormErrors(prev => { const copy = { ...prev }; delete copy.reportingTo; return copy; });
+                    }}
+                    placeholder="Select a reporting manager..."
+                    error={formErrors.reportingTo}
+                    options={getEditManagerOptions(editPopupItem.id)}
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-[13px] font-semibold text-slate-700">Campus Location <span className="text-rose-500">*</span></label>
+                  <EduSelect
+                    value={editPopupItem.campus}
+                    onChange={(val) => setEditPopupItem({ ...editPopupItem, campus: val })}
+                    options={[
+                      { value: "Main Campus", label: "Main Campus" },
+                      { value: "South Campus", label: "South Campus" },
+                      { value: "North Campus", label: "North Campus" }
+                    ]}
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-[13px] font-semibold text-slate-700">Program Access <span className="text-rose-500">*</span></label>
+                  <EduSelect
+                    value={editPopupItem.programAccess}
+                    onChange={(val) => setEditPopupItem({ ...editPopupItem, programAccess: val })}
+                    options={[
+                      { value: "All Programs", label: "All Programs" },
+                      { value: "MBA Only", label: "MBA Only" },
+                      { value: "Engineering Only", label: "Engineering Only" }
+                    ]}
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-[13px] font-semibold text-slate-700">Date of Joining <span className="text-rose-500">*</span></label>
+                  <input
+                    type="date"
+                    value={editPopupItem.dateOfJoining ?? ""}
+                    onChange={(e) => {
+                      setEditPopupItem({ ...editPopupItem, dateOfJoining: e.target.value });
+                      if (formErrors.dateOfJoining) setFormErrors(prev => { const copy = { ...prev }; delete copy.dateOfJoining; return copy; });
+                    }}
+                    className={`w-full h-[42px] bg-white border rounded-xl px-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 transition-colors ${
+                      formErrors.dateOfJoining
+                        ? "border-rose-500 focus:ring-rose-555/20 focus:border-rose-500"
+                        : "border-slate-200 focus:ring-[#613AF5]/20 focus:border-[#613AF5]"
+                    }`}
+                  />
+                  {formErrors.dateOfJoining && <span className="text-rose-500 text-[10px] mt-1 font-bold">{formErrors.dateOfJoining}</span>}
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 -mx-4 -mb-4 mt-4 px-4 py-2.5 bg-slate-50">
-                <button type="button" onClick={() => setEditPopupItem(null)} className="px-3.5 py-1.5 border border-slate-200 hover:bg-slate-100 text-slate-655 font-bold rounded-lg cursor-pointer text-[9.5px]">
+              {/* Password Section */}
+              <div className="border-t border-slate-100 pt-6 space-y-4 font-bold text-slate-500 text-[12px]">
+                <h4 className="text-[14px] font-bold text-slate-800">Change Password (Optional)</h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-[13px] font-semibold text-slate-700">Login Password</label>
+                    <input
+                      type="password"
+                      placeholder="Set new secure password"
+                      value={editFormPassword}
+                      onChange={(e) => {
+                        setEditFormPassword(e.target.value);
+                        if (formErrors.password) setFormErrors(prev => { const copy = { ...prev }; delete copy.password; return copy; });
+                      }}
+                      className={`w-full h-[42px] bg-white border rounded-xl px-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 transition-colors ${
+                        formErrors.password
+                          ? "border-rose-500 focus:ring-rose-500/20 focus:border-rose-500"
+                          : "border-slate-200 focus:ring-[#613AF5]/20 focus:border-[#613AF5]"
+                      }`}
+                    />
+                    {formErrors.password ? (
+                      <span className="text-rose-500 text-[10px] mt-1 font-bold">{formErrors.password}</span>
+                    ) : (
+                      <span className="text-slate-400 text-[10px] mt-1 font-normal">Leave blank if you do not wish to update.</span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-[13px] font-semibold text-slate-700">Confirm Password</label>
+                    <input
+                      type="password"
+                      placeholder="Re-enter new password"
+                      value={editFormConfirmPassword}
+                      onChange={(e) => {
+                        setEditFormConfirmPassword(e.target.value);
+                        if (formErrors.confirmPassword) setFormErrors(prev => { const copy = { ...prev }; delete copy.confirmPassword; return copy; });
+                      }}
+                      className={`w-full h-[42px] bg-white border rounded-xl px-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 transition-colors ${
+                        formErrors.confirmPassword
+                          ? "border-rose-500 focus:ring-rose-500/20 focus:border-rose-500"
+                          : "border-slate-200 focus:ring-[#613AF5]/20 focus:border-[#613AF5]"
+                      }`}
+                    />
+                    {formErrors.confirmPassword && <span className="text-rose-500 text-[10px] mt-1 font-bold">{formErrors.confirmPassword}</span>}
+                  </div>
+                </div>
+              </div>
+
+              {/* Permissions Section */}
+              <div className="border-t border-slate-100 pt-6 space-y-4 text-left font-bold text-slate-500 text-[12px]">
+                <h4 className="text-[14px] font-bold text-slate-800">Permissions &amp; Access Control</h4>
+                <div className="space-y-4">
+                  <label className="text-[13px] font-semibold text-slate-700 block">Access Level</label>
+                  <div className="flex flex-col sm:flex-row gap-3">
+                    {[
+                      { level: "Full Access", desc: "Unrestricted module permissions" },
+                      { level: "Custom Access", desc: "Select specific modules below" },
+                      { level: "View Only", desc: "Read-only access to assigned modules" }
+                    ].map((item) => (
+                      <label key={item.level} className="flex-1 p-4 border border-slate-200 rounded-xl flex items-start gap-2.5 cursor-pointer hover:bg-slate-50/50 transition-all">
+                        <input
+                          type="radio"
+                          name="editAccessLevel"
+                          checked={editPopupItem.accessLevel === item.level}
+                          onChange={() => {
+                            setEditPopupItem({ ...editPopupItem, accessLevel: item.level as any });
+                            if (item.level === "Full Access") {
+                              setEditFormModules([
+                                "Leads", "Enquiries", "Applications", "Admissions", 
+                                "Communications", "Tasks", "Documents", "Reports & Analytics", "Settings"
+                              ]);
+                            }
+                          }}
+                          className="mt-1 cursor-pointer text-[#613AF5] focus:ring-[#613AF5]"
+                        />
+                        <div>
+                          <span className="text-[13px] font-bold text-slate-800 block">{item.level}</span>
+                          <span className="text-[11px] text-slate-400 block mt-0.5 font-normal leading-normal">{item.desc}</span>
+                        </div>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-3 pt-2">
+                  <label className="text-[13px] font-semibold text-slate-700 block">Modules Permission</label>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 p-4 bg-slate-50/50 border border-slate-200 rounded-2xl">
+                    {[
+                      "Leads", "Enquiries", "Applications", "Admissions", 
+                      "Communications", "Tasks", "Documents", "Reports & Analytics", "Settings"
+                    ].map((mod) => (
+                      <label key={mod} className="flex items-center gap-2.5 cursor-pointer p-2.5 rounded-xl hover:bg-white transition-all border border-transparent hover:border-slate-100">
+                        <input
+                          type="checkbox"
+                          checked={editFormModules.includes(mod)}
+                          onChange={() => {
+                            setEditFormModules(prev =>
+                              prev.includes(mod) ? prev.filter(m => m !== mod) : [...prev, mod]
+                            );
+                          }}
+                          disabled={editPopupItem.accessLevel === "Full Access" || editPopupItem.accessLevel === "View Only"}
+                          className="rounded border-slate-300 text-[#613AF5] focus:ring-[#613AF5] cursor-pointer disabled:opacity-50"
+                        />
+                        <span className="text-[13px] font-semibold text-slate-755">{mod}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Action Buttons */}
+              <div className="flex justify-end gap-3 pt-5 border-t border-slate-100 -mx-6 -mb-6 mt-6 px-6 py-4 bg-[#F8FAFC]">
+                <button 
+                  type="button" 
+                  onClick={() => setEditPopupItem(null)} 
+                  className="h-10 px-5 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold rounded-xl text-[13px] shadow-xs cursor-pointer transition-all active:scale-95 flex items-center justify-center"
+                >
                   Cancel
                 </button>
-                <button type="submit" className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg cursor-pointer text-[9.5px]">
-                  Save Changes
+                <button 
+                  type="submit" 
+                  disabled={isSaving}
+                  className="h-10 px-6 bg-[#613AF5] hover:bg-[#4f2de8] text-white font-semibold rounded-xl text-[13px] shadow-sm hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center justify-center cursor-pointer"
+                >
+                  {isSaving ? "Saving..." : "Save Changes"}
                 </button>
               </div>
             </form>
@@ -1863,6 +2564,72 @@ function UsersContent() {
         fields={userFields}
         onImport={handleImportUsers}
       />
+
+      {menuOpenId && (
+        ReactDOM.createPortal(
+          <div 
+            ref={menuRef}
+            style={{
+              position: "fixed",
+              top: `${menuPosition.top}px`,
+              left: `${menuPosition.left}px`,
+            }}
+            className="bg-white border border-slate-150 rounded-xl shadow-lg p-1.5 z-[9999] w-36 text-left space-y-0.5 animate-in fade-in slide-in-from-top-2 duration-150"
+          >
+            {(() => {
+              const activeUser = users.find(u => u.id === menuOpenId);
+              if (!activeUser) return null;
+              return (
+                <>
+                  <button 
+                    onClick={() => {
+                      setViewPopupItem(activeUser);
+                      setMenuOpenId(null);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+                  >
+                    <Eye className="w-4 h-4 text-slate-400" /> View
+                  </button>
+                  <button 
+                    onClick={() => {
+                      handleOpenEditModal(activeUser);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+                  >
+                    <Pencil className="w-4 h-4 text-slate-400" /> Edit
+                  </button>
+                  <button 
+                    onClick={async () => {
+                      try {
+                        const { error } = await supabase.from("users").delete().eq("id", activeUser.id);
+                        if (error) throw error;
+                        setUsers((prev) => prev.filter((u) => u.id !== activeUser.id));
+                        addToast(`Deleted user ${activeUser.id}`, "success");
+                      } catch (err: any) {
+                        addToast(`Error deleting user: ${err.message}`, "error");
+                      }
+                      setMenuOpenId(null);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+                  >
+                    <Trash2 className="w-4 h-4 text-rose-450" /> Delete
+                  </button>
+                  <button 
+                    onClick={() => {
+                      generateUserPDF(activeUser);
+                      setMenuOpenId(null);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+                  >
+                    <FileText className="w-4 h-4 text-slate-400" /> Download PDF
+                  </button>
+                </>
+              );
+            })()}
+          </div>,
+          document.body
+        )
+      )}
 
     </div>
   );

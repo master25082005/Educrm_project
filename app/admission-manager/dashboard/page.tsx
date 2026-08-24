@@ -2257,7 +2257,7 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
               </div>
             </div>
             <div className="text-center flex-shrink-0 mt-1">
-              <Link href="/admission-manager/dashboard?tab=conversion-reports" className="text-[9px] font-bold text-violet-600 hover:text-violet-700 transition-colors">
+              <Link href="/admission-manager/admission-reports" className="text-[9px] font-bold text-violet-600 hover:text-violet-700 transition-colors">
                 View Funnel Report
               </Link>
             </div>

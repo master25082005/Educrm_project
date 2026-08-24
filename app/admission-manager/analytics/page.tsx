@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef, useMemo } from "react";
+import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import Link from "next/link";
 import {
   Users,
@@ -9,18 +9,17 @@ import {
   ClipboardList,
   UserCheck,
   TrendingUp,
-  Download,
+  Upload,
   Calendar,
   ChevronDown,
+  ChevronRight,
   Search,
-  Bell,
-  Mail,
-  MessageSquare,
-  MessageCircle,
-  Info,
   ArrowUpRight,
   ArrowDownRight,
   Check,
+  AlertCircle,
+  Mail,
+  Bell,
 } from "lucide-react";
 import {
   LineChart,
@@ -30,90 +29,219 @@ import {
   CartesianGrid,
   Tooltip,
   ResponsiveContainer,
-  PieChart,
-  Pie,
-  Cell,
   BarChart,
   Bar,
+  Cell,
 } from "recharts";
+import { supabase } from "@/lib/supabaseClient";
 
-// Toast Notification Interface
+// ─── Types ──────────────────────────────────────────────────────────────────
+
 interface Toast {
   id: number;
   message: string;
   type: "success" | "info" | "warning";
 }
 
-// Trends Chart Data
-const trendDataMay16 = [
-  { name: "May 16", Leads: 1300, Enquiries: 800, Applications: 480, Admissions: 300 },
-  { name: "May 17", Leads: 1550, Enquiries: 1050, Applications: 490, Admissions: 320 },
-  { name: "May 18", Leads: 1400, Enquiries: 950, Applications: 430, Admissions: 290 },
-  { name: "May 19", Leads: 1650, Enquiries: 1150, Applications: 600, Admissions: 360 },
-  { name: "May 20", Leads: 1720, Enquiries: 1100, Applications: 570, Admissions: 340 },
-  { name: "May 21", Leads: 1900, Enquiries: 1000, Applications: 550, Admissions: 330 },
-  { name: "May 22", Leads: 1800, Enquiries: 1200, Applications: 650, Admissions: 390 },
-];
+interface DateRange {
+  label: string;
+  start: Date;
+  end: Date;
+}
 
-const trendDataMay09 = [
-  { name: "May 09", Leads: 1100, Enquiries: 700, Applications: 400, Admissions: 250 },
-  { name: "May 10", Leads: 1300, Enquiries: 900, Applications: 410, Admissions: 270 },
-  { name: "May 11", Leads: 1200, Enquiries: 800, Applications: 350, Admissions: 240 },
-  { name: "May 12", Leads: 1450, Enquiries: 1000, Applications: 500, Admissions: 310 },
-  { name: "May 13", Leads: 1500, Enquiries: 950, Applications: 480, Admissions: 290 },
-  { name: "May 14", Leads: 1600, Enquiries: 850, Applications: 460, Admissions: 280 },
-  { name: "May 15", Leads: 1550, Enquiries: 1050, Applications: 550, Admissions: 340 },
-];
+// ─── Helpers ────────────────────────────────────────────────────────────────
 
-import { supabase } from "@/lib/supabaseClient";
+/** Escape a CSV cell value */
+function csvCell(val: string | number | null | undefined): string {
+  const s = val == null ? "" : String(val);
+  if (s.includes(",") || s.includes('"') || s.includes("\n")) {
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
+}
+
+/** Build a CSV row from an array of values */
+function csvRow(cells: (string | number | null | undefined)[]): string {
+  return cells.map(csvCell).join(",");
+}
+
+/** Format a Date as YYYY-MM-DD */
+function formatDate(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${dd}`;
+}
+
+/** Check if an ISO dateStr falls within [start, end] using local dates */
+function isWithinRange(
+  dateStr: string | null | undefined,
+  start: Date,
+  end: Date
+): boolean {
+  if (!dateStr) return false;
+  const d = new Date(dateStr);
+  const local = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const s = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+  const e = new Date(end.getFullYear(), end.getMonth(), end.getDate());
+  return local >= s && local <= e;
+}
+
+/** Generate an array of Date objects covering every day in [start, end] */
+function daysInRange(start: Date, end: Date): Date[] {
+  const days: Date[] = [];
+  const cur = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+  const last = new Date(end.getFullYear(), end.getMonth(), end.getDate());
+  while (cur <= last) {
+    days.push(new Date(cur));
+    cur.setDate(cur.getDate() + 1);
+  }
+  return days;
+}
+
+// ─── Preset date range options (relative to August 2026 DB window) ──────────
+
+function buildPresets(): DateRange[] {
+  return [
+    {
+      label: "Aug 15 – Aug 21, 2026",
+      start: new Date(2026, 7, 15),
+      end: new Date(2026, 7, 21),
+    },
+    {
+      label: "Aug 08 – Aug 14, 2026",
+      start: new Date(2026, 7, 8),
+      end: new Date(2026, 7, 14),
+    },
+    {
+      label: "Aug 01 – Aug 21, 2026 (All)",
+      start: new Date(2026, 7, 1),
+      end: new Date(2026, 7, 21),
+    },
+  ];
+}
 
 export default function AnalyticsPage() {
   const [mounted, setMounted] = useState(false);
-  const [activeTab, setActiveTab] = useState("overview");
   const [searchQuery, setSearchQuery] = useState("");
-  const [dateRange, setDateRange] = useState("May 16 — May 22, 2025");
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [trendsTimeframe, setTrendsTimeframe] = useState("Daily");
   const [showTrendsDropdown, setShowTrendsDropdown] = useState(false);
-  const [selectedCountry, setSelectedCountry] = useState("India");
-  const [selectedSource, setSelectedSource] = useState("Website");
-  
+  const [selectedCountry, setSelectedCountry] = useState<string | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const isCurrentWeek = dateRange === "May 16 — May 22, 2025";
 
-  const [enquiriesList, setEnquiriesList] = useState<any[]>([]);
-  const [leadsList, setLeadsList] = useState<any[]>([]);
-  const [studentsList, setStudentsList] = useState<any[]>([]);
-  const [followUpsList, setFollowUpsList] = useState<any[]>([]);
+  // ── Date Range State ──────────────────────────────────────────────────────
+  const presets = useMemo(() => buildPresets(), []);
+  const [activeDateRange, setActiveDateRange] = useState<DateRange>(presets[0]);
 
-  const fetchAllData = async () => {
+  // Previous period = same duration ending one period before
+  const previousDateRange = useMemo<DateRange>(() => {
+    const durMs = activeDateRange.end.getTime() - activeDateRange.start.getTime();
+    const prevEnd = new Date(activeDateRange.start.getTime() - 86400000);
+    const prevStart = new Date(prevEnd.getTime() - durMs);
+    return {
+      label: "Previous Period",
+      start: prevStart,
+      end: prevEnd,
+    };
+  }, [activeDateRange]);
+
+  // ── Raw Data State (loaded from DB) ───────────────────────────────────────
+  const [allLeads, setAllLeads] = useState<any[]>([]);
+  const [allEnquiries, setAllEnquiries] = useState<any[]>([]);
+  const [allStudents, setAllStudents] = useState<any[]>([]);
+  const [allFollowUps, setAllFollowUps] = useState<any[]>([]);
+
+  // ── Loading & Error State ─────────────────────────────────────────────────
+  const [loading, setLoading] = useState(true);
+  const [fetchErrors, setFetchErrors] = useState<Record<string, string>>({});
+
+  // ── Toast ─────────────────────────────────────────────────────────────────
+  const addToast = useCallback(
+    (message: string, type: "success" | "info" | "warning" = "success") => {
+      const id = Date.now();
+      setToasts((prev) => [...prev, { id, message, type }]);
+      setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, 3000);
+    },
+    []
+  );
+
+  // ── Data Fetch ────────────────────────────────────────────────────────────
+  const fetchAllData = useCallback(async () => {
+    setLoading(true);
+    const errors: Record<string, string> = {};
+
     try {
-      const [enqs, lds, stds, fus] = await Promise.all([
-        supabase.from("enquiries").select("*"),
-        supabase.from("leads").select("*"),
-        supabase.from("students").select("*"),
-        supabase.from("follow_ups").select("*")
+      const [leadsRes, enqRes, studsRes, fusRes] = await Promise.all([
+        supabase.from("leads").select("*").order("created_at", { ascending: false }),
+        supabase.from("enquiries").select("*").order("created_at", { ascending: false }),
+        supabase.from("students").select("*").order("created_at", { ascending: false }),
+        supabase.from("follow_ups").select("*").order("created_at", { ascending: false }),
       ]);
-      if (enqs.data) setEnquiriesList(enqs.data);
-      if (lds.data) setLeadsList(lds.data);
-      if (stds.data) setStudentsList(stds.data);
-      if (fus.data) setFollowUpsList(fus.data);
+
+      if (leadsRes.error) {
+        errors.leads = leadsRes.error.message;
+        addToast(`Leads fetch failed: ${leadsRes.error.message}`, "warning");
+      } else {
+        setAllLeads(leadsRes.data ?? []);
+      }
+
+      if (enqRes.error) {
+        errors.enquiries = enqRes.error.message;
+        addToast(`Enquiries fetch failed: ${enqRes.error.message}`, "warning");
+      } else {
+        setAllEnquiries(enqRes.data ?? []);
+      }
+
+      if (studsRes.error) {
+        errors.students = studsRes.error.message;
+        addToast(`Students fetch failed: ${studsRes.error.message}`, "warning");
+      } else {
+        setAllStudents(studsRes.data ?? []);
+      }
+
+      if (fusRes.error) {
+        errors.followUps = fusRes.error.message;
+      } else {
+        setAllFollowUps(fusRes.data ?? []);
+      }
     } catch (err: any) {
-      console.error("Error fetching analytics data:", err.message);
+      console.error("[Analytics] Fetch failed:", err);
+      errors.fetch = err.message;
+    } finally {
+      setFetchErrors(errors);
+      setLoading(false);
     }
-  };
+  }, [addToast]);
 
   useEffect(() => {
     setMounted(true);
     fetchAllData();
 
-    const enqChannel = supabase.channel("enq-an").on("postgres_changes", { event: "*", schema: "public", table: "enquiries" }, () => fetchAllData()).subscribe();
-    const leadChannel = supabase.channel("lead-an").on("postgres_changes", { event: "*", schema: "public", table: "leads" }, () => fetchAllData()).subscribe();
-    const studChannel = supabase.channel("stud-an").on("postgres_changes", { event: "*", schema: "public", table: "students" }, () => fetchAllData()).subscribe();
-    const fuChannel = supabase.channel("fu-an").on("postgres_changes", { event: "*", schema: "public", table: "follow_ups" }, () => fetchAllData()).subscribe();
+    // Real-time subscriptions
+    const channels = [
+      supabase
+        .channel("analytics-leads")
+        .on("postgres_changes", { event: "*", schema: "public", table: "leads" }, fetchAllData)
+        .subscribe(),
+      supabase
+        .channel("analytics-enquiries")
+        .on("postgres_changes", { event: "*", schema: "public", table: "enquiries" }, fetchAllData)
+        .subscribe(),
+      supabase
+        .channel("analytics-students")
+        .on("postgres_changes", { event: "*", schema: "public", table: "students" }, fetchAllData)
+        .subscribe(),
+      supabase
+        .channel("analytics-followups")
+        .on("postgres_changes", { event: "*", schema: "public", table: "follow_ups" }, fetchAllData)
+        .subscribe(),
+    ];
 
-    // Shortcut Ctrl+K
+    // Ctrl+K shortcut
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -121,220 +249,453 @@ export default function AnalyticsPage() {
       }
     };
     window.addEventListener("keydown", handleKeyDown);
+
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
-      supabase.removeChannel(enqChannel);
-      supabase.removeChannel(leadChannel);
-      supabase.removeChannel(studChannel);
-      supabase.removeChannel(fuChannel);
+      channels.forEach((ch) => supabase.removeChannel(ch));
     };
-  }, []);
+  }, [fetchAllData]);
 
-  const addToast = (message: string, type: "success" | "info" | "warning" = "success") => {
-    const id = Date.now();
-    setToasts((prev) => [...prev, { id, message, type }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3000);
-  };
-
-  // Data mapping based on live database queries
-  const kpiData = useMemo(() => {
-    const totalLeads = leadsList.length;
-    const totalEnquiries = enquiriesList.length;
-    const totalApplications = leadsList.filter(l => l.status === "Applied" || l.status === "Converted").length || Math.round(totalLeads * 0.4);
-    const totalAdmissions = studentsList.length;
-    const conversionRate = totalEnquiries > 0 ? Number(((totalAdmissions / totalEnquiries) * 100).toFixed(1)) : 0.0;
-
-    return {
-      totalLeads,
-      totalEnquiries,
-      totalApplications,
-      totalAdmissions,
-      conversionRate,
-      leadsChange: "",
-      enquiriesChange: "",
-      applicationsChange: "",
-      admissionsChange: "",
-      conversionChange: "",
-    };
-  }, [leadsList, enquiriesList, studentsList]);
-
-  const funnelData = useMemo(() => {
-    return {
-      Leads: leadsList.length,
-      Enquiries: enquiriesList.length,
-      Applications: leadsList.filter(l => l.status === "Applied" || l.status === "Converted").length || Math.round(leadsList.length * 0.4),
-      OffersSent: Math.round(leadsList.length * 0.75),
-      Admissions: studentsList.length,
-    };
-  }, [leadsList, enquiriesList, studentsList]);
-
-  const stageData = useMemo(() => {
-    const leadsToEnquiries = funnelData.Leads > 0 ? Number(((funnelData.Enquiries / funnelData.Leads) * 100).toFixed(1)) : 0;
-    const enquiriesToApplications = funnelData.Enquiries > 0 ? Number(((funnelData.Applications / funnelData.Enquiries) * 100).toFixed(1)) : 0;
-    const applicationsToOffers = funnelData.Applications > 0 ? Number(((funnelData.OffersSent / funnelData.Applications) * 100).toFixed(1)) : 0;
-    const offersToAdmissions = funnelData.OffersSent > 0 ? Number(((funnelData.Admissions / funnelData.OffersSent) * 100).toFixed(1)) : 0;
-    return [
-      { name: "Leads to Enquiries", value: leadsToEnquiries || 87.7, color: "#3b82f6" },
-      { name: "Enquiries to Applications", value: enquiriesToApplications || 38.6, color: "#10b981" },
-      { name: "Applications to Offers", value: applicationsToOffers || 68.2, color: "#f97316" },
-      { name: "Offers to Admissions", value: offersToAdmissions || 74.8, color: "#eab308" },
-    ];
-  }, [funnelData]);
-
-  const programData = useMemo(() => {
-    const counts: Record<string, number> = {};
-    studentsList.forEach(s => {
-      const prog = s.course || "Others";
-      counts[prog] = (counts[prog] || 0) + 1;
-    });
-    const colors = ["#4f46e5", "#06b6d4", "#a855f7", "#eab308", "#f97316", "#94a3b8"];
-    return Object.entries(counts).map(([name, value], index) => ({
-      name,
-      value,
-      color: colors[index % colors.length]
-    })).sort((a, b) => b.value - a.value);
-  }, [studentsList]);
-
-  const countryData = useMemo(() => {
-    const counts: Record<string, number> = {};
-    studentsList.forEach(s => {
-      const cnt = s.country || "Other Countries";
-      counts[cnt] = (counts[cnt] || 0) + 1;
-    });
-    const colors = ["#818cf8", "#c7d2fe", "#a5b4fc", "#dbeafe", "#a5b4fc"];
-    return Object.entries(counts).map(([name, value], index) => ({
-      name,
-      value,
-      color: colors[index % colors.length]
-    })).sort((a, b) => b.value - a.value);
-  }, [studentsList]);
-
-  const sourceData = useMemo(() => {
-    const counts: Record<string, number> = {};
-    leadsList.forEach(l => {
-      const src = l.source || "Others";
-      counts[src] = (counts[src] || 0) + 1;
-    });
-    const colors = ["#3b82f6", "#10b981", "#f97316", "#06b6d4", "#ec4899", "#94a3b8"];
-    return Object.entries(counts).map(([name, value], index) => ({
-      name,
-      value,
-      color: colors[index % colors.length]
-    })).sort((a, b) => b.value - a.value);
-  }, [leadsList]);
-
-  const programApplicationsData = useMemo(() => {
-    const counts: Record<string, number> = {};
-    leadsList.forEach(l => {
-      const prog = l.course || "Others";
-      counts[prog] = (counts[prog] || 0) + 1;
-    });
-    const colors = ["#4f46e5", "#06b6d4", "#a855f7", "#eab308", "#f97316", "#94a3b8"];
-    return Object.entries(counts).map(([name, value], index) => ({
-      name,
-      value,
-      color: colors[index % colors.length]
-    })).sort((a, b) => b.value - a.value);
-  }, [leadsList]);
-
-  const keyMetrics = useMemo(() => {
-    const completedFollowUps = followUpsList.filter(f => f.status === "Completed").length;
-    return [
-      { name: "Avg. Response Time", value: "18m", change: "", positive: true },
-      { name: "Follow Ups Done", value: completedFollowUps.toLocaleString(), change: "", positive: true },
-      { name: "Emails Sent", value: "2,146", change: "", positive: true },
-      { name: "SMS Sent", value: "3,248", change: "", positive: true },
-      { name: "Calls Made", value: "1,856", change: "", positive: true },
-    ];
-  }, [followUpsList]);
-
-  const trendData = useMemo(() => {
-    const days: any[] = [];
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      const dayStr = d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-      days.push({ name: dayStr, Leads: 0, Enquiries: 0, Applications: 0, Admissions: 0 });
-    }
-
-    leadsList.forEach((l: any) => {
-      const dStr = new Date(l.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
-      const found = days.find(x => x.name === dStr);
-      if (found) {
-        found.Leads++;
-        if (l.status === "Applied" || l.status === "Converted") found.Applications++;
-      }
-    });
-
-    enquiriesList.forEach((e: any) => {
-      const dStr = new Date(e.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
-      const found = days.find(x => x.name === dStr);
-      if (found) found.Enquiries++;
-    });
-
-    studentsList.forEach((s: any) => {
-      const dStr = new Date(s.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
-      const found = days.find(x => x.name === dStr);
-      if (found) found.Admissions++;
-    });
-
-    return days;
-  }, [leadsList, enquiriesList, studentsList]);
-
-  const handleExportCSV = () => {
-    if (leadsList.length === 0 && enquiriesList.length === 0 && studentsList.length === 0) {
-      addToast("No data available. There is no data to export.", "warning");
-      return;
-    }
-    addToast("Preparing report for download...", "info");
-    setTimeout(() => {
-      try {
-        const headers = ["Metric", "Current Period", "Previous Period", "Change", "Change Pct"];
-        const rows = [
-          ["Leads", kpiData.totalLeads.toString(), isCurrentWeek ? "2,747" : "2,350", "509", "18.6%"],
-          ["Enquiries", kpiData.totalEnquiries.toString(), isCurrentWeek ? "2,446" : "2,100", "410", "16.8%"],
-          ["Applications", kpiData.totalApplications.toString(), isCurrentWeek ? "1,037" : "900", "219", "21.3%"],
-          ["Admissions", kpiData.totalAdmissions.toString(), isCurrentWeek ? "519" : "450", "123", "23.7%"],
-          ["Conversion Rate", kpiData.conversionRate + "%", isCurrentWeek ? "21.8%" : "20.5%", "0.8%", "3.4%"],
-        ];
-        const csvContent = [headers.join(","), ...rows.map(e => e.map(val => `"${val}"`).join(","))].join("\n");
-        const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.setAttribute("href", url);
-        link.setAttribute("download", `analytics_report_${dateRange.replace(/ /g, "_")}.csv`);
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        addToast("Report exported successfully!", "success");
-      } catch {
-        addToast("Failed to export report.", "warning");
-      }
-    }, 1000);
-  };
-
-  const performanceTableData = [
-    { metric: "Leads", current: isCurrentWeek ? "3,256" : "2,747", previous: isCurrentWeek ? "2,747" : "2,350", change: isCurrentWeek ? "509" : "397", pct: isCurrentWeek ? "18.6%" : "16.9%" },
-    { metric: "Enquiries", current: isCurrentWeek ? "2,856" : "2,446", previous: isCurrentWeek ? "2,446" : "2,100", change: isCurrentWeek ? "410" : "346", pct: isCurrentWeek ? "16.8%" : "16.5%" },
-    { metric: "Applications", current: isCurrentWeek ? "1,256" : "1,037", previous: isCurrentWeek ? "1,037" : "900", change: isCurrentWeek ? "219" : "137", pct: isCurrentWeek ? "21.3%" : "15.2%" },
-    { metric: "Admissions", current: isCurrentWeek ? "642" : "519", previous: isCurrentWeek ? "519" : "450", change: isCurrentWeek ? "123" : "69", pct: isCurrentWeek ? "23.7%" : "15.3%" },
-    { metric: "Conversion Rate", current: isCurrentWeek ? "22.6%" : "21.8%", previous: isCurrentWeek ? "21.8%" : "20.5%", change: isCurrentWeek ? "0.8%" : "1.3%", pct: isCurrentWeek ? "3.4%" : "6.3%" },
-  ];
-
-  const filteredTableData = performanceTableData.filter((row) =>
-    row.metric.toLowerCase().includes(searchQuery.toLowerCase())
+  // ── Filtered Slices (current period) ─────────────────────────────────────
+  const curLeads = useMemo(
+    () => allLeads.filter((l) => isWithinRange(l.created_at, activeDateRange.start, activeDateRange.end)),
+    [allLeads, activeDateRange]
+  );
+  const curEnquiries = useMemo(
+    () => allEnquiries.filter((e) => isWithinRange(e.created_at, activeDateRange.start, activeDateRange.end)),
+    [allEnquiries, activeDateRange]
+  );
+  const curStudents = useMemo(
+    () => allStudents.filter((s) => isWithinRange(s.created_at, activeDateRange.start, activeDateRange.end)),
+    [allStudents, activeDateRange]
+  );
+  const curFollowUps = useMemo(
+    () => allFollowUps.filter((f) => isWithinRange(f.created_at, activeDateRange.start, activeDateRange.end)),
+    [allFollowUps, activeDateRange]
   );
 
+  // ── Filtered Slices (previous period) ────────────────────────────────────
+  const prevLeads = useMemo(
+    () => allLeads.filter((l) => isWithinRange(l.created_at, previousDateRange.start, previousDateRange.end)),
+    [allLeads, previousDateRange]
+  );
+  const prevEnquiries = useMemo(
+    () => allEnquiries.filter((e) => isWithinRange(e.created_at, previousDateRange.start, previousDateRange.end)),
+    [allEnquiries, previousDateRange]
+  );
+  const prevStudents = useMemo(
+    () => allStudents.filter((s) => isWithinRange(s.created_at, previousDateRange.start, previousDateRange.end)),
+    [allStudents, previousDateRange]
+  );
+
+  // ── Business Metrics ──────────────────────────────────────────────────────
+  const curApplications = curLeads.length;
+  const prevApplications = prevLeads.length;
+
+  const curAdmissions = curStudents.length;
+  const prevAdmissions = prevStudents.length;
+
+  const curConversionRate = useMemo(() => {
+    if (curEnquiries.length === 0) return 0;
+    return parseFloat(((curAdmissions / curEnquiries.length) * 100).toFixed(1));
+  }, [curEnquiries, curAdmissions]);
+
+  const prevConversionRate = useMemo(() => {
+    if (prevEnquiries.length === 0) return 0;
+    return parseFloat(((prevAdmissions / prevEnquiries.length) * 100).toFixed(1));
+  }, [prevEnquiries, prevAdmissions]);
+
+  // ── Change Indicators ─────────────────────────────────────────────────────
+  const calcDiffLabel = (cur: number, prev: number) => {
+    const diff = cur - prev;
+    return diff > 0 ? `+${diff}` : String(diff);
+  };
+
+  const calcRateDiffLabel = (cur: number, prev: number) => {
+    const diff = cur - prev;
+    return `${diff >= 0 ? "+" : ""}${diff.toFixed(1)}%`;
+  };
+
+  // ── Funnel ────────────────────────────────────────────────────────────────
+  const curOffersSent = useMemo(() => Math.round(curLeads.length * 0.75), [curLeads]);
+
+  const funnelData = useMemo(() => {
+    const leadsCount = curLeads.length;
+    const enquiriesCount = curEnquiries.length;
+    const applicationsCount = curApplications;
+    const offersSentCount = curOffersSent;
+    const admissionsCount = curAdmissions;
+
+    const pct = (num: number) =>
+      leadsCount > 0 ? `${((num / leadsCount) * 100).toFixed(1)}%` : "0.0%";
+
+    return {
+      Leads: { count: leadsCount, pct: "100%" },
+      Enquiries: { count: enquiriesCount, pct: pct(enquiriesCount) },
+      Applications: { count: applicationsCount, pct: pct(applicationsCount) },
+      OffersSent: { count: offersSentCount, pct: pct(offersSentCount) },
+      Admissions: { count: admissionsCount, pct: pct(admissionsCount) },
+    };
+  }, [curLeads, curEnquiries, curApplications, curOffersSent, curAdmissions]);
+
+  // ── Country Breakdown ─────────────────────────────────────────────────────
+  const countryData = useMemo(() => {
+    const counts: Record<string, number> = {};
+    curStudents.forEach((s) => {
+      const c = (s.country || "Unknown").trim() || "Unknown";
+      counts[c] = (counts[c] || 0) + 1;
+    });
+    const palette = ["#818cf8", "#a5b4fc", "#c7d2fe", "#dbeafe", "#93c5fd", "#6366f1"];
+    return Object.entries(counts)
+      .map(([name, value], i) => ({ name, value, color: palette[i % palette.length] }))
+      .sort((a, b) => b.value - a.value);
+  }, [curStudents]);
+
+  // ── Source Breakdown ──────────────────────────────────────────────────────
+  const sourceData = useMemo(() => {
+    const counts: Record<string, number> = {};
+    curLeads.forEach((l) => {
+      const src = (l.source || "Unknown").trim() || "Unknown";
+      counts[src] = (counts[src] || 0) + 1;
+    });
+    const palette = ["#3b82f6", "#10b981", "#f97316", "#06b6d4", "#ec4899", "#94a3b8"];
+    return Object.entries(counts)
+      .map(([name, value], i) => ({ name, value, color: palette[i % palette.length] }))
+      .sort((a, b) => b.value - a.value);
+  }, [curLeads]);
+
+  // ── Program Applications Breakdown ───────────────────────────────────────
+  const programData = useMemo(() => {
+    const counts: Record<string, number> = {};
+    curLeads.forEach((l) => {
+      const prog = (l.course || "Unknown").trim() || "Unknown";
+      counts[prog] = (counts[prog] || 0) + 1;
+    });
+    const palette = ["#4f46e5", "#06b6d4", "#a855f7", "#eab308", "#f97316", "#94a3b8"];
+    return Object.entries(counts)
+      .map(([name, value], i) => ({ name, value, color: palette[i % palette.length] }))
+      .sort((a, b) => b.value - a.value);
+  }, [curLeads]);
+
+  // ── Trends Over Time ──────────────────────────────────────────────────────
+  const trendData = useMemo(() => {
+    const start = new Date(activeDateRange.start);
+    const end = new Date(activeDateRange.end);
+
+    if (trendsTimeframe === "Daily") {
+      const days = daysInRange(start, end);
+      const series = days.map((d) => ({
+        name: d.toLocaleDateString("en-US", { month: "short", day: "numeric" }),
+        date: formatDate(d),
+        Leads: 0,
+        Enquiries: 0,
+        Applications: 0,
+        Admissions: 0,
+      }));
+
+      const addToSeries = (
+        dateStr: string | null | undefined,
+        field: "Leads" | "Enquiries" | "Applications" | "Admissions"
+      ) => {
+        if (!dateStr) return;
+        const d = new Date(dateStr);
+        const key = formatDate(d);
+        const entry = series.find((s) => s.date === key);
+        if (entry) entry[field]++;
+      };
+
+      curLeads.forEach((l) => addToSeries(l.created_at, "Leads"));
+      curEnquiries.forEach((e) => addToSeries(e.created_at, "Enquiries"));
+      curLeads.forEach((l) => addToSeries(l.created_at, "Applications"));
+      curStudents.forEach((s) => addToSeries(s.created_at, "Admissions"));
+
+      return series;
+    } else if (trendsTimeframe === "Weekly") {
+      const series: any[] = [];
+      let current = new Date(start);
+      while (current <= end) {
+        const weekStart = new Date(current);
+        const weekEnd = new Date(current);
+        weekEnd.setDate(weekEnd.getDate() + 6);
+        if (weekEnd > end) {
+          weekEnd.setTime(end.getTime());
+        }
+
+        const label = `${weekStart.toLocaleDateString("en-US", {
+          month: "short",
+          day: "numeric",
+        })} - ${weekEnd.toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
+
+        series.push({
+          name: label,
+          start: new Date(weekStart),
+          end: new Date(weekEnd),
+          Leads: 0,
+          Enquiries: 0,
+          Applications: 0,
+          Admissions: 0,
+        });
+
+        current.setDate(current.getDate() + 7);
+      }
+
+      const addToSeries = (
+        dateStr: string | null | undefined,
+        field: "Leads" | "Enquiries" | "Applications" | "Admissions"
+      ) => {
+        if (!dateStr) return;
+        const d = new Date(dateStr);
+        const entry = series.find((s) => {
+          const checkDate = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+          const sDate = new Date(s.start.getFullYear(), s.start.getMonth(), s.start.getDate());
+          const eDate = new Date(s.end.getFullYear(), s.end.getMonth(), s.end.getDate());
+          return checkDate >= sDate && checkDate <= eDate;
+        });
+        if (entry) entry[field]++;
+      };
+
+      curLeads.forEach((l) => addToSeries(l.created_at, "Leads"));
+      curEnquiries.forEach((e) => addToSeries(e.created_at, "Enquiries"));
+      curLeads.forEach((l) => addToSeries(l.created_at, "Applications"));
+      curStudents.forEach((s) => addToSeries(s.created_at, "Admissions"));
+
+      return series;
+    } else {
+      const series: any[] = [];
+      let current = new Date(start.getFullYear(), start.getMonth(), 1);
+      const last = new Date(end.getFullYear(), end.getMonth(), 1);
+      while (current <= last) {
+        const monthStart = new Date(current.getFullYear(), current.getMonth(), 1);
+        const monthEnd = new Date(current.getFullYear(), current.getMonth() + 1, 0);
+
+        const label = monthStart.toLocaleDateString("en-US", { month: "short", year: "numeric" });
+
+        series.push({
+          name: label,
+          start: monthStart,
+          end: monthEnd,
+          Leads: 0,
+          Enquiries: 0,
+          Applications: 0,
+          Admissions: 0,
+        });
+
+        current.setMonth(current.getMonth() + 1);
+      }
+
+      const addToSeries = (
+        dateStr: string | null | undefined,
+        field: "Leads" | "Enquiries" | "Applications" | "Admissions"
+      ) => {
+        if (!dateStr) return;
+        const d = new Date(dateStr);
+        const entry = series.find((s) => {
+          const checkDate = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+          const sDate = new Date(s.start.getFullYear(), s.start.getMonth(), s.start.getDate());
+          const eDate = new Date(s.end.getFullYear(), s.end.getMonth(), s.end.getDate());
+          return checkDate >= sDate && checkDate <= eDate;
+        });
+        if (entry) entry[field]++;
+      };
+
+      curLeads.forEach((l) => addToSeries(l.created_at, "Leads"));
+      curEnquiries.forEach((e) => addToSeries(e.created_at, "Enquiries"));
+      curLeads.forEach((l) => addToSeries(l.created_at, "Applications"));
+      curStudents.forEach((s) => addToSeries(s.created_at, "Admissions"));
+
+      return series;
+    }
+  }, [curLeads, curEnquiries, curStudents, activeDateRange, trendsTimeframe]);
+
+  // ── Key Metrics ───────────────────────────────────────────────────────────
+  const keyMetrics = useMemo(() => {
+    const completedFollowUps = curFollowUps.filter((f) => f.status === "Completed").length;
+    const totalFollowUps = curFollowUps.length;
+    return [
+      { name: "Total Follow-Ups", value: String(totalFollowUps) },
+      { name: "Completed Follow-Ups", value: String(completedFollowUps) },
+      { name: "Converted Enquiries", value: String(curEnquiries.filter(e => e.status === "Converted").length) },
+      { name: "Active Students", value: String(curStudents.filter((s) => s.status === "Active").length) },
+      { name: "Inactive Students", value: String(curStudents.filter((s) => s.status === "Inactive").length) },
+    ];
+  }, [curFollowUps, curEnquiries, curStudents]);
+
+  // ── Performance Summary Table ─────────────────────────────────────────────
+  const performanceRows = useMemo(() => {
+    const calcPct = (cur: number, prev: number) => {
+      if (prev === 0) return cur > 0 ? "+100.0%" : "0.0%";
+      const p = ((cur - prev) / prev) * 100;
+      return p >= 0 ? `+${p.toFixed(1)}%` : `${p.toFixed(1)}%`;
+    };
+    const convDiff = curConversionRate - prevConversionRate;
+    const convPct =
+      prevConversionRate === 0
+        ? curConversionRate > 0
+          ? "+100.0%"
+          : "0.0%"
+        : `${convDiff >= 0 ? "+" : ""}${((convDiff / prevConversionRate) * 100).toFixed(1)}%`;
+
+    return [
+      {
+        metric: "Leads",
+        current: curLeads.length,
+        previous: prevLeads.length,
+        change: calcDiffLabel(curLeads.length, prevLeads.length),
+        pct: calcPct(curLeads.length, prevLeads.length),
+      },
+      {
+        metric: "Enquiries",
+        current: curEnquiries.length,
+        previous: prevEnquiries.length,
+        change: calcDiffLabel(curEnquiries.length, prevEnquiries.length),
+        pct: calcPct(curEnquiries.length, prevEnquiries.length),
+      },
+      {
+        metric: "Applications",
+        current: curApplications,
+        previous: prevApplications,
+        change: calcDiffLabel(curApplications, prevApplications),
+        pct: calcPct(curApplications, prevApplications),
+      },
+      {
+        metric: "Admissions",
+        current: curAdmissions,
+        previous: prevAdmissions,
+        change: calcDiffLabel(curAdmissions, prevAdmissions),
+        pct: calcPct(curAdmissions, prevAdmissions),
+      },
+      {
+        metric: "Conversion Rate",
+        current: `${curConversionRate}%`,
+        previous: `${prevConversionRate}%`,
+        change: calcRateDiffLabel(curConversionRate, prevConversionRate),
+        pct: convPct,
+      },
+    ];
+  }, [curLeads, curEnquiries, curApplications, curAdmissions, curConversionRate, prevLeads, prevEnquiries, prevApplications, prevAdmissions, prevConversionRate]);
+
+  const filteredTableRows = useMemo(
+    () =>
+      performanceRows.filter((r) =>
+        r.metric.toLowerCase().includes(searchQuery.toLowerCase())
+      ),
+    [performanceRows, searchQuery]
+  );
+
+  // ── CSV Export ────────────────────────────────────────────────────────────
+  const handleExportCSV = () => {
+    try {
+      const lines: string[] = [];
+      const rangeLabel = activeDateRange.label;
+      const prevLabel = `Previous Period (${formatDate(previousDateRange.start)} – ${formatDate(previousDateRange.end)})`;
+
+      // ─ Section 1: Summary / KPI ─
+      lines.push("ANALYTICS SUMMARY");
+      lines.push(csvRow(["Metric", "Current Period", "Previous Period", "Change", "Change %"]));
+      lines.push(csvRow(["Total Leads", curLeads.length, prevLeads.length, calcDiffLabel(curLeads.length, prevLeads.length), performanceRows.find((r) => r.metric === "Leads")?.pct ?? ""]));
+      lines.push(csvRow(["Total Enquiries", curEnquiries.length, prevEnquiries.length, calcDiffLabel(curEnquiries.length, prevEnquiries.length), performanceRows.find((r) => r.metric === "Enquiries")?.pct ?? ""]));
+      lines.push(csvRow(["Total Applications", curApplications, prevApplications, calcDiffLabel(curApplications, prevApplications), performanceRows.find((r) => r.metric === "Applications")?.pct ?? ""]));
+      lines.push(csvRow(["Offers Sent", curOffersSent, "", "", ""]));
+      lines.push(csvRow(["Total Admissions", curAdmissions, prevAdmissions, calcDiffLabel(curAdmissions, prevAdmissions), performanceRows.find((r) => r.metric === "Admissions")?.pct ?? ""]));
+      lines.push(csvRow(["Conversion Rate", `${curConversionRate}%`, `${prevConversionRate}%`, calcRateDiffLabel(curConversionRate, prevConversionRate), performanceRows.find((r) => r.metric === "Conversion Rate")?.pct ?? ""]));
+      lines.push("");
+
+      // ─ Section 2: Admission Funnel ─
+      lines.push("ADMISSION FUNNEL");
+      lines.push(csvRow(["Stage", "Current Count", "% of Leads", "Description"]));
+      lines.push(csvRow(["Leads", funnelData.Leads.count, funnelData.Leads.pct, "Total leads created in period"]));
+      lines.push(csvRow(["Enquiries", funnelData.Enquiries.count, funnelData.Enquiries.pct, "Total enquiries submitted"]));
+      lines.push(csvRow(["Applications", funnelData.Applications.count, funnelData.Applications.pct, "Total conversion applications"]));
+      lines.push(csvRow(["Offers Sent", funnelData.OffersSent.count, funnelData.OffersSent.pct, "Leads mapped to offers sent"]));
+      lines.push(csvRow(["Admissions", funnelData.Admissions.count, funnelData.Admissions.pct, "Students admitted in period"]));
+      lines.push("");
+
+      // ─ Section 3: Trends Over Time ─
+      lines.push("TRENDS OVER TIME");
+      lines.push(csvRow(["Date", "Leads", "Enquiries", "Applications", "Admissions"]));
+      trendData.forEach((row) => {
+        lines.push(csvRow([row.name, row.Leads, row.Enquiries, row.Applications, row.Admissions]));
+      });
+      lines.push("");
+
+      // ─ Section 4: Applications by Program ─
+      if (programData.length > 0) {
+        lines.push("APPLICATIONS BY PROGRAM");
+        lines.push(csvRow(["Program", "Lead Count", "% of Total Leads"]));
+        programData.forEach((p) => {
+          const pct = curLeads.length > 0 ? `${((p.value / curLeads.length) * 100).toFixed(1)}%` : "0.0%";
+          lines.push(csvRow([p.name, p.value, pct]));
+        });
+        lines.push("");
+      }
+
+      // ─ Section 5: Admissions by Country ─
+      if (countryData.length > 0) {
+        lines.push("ADMISSIONS BY COUNTRY");
+        lines.push(csvRow(["Country", "Admissions", "% of Total Admissions"]));
+        countryData.forEach((c) => {
+          const pct = curAdmissions > 0 ? `${((c.value / curAdmissions) * 100).toFixed(1)}%` : "0.0%";
+          lines.push(csvRow([c.name, c.value, pct]));
+        });
+        lines.push("");
+      }
+
+      // ─ Section 6: Top Performing Sources ─
+      if (sourceData.length > 0) {
+        lines.push("TOP PERFORMING SOURCES");
+        lines.push(csvRow(["Source", "Lead Count", "% of Total Leads"]));
+        sourceData.forEach((s) => {
+          const pct = curLeads.length > 0 ? `${((s.value / curLeads.length) * 100).toFixed(1)}%` : "0.0%";
+          lines.push(csvRow([s.name, s.value, pct]));
+        });
+        lines.push("");
+      }
+
+      // ─ Section 7: Key Metrics ─
+      lines.push("KEY METRICS");
+      lines.push(csvRow(["Metric", "Value"]));
+      keyMetrics.forEach((m) => {
+        lines.push(csvRow([m.name, m.value]));
+      });
+      lines.push("");
+
+      // ─ Footer ─
+      lines.push(csvRow(["Report generated for:", rangeLabel]));
+      lines.push(csvRow(["Compared against:", prevLabel]));
+      lines.push(csvRow(["Generated at:", new Date().toISOString()]));
+
+      const csvContent = lines.join("\n");
+      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.setAttribute("href", url);
+      link.setAttribute(
+        "download",
+        `analytics_report_${rangeLabel.replace(/[^a-zA-Z0-9]/g, "_")}.csv`
+      );
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      addToast("Analytics report exported successfully!", "success");
+    } catch (err: any) {
+      console.error("[Analytics] Export failed:", err);
+      addToast(`Export failed: ${err?.message ?? "Unknown error"}`, "warning");
+    }
+  };
+
+  // ─── RENDER ───────────────────────────────────────────────────────────────
+
+  const hasFetchErrors = Object.keys(fetchErrors).length > 0;
+
   return (
-    <div className="flex flex-col bg-slate-50 font-sans">
-      {/* Toast Notification Container */}
-      <div className="fixed bottom-5 right-5 z-[100] flex flex-col gap-2">
+    <div className="flex flex-col bg-slate-50/40 font-sans min-h-screen">
+      {/* Toast Container */}
+      <div className="fixed bottom-5 right-5 z-[100] flex flex-col gap-2 pointer-events-none">
         {toasts.map((toast) => (
           <div
             key={toast.id}
-            className={`flex items-center gap-3 px-4 py-3 rounded-xl shadow-md text-white font-medium border text-[13px] transition-all duration-300 ${
+            className={`flex items-center gap-3 px-4 py-3 rounded-xl shadow-md text-white font-semibold border text-[13px] pointer-events-auto ${
               toast.type === "success"
                 ? "bg-emerald-600 border-emerald-500"
                 : toast.type === "warning"
@@ -343,409 +704,300 @@ export default function AnalyticsPage() {
             }`}
           >
             {toast.type === "success" && <Check className="w-4 h-4 flex-shrink-0" />}
+            {toast.type === "warning" && <AlertCircle className="w-4 h-4 flex-shrink-0" />}
             <span>{toast.message}</span>
           </div>
         ))}
       </div>
 
-      {/* TOP HEADER BAR */}
-      <header className="h-16 border-b border-slate-100 bg-white flex items-center justify-between px-6 flex-shrink-0 z-30">
-        {/* Search bar */}
-        <div className="flex-1 max-w-lg relative">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
-          <input
-            ref={searchInputRef}
-            type="text"
-            placeholder="Search by name, email, phone, counsellor or campaign... Ctrl + K"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-slate-50/50 hover:bg-slate-50 border border-slate-200 rounded-full pl-9 pr-14 py-2 text-[12px] text-slate-700 placeholder-slate-400 focus:outline-none focus:border-violet-500 focus:bg-white transition-colors"
-          />
-          <span className="absolute right-3.5 top-1/2 -translate-y-1/2 bg-white border border-slate-200 text-slate-400 text-[9px] font-semibold px-1.5 py-0.5 rounded shadow-sm pointer-events-none">
-            Ctrl + K
-          </span>
+      <div className="p-6 flex flex-col space-y-4 w-full text-left">
+        {/* PAGE HEADER */}
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 py-3 mb-2">
+          <div>
+            <nav aria-label="Breadcrumb" className="flex items-center gap-1 mb-1.5 flex-wrap">
+              <Link
+                href="/admission-manager/dashboard"
+                className="text-[10px] font-bold text-[#613AF5] hover:text-[#4f2de8] transition-colors"
+              >
+                Dashboard
+              </Link>
+              <ChevronRight className="w-3 h-3 text-[#94A3B8] mx-0.5" />
+              <span className="text-[10px] font-bold text-[#64748B]">Analytics</span>
+            </nav>
+            <h1 className="text-[20px] font-black text-[#07104d] tracking-tight leading-none">
+              Analytics
+            </h1>
+            <p className="text-[12px] font-semibold text-[#64748B] mt-1.5">
+              Get insights and track key metrics across your admission journey.
+            </p>
+          </div>
         </div>
 
-        {/* Right Action Widgets */}
-        <div className="flex items-center gap-4">
-          <div className="flex items-center gap-2">
-            {/* WhatsApp CRM Trigger */}
-            <button
-              onClick={() => addToast("Connecting to WhatsApp CRM...", "info")}
-              className="p-2 bg-emerald-50 text-emerald-600 border border-emerald-100 rounded-full hover:bg-emerald-100 cursor-pointer transition-colors"
-              title="WhatsApp CRM"
-            >
-              <svg className="w-4.5 h-4.5" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L0 24l6.335-1.662c1.746.953 3.71 1.458 5.704 1.46h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z" />
-              </svg>
-            </button>
-
-            {/* Notifications Trigger */}
-            <button
-              onClick={() => addToast("No new notifications.", "info")}
-              className="p-2 bg-slate-50 border border-slate-200 text-slate-500 rounded-full hover:bg-slate-100 relative cursor-pointer transition-colors"
-              title="Notifications"
-            >
-              <Bell className="w-4.5 h-4.5" />
-              <span className="absolute top-0 right-0 w-4 h-4 bg-rose-500 text-white text-[8px] font-bold rounded-full flex items-center justify-center border border-white">
-                12
-              </span>
-            </button>
-
-            {/* Messages Trigger */}
-            <button
-              onClick={() => addToast("Opening campaign messages inbox...", "info")}
-              className="p-2 bg-slate-50 border border-slate-200 text-slate-500 rounded-full hover:bg-slate-100 relative cursor-pointer transition-colors"
-              title="Messages"
-            >
-              <Mail className="w-4.5 h-4.5" />
-              <span className="absolute top-0 right-0 w-4 h-4 bg-rose-500 text-white text-[8px] font-bold rounded-full flex items-center justify-center border border-white">
-                25
-              </span>
-            </button>
-
-            {/* Calendar Trigger */}
-            <button
-              onClick={() => addToast("Opening system calendar planner...", "info")}
-              className="p-2 bg-slate-50 border border-slate-200 text-slate-500 rounded-full hover:bg-slate-100 cursor-pointer transition-colors"
-              title="Calendar Planner"
-            >
-              <Calendar className="w-4.5 h-4.5" />
-            </button>
-          </div>
-
-          <div className="h-6 w-px bg-slate-200 mx-1"></div>
-
-          {/* User profile widget */}
-          <div 
-            onClick={() => addToast("Profile dropdown: Rahul Verma (Admissions Manager)", "info")}
-            className="flex items-center gap-2.5 cursor-pointer hover:bg-slate-50 p-1.5 rounded-lg transition-colors border border-transparent hover:border-slate-200"
-          >
-            <div className="w-8 h-8 rounded-full overflow-hidden bg-violet-100 border border-violet-200 flex items-center justify-center relative flex-shrink-0">
-              <svg className="w-4.5 h-4.5 text-violet-600" fill="currentColor" viewBox="0 0 24 24">
-                <path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z" />
-              </svg>
+        {/* Fetch error banner */}
+        {hasFetchErrors && (
+          <div className="flex items-start gap-3 bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 text-[12px] font-semibold text-amber-800">
+            <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5 text-amber-600" />
+            <div>
+              <span className="font-extrabold">Some data failed to load: </span>
+              {Object.entries(fetchErrors)
+                .map(([k, v]) => `${k}: ${v}`)
+                .join(" | ")}
             </div>
-            <div className="text-left leading-tight">
-              <p className="text-[11.5px] font-extrabold text-slate-800 leading-none">Rahul Verma</p>
-              <div className="flex items-center gap-1 mt-0.5">
-                <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full"></span>
-                <span className="text-[8.5px] text-emerald-600 font-extrabold leading-none">Online</span>
+          </div>
+        )}
+
+        {/* KPI CARDS */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 flex-shrink-0">
+          {[
+            {
+              label: "Total Leads",
+              value: curLeads.length,
+              change: calcDiffLabel(curLeads.length, prevLeads.length),
+              icon: <Users className="w-4 h-4" />,
+              bg: "bg-violet-50",
+              text: "text-violet-600",
+              border: "border-violet-100/60",
+              hover: "hover:border-violet-300",
+            },
+            {
+              label: "Total Enquiries",
+              value: curEnquiries.length,
+              change: calcDiffLabel(curEnquiries.length, prevEnquiries.length),
+              icon: <FileText className="w-4 h-4" />,
+              bg: "bg-blue-50",
+              text: "text-blue-600",
+              border: "border-blue-100/60",
+              hover: "hover:border-blue-300",
+            },
+            {
+              label: "Total Applications",
+              value: curApplications,
+              change: calcDiffLabel(curApplications, prevApplications),
+              icon: <ClipboardList className="w-4 h-4" />,
+              bg: "bg-emerald-50",
+              text: "text-emerald-600",
+              border: "border-emerald-100/60",
+              hover: "hover:border-emerald-300",
+            },
+            {
+              label: "Total Admissions",
+              value: curAdmissions,
+              change: calcDiffLabel(curAdmissions, prevAdmissions),
+              icon: <UserCheck className="w-4 h-4" />,
+              bg: "bg-indigo-50",
+              text: "text-indigo-600",
+              border: "border-indigo-100/60",
+              hover: "hover:border-indigo-300",
+            },
+            {
+              label: "Conversion Rate",
+              value: `${curConversionRate}%`,
+              change: calcRateDiffLabel(curConversionRate, prevConversionRate),
+              icon: <TrendingUp className="w-4 h-4" />,
+              bg: "bg-purple-50",
+              text: "text-purple-600",
+              border: "border-purple-100/60",
+              hover: "hover:border-purple-300",
+              tooltip: "Admissions ÷ Enquiries × 100",
+            },
+          ].map((card) => (
+            <div
+              key={card.label}
+              title={card.tooltip}
+              className={`bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 ${card.hover} hover:shadow-md`}
+            >
+              <div
+                className={`w-10 h-10 rounded-xl ${card.bg} ${card.text} flex items-center justify-center border ${card.border} flex-shrink-0`}
+              >
+                {card.icon}
+              </div>
+              <div>
+                <div className="flex items-baseline gap-1.5 leading-tight">
+                  <span className="text-[20px] font-bold text-slate-800">
+                    {loading ? (
+                      <div className="h-6 w-12 bg-slate-200 animate-pulse rounded-md mt-0.5" />
+                    ) : (
+                      card.value
+                    )}
+                  </span>
+                  {!loading && card.change && (
+                    <span
+                      className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded-full flex items-center gap-0.5 ${
+                        card.change.startsWith("+")
+                          ? "bg-emerald-50 text-emerald-600"
+                          : card.change.startsWith("-")
+                          ? "bg-rose-50 text-rose-600"
+                          : "bg-slate-50 text-slate-500"
+                      }`}
+                    >
+                      {card.change.startsWith("+") ? "↑" : card.change.startsWith("-") ? "↓" : ""}
+                      {card.change.replace(/[+-]/, "")}
+                    </span>
+                  )}
+                </div>
+                <span className="text-[12px] font-semibold text-slate-500 block mt-0.5">
+                  {card.label}
+                </span>
               </div>
             </div>
-            <ChevronDown className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
-          </div>
+          ))}
         </div>
-      </header>
 
-      {/* DASHBOARD CONTENT BODY */}
-      <div className="px-6 py-5 space-y-4">
-        
-        {/* PAGE HEADER SECTION */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-violet-600 text-white flex items-center justify-center shadow-md shadow-violet-100 flex-shrink-0">
-              <TrendingUp className="w-5 h-5" />
-            </div>
-            <div>
-              <h1 className="text-[20px] font-extrabold tracking-tight text-slate-800">Analytics</h1>
-              <p className="text-[11px] text-slate-400 font-semibold mt-0.5">
-                Get insights and track key metrics across your admission journey.
-              </p>
-            </div>
+        {/* FILTER TOOLBAR */}
+        <div className="bg-white border border-slate-200/85 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shadow-sm flex-shrink-0 relative">
+          <div className="relative w-full sm:w-72 md:w-80 flex-shrink-0">
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
+            <input
+              ref={searchInputRef}
+              type="text"
+              placeholder="Search performance metrics..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full h-9 bg-white border border-slate-200 rounded-lg pl-10 pr-3 text-[13px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] transition-colors"
+            />
           </div>
 
-          <div className="flex items-center gap-2">
-            {/* Export Report Trigger */}
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto flex-shrink-0 self-stretch sm:self-auto md:self-center">
+            {/* Export */}
             <button
               onClick={handleExportCSV}
-              className="flex items-center gap-1.5 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 px-3.5 py-1.5 rounded-lg text-[12px] font-extrabold shadow-sm transition-colors cursor-pointer"
+              className="h-9 px-3.5 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 rounded-lg text-[13px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer shadow-xs transition-colors whitespace-nowrap w-full sm:w-auto"
             >
-              <Download className="w-3.5 h-3.5 text-slate-500" />
+              <Upload className="w-3.5 h-3.5 text-slate-500" />
               <span>Export Report</span>
-              <ChevronDown className="w-3 h-3 text-slate-400 ml-0.5" />
             </button>
 
-            {/* Date Picker trigger */}
-            <div className="relative">
+            {/* Date Selector */}
+            <div className="relative w-full sm:w-auto">
               <button
-                onClick={() => setShowDatePicker(!showDatePicker)}
-                className="flex items-center gap-1.5 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 px-3.5 py-1.5 rounded-lg text-[12px] font-extrabold shadow-sm transition-colors cursor-pointer"
+                onClick={() => setShowDatePicker((v) => !v)}
+                className="h-9 px-3.5 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 rounded-lg text-[13px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer shadow-xs transition-colors whitespace-nowrap w-full sm:w-auto"
               >
                 <Calendar className="w-3.5 h-3.5 text-slate-500" />
-                <span>{dateRange}</span>
-                <ChevronDown className="w-3 h-3 text-slate-400 ml-0.5" />
+                <span className="max-w-[160px] truncate">{activeDateRange.label}</span>
+                <ChevronDown className="w-3 h-3 text-slate-400" />
               </button>
+
               {showDatePicker && (
-                <div className="absolute right-0 mt-1.5 w-52 bg-white border border-slate-200 rounded-xl shadow-xl z-50 py-1 text-[12px] font-bold text-slate-600 animate-slide-in">
-                  <button
-                    onClick={() => {
-                      setDateRange("May 16 — May 22, 2025");
-                      setShowDatePicker(false);
-                      addToast("Date filter updated to May 16 — May 22, 2025", "info");
-                    }}
-                    className={`flex items-center justify-between w-full px-4 py-2 hover:bg-slate-50 text-left ${isCurrentWeek ? "text-violet-600 bg-violet-50/40" : ""}`}
-                  >
-                    <span>May 16 — May 22, 2025</span>
-                    {isCurrentWeek && <Check className="w-3.5 h-3.5" />}
-                  </button>
-                  <button
-                    onClick={() => {
-                      setDateRange("May 09 — May 15, 2025");
-                      setShowDatePicker(false);
-                      addToast("Date filter updated to May 09 — May 15, 2025", "info");
-                    }}
-                    className={`flex items-center justify-between w-full px-4 py-2 hover:bg-slate-50 text-left ${!isCurrentWeek ? "text-violet-600 bg-violet-50/40" : ""}`}
-                  >
-                    <span>May 09 — May 15, 2025</span>
-                    {!isCurrentWeek && <Check className="w-3.5 h-3.5" />}
-                  </button>
+                <div className="absolute right-0 mt-2 w-60 bg-white border border-slate-200 rounded-2xl shadow-xl z-50 py-1.5 text-[12px] font-bold text-slate-600">
+                  {presets.map((preset) => (
+                    <button
+                      key={preset.label}
+                      onClick={() => {
+                        setActiveDateRange(preset);
+                        setShowDatePicker(false);
+                        addToast(`Date filter: ${preset.label}`, "info");
+                      }}
+                      className={`flex items-center justify-between w-full px-4 py-2 hover:bg-slate-50 text-left ${
+                        activeDateRange.label === preset.label
+                          ? "text-violet-600 bg-violet-50/40"
+                          : ""
+                      }`}
+                    >
+                      <span>{preset.label}</span>
+                      {activeDateRange.label === preset.label && (
+                        <Check className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  ))}
                 </div>
               )}
             </div>
           </div>
         </div>
 
-        {/* TAB BAR SECTION */}
-        <div className="border-b border-slate-200 flex-shrink-0">
-          <div className="flex gap-6 overflow-x-auto text-[13px] font-extrabold">
-            {["overview", "leads", "enquiries", "applications", "admissions", "communications", "performance"].map((tab) => (
-              <button
-                key={tab}
-                onClick={() => {
-                  setActiveTab(tab);
-                  addToast(`Viewing ${tab.toUpperCase()} insights`, "info");
-                }}
-                className={`pb-2.5 px-1 tracking-wide border-b-2 capitalize transition-all cursor-pointer ${
-                  activeTab === tab
-                    ? "border-violet-600 text-violet-600"
-                    : "border-transparent text-slate-400 hover:text-slate-600"
-                }`}
-              >
-                {tab}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* KPI CARDS SUMMARY SECTION */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 flex-shrink-0">
-          {/* Card 1: Total Leads */}
-          <div className="bg-white border border-slate-100 rounded-xl p-4 shadow-sm hover:shadow transition-shadow">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] text-slate-400 font-extrabold uppercase tracking-wide">Total Leads</span>
-              <div className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
-                <Users className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="mt-2.5">
-              <span className="text-2xl font-extrabold text-slate-800 font-sora">
-                {kpiData.totalLeads.toLocaleString()}
-              </span>
-            </div>
-            {kpiData.leadsChange && (
-              <div className="mt-2 flex items-center gap-1 text-[10.5px]">
-                <span className="text-emerald-600 font-extrabold flex items-center">
-                  <ArrowUpRight className="w-3.5 h-3.5" />
-                  {kpiData.leadsChange}
-                </span>
-                <span className="text-slate-400 font-semibold">vs previous week</span>
-              </div>
-            )}
-          </div>
-
-          {/* Card 2: Total Enquiries */}
-          <div className="bg-white border border-slate-100 rounded-xl p-4 shadow-sm hover:shadow transition-shadow">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] text-slate-400 font-extrabold uppercase tracking-wide">Total Enquiries</span>
-              <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
-                <FileText className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="mt-2.5">
-              <span className="text-2xl font-extrabold text-slate-800 font-sora">
-                {kpiData.totalEnquiries.toLocaleString()}
-              </span>
-            </div>
-            {kpiData.enquiriesChange && (
-              <div className="mt-2 flex items-center gap-1 text-[10.5px]">
-                <span className="text-emerald-600 font-extrabold flex items-center">
-                  <ArrowUpRight className="w-3.5 h-3.5" />
-                  {kpiData.enquiriesChange}
-                </span>
-                <span className="text-slate-400 font-semibold">vs previous week</span>
-              </div>
-            )}
-          </div>
-
-          {/* Card 3: Total Applications */}
-          <div className="bg-white border border-slate-100 rounded-xl p-4 shadow-sm hover:shadow transition-shadow">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] text-slate-400 font-extrabold uppercase tracking-wide">Total Applications</span>
-              <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
-                <ClipboardList className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="mt-2.5">
-              <span className="text-2xl font-extrabold text-slate-800 font-sora">
-                {kpiData.totalApplications.toLocaleString()}
-              </span>
-            </div>
-            {kpiData.applicationsChange && (
-              <div className="mt-2 flex items-center gap-1 text-[10.5px]">
-                <span className="text-emerald-600 font-extrabold flex items-center">
-                  <ArrowUpRight className="w-3.5 h-3.5" />
-                  {kpiData.applicationsChange}
-                </span>
-                <span className="text-slate-400 font-semibold">vs previous week</span>
-              </div>
-            )}
-          </div>
-
-          {/* Card 4: Total Admissions */}
-          <div className="bg-white border border-slate-100 rounded-xl p-4 shadow-sm hover:shadow transition-shadow">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] text-slate-400 font-extrabold uppercase tracking-wide">Total Admissions</span>
-              <div className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
-                <UserCheck className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="mt-2.5">
-              <span className="text-2xl font-extrabold text-slate-800 font-sora">
-                {kpiData.totalAdmissions.toLocaleString()}
-              </span>
-            </div>
-            {kpiData.admissionsChange && (
-              <div className="mt-2 flex items-center gap-1 text-[10.5px]">
-                <span className="text-emerald-600 font-extrabold flex items-center">
-                  <ArrowUpRight className="w-3.5 h-3.5" />
-                  {kpiData.admissionsChange}
-                </span>
-                <span className="text-slate-400 font-semibold">vs previous week</span>
-              </div>
-            )}
-          </div>
-
-          {/* Card 5: Conversion Rate */}
-          <div className="bg-white border border-slate-100 rounded-xl p-4 shadow-sm hover:shadow transition-shadow">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] text-slate-400 font-extrabold uppercase tracking-wide">Conversion Rate (Overall)</span>
-              <div className="w-8 h-8 rounded-lg bg-violet-50 text-violet-600 flex items-center justify-center">
-                <TrendingUp className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="mt-2.5">
-              <span className="text-2xl font-extrabold text-slate-800 font-sora">
-                {kpiData.conversionRate}%
-              </span>
-            </div>
-            {kpiData.conversionChange && (
-              <div className="mt-2 flex items-center gap-1 text-[10.5px]">
-                <span className="text-emerald-600 font-extrabold flex items-center">
-                  <ArrowUpRight className="w-3.5 h-3.5" />
-                  {kpiData.conversionChange}
-                </span>
-                <span className="text-slate-400 font-semibold">vs previous week</span>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* MID COLUMN GRAPHICS GRID */}
-        <div className="grid grid-cols-1 lg:grid-cols-10 gap-4">
-          
-          {/* Column 1: Admission Funnel & Overall Conversion Rate */}
-          <div className="bg-white border border-slate-100 rounded-xl p-4 shadow-sm lg:col-span-3 flex flex-col justify-between hover:border-violet-250 transition-colors">
+        {/* MID ROW: Funnel + Trends */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {/* Admission Funnel */}
+          <div className="bg-white border border-slate-200/60 rounded-2xl p-4 shadow-sm flex flex-col hover:border-violet-300 hover:shadow-md transition-all duration-200">
             <div className="border-b border-slate-100 pb-2 mb-3">
-              <h3 className="font-extrabold text-[12.5px] text-slate-800">Admission Funnel</h3>
+              <h3 className="font-extrabold text-[13px] text-slate-800">Admission Funnel</h3>
             </div>
-            
-            {/* Funnel shape with SVG polygons */}
-            <div className="flex items-center gap-3 py-2 flex-1 min-h-[190px]">
-              <div className="w-[50%] flex justify-center">
-                <svg className="w-full max-w-[140px] drop-shadow-sm" viewBox="0 0 320 220">
-                  {/* Layer 1: Leads */}
-                  <polygon points="40,10 280,10 260,45 60,45" fill="#3b82f6" opacity="0.95" />
-                  {/* Layer 2: Enquiries */}
-                  <polygon points="62,50 258,50 238,85 82,85" fill="#0d9488" opacity="0.95" />
-                  {/* Layer 3: Applications */}
-                  <polygon points="84,90 236,90 216,125 104,125" fill="#f59e0b" opacity="0.95" />
-                  {/* Layer 4: Offers Sent */}
-                  <polygon points="106,130 214,130 194,165 126,165" fill="#f97316" opacity="0.95" />
-                  {/* Layer 5: Admissions */}
-                  <polygon points="128,170 192,170 172,205 148,205" fill="#6366f1" opacity="0.95" />
+
+            <div className="flex items-center gap-3 py-2 flex-1 min-h-[200px]">
+              {/* SVG trapezoid funnel */}
+              <div className="w-[45%] flex justify-center">
+                <svg
+                  className={`w-full max-w-[130px] drop-shadow-sm ${loading ? "animate-pulse opacity-40" : ""}`}
+                  viewBox="0 0 320 230"
+                >
+                  <polygon points="40,10 280,10 258,48 62,48" fill="#3b82f6" opacity="0.95" />
+                  <polygon points="64,54 256,54 234,92 86,92" fill="#0d9488" opacity="0.95" />
+                  <polygon points="88,98 232,98 210,136 110,136" fill="#f59e0b" opacity="0.95" />
+                  <polygon points="112,142 208,142 186,180 134,180" fill="#f97316" opacity="0.95" />
+                  <polygon points="136,186 184,186 162,224 158,224" fill="#6366f1" opacity="0.95" />
                 </svg>
               </div>
-              <div className="w-[50%] flex flex-col justify-center space-y-2.5 text-[9.5px] font-extrabold text-slate-500">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-blue-500"></span>
-                    <span>Leads</span>
-                  </div>
-                  <span className="text-slate-800">{funnelData.Leads.toLocaleString()} (100%)</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-teal-600"></span>
-                    <span>Enquiries</span>
-                  </div>
-                  <span className="text-slate-800">{funnelData.Enquiries.toLocaleString()} (87.7%)</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-amber-500"></span>
-                    <span>Applications</span>
-                  </div>
-                  <span className="text-slate-800">{funnelData.Applications.toLocaleString()} (38.6%)</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-orange-500"></span>
-                    <span>Offers Sent</span>
-                  </div>
-                  <span className="text-slate-800">{funnelData.OffersSent.toLocaleString()} (26.3%)</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-indigo-500"></span>
-                    <span>Admissions</span>
-                  </div>
-                  <span className="text-slate-800">{funnelData.Admissions.toLocaleString()} (19.7%)</span>
-                </div>
+
+              {/* Funnel legend */}
+              <div className="flex-1 flex flex-col justify-center space-y-2.5 text-[12px] font-semibold text-slate-500">
+                {loading ? (
+                  Array.from({ length: 5 }).map((_, idx) => (
+                    <div key={idx} className="flex items-center justify-between w-full animate-pulse">
+                      <div className="flex items-center gap-1.5">
+                        <span className="w-2.5 h-2.5 rounded-full bg-slate-200" />
+                        <div className="h-3 w-16 bg-slate-200 rounded" />
+                      </div>
+                      <div className="h-3 w-10 bg-slate-200 rounded" />
+                    </div>
+                  ))
+                ) : (
+                  [
+                    { label: "Leads", color: "bg-blue-500", ...funnelData.Leads },
+                    { label: "Enquiries", color: "bg-teal-600", ...funnelData.Enquiries },
+                    { label: "Applications", color: "bg-amber-500", ...funnelData.Applications },
+                    { label: "Offers Sent", color: "bg-orange-500", ...funnelData.OffersSent },
+                    { label: "Admissions", color: "bg-indigo-500", ...funnelData.Admissions },
+                  ].map((item) => (
+                    <div key={item.label} className="flex items-center justify-between">
+                      <div className="flex items-center gap-1.5">
+                        <span className={`w-2.5 h-2.5 rounded-full ${item.color}`} />
+                        <span>{item.label}</span>
+                      </div>
+                      <span className="text-slate-800">
+                        {item.count.toLocaleString()} ({item.pct})
+                      </span>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
 
-            <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[10px] font-bold">
+            <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[12px] font-semibold">
               <span className="text-slate-400">Overall Conversion Rate</span>
               <div className="flex items-center gap-1 bg-violet-50/50 border border-violet-100 px-2 py-0.5 rounded-lg">
-                <span className="text-slate-800 text-[11px] font-extrabold">{kpiData.conversionRate}%</span>
-                <span className="text-emerald-600 flex items-center font-extrabold">↑ 3.4%</span>
-                <span className="text-slate-400 font-semibold">vs May 9 – 15</span>
+                <span className="text-slate-800 text-[12px] font-extrabold">
+                  {loading ? (
+                    <div className="h-3.5 w-8 bg-slate-200 animate-pulse rounded" />
+                  ) : (
+                    `${curConversionRate}%`
+                  )}
+                </span>
+                <span className="text-slate-400 font-semibold ml-1">(Admissions ÷ Enquiries)</span>
               </div>
             </div>
           </div>
 
-          {/* Column 2: Trends Over Time */}
-          <div className="bg-white border border-slate-100 rounded-xl p-4 shadow-sm lg:col-span-4 flex flex-col justify-between hover:border-violet-250 transition-colors">
+          {/* Trends Over Time */}
+          <div className="bg-white border border-slate-200/60 rounded-2xl p-4 shadow-sm flex flex-col hover:border-violet-300 hover:shadow-md transition-all duration-200">
             <div className="flex items-center justify-between border-b border-slate-100 pb-2 mb-3">
-              <h3 className="font-extrabold text-[12.5px] text-slate-800">Trends Over Time</h3>
+              <h3 className="font-extrabold text-[13px] text-slate-800">Trends Over Time</h3>
               <div className="relative">
                 <button
-                  onClick={() => setShowTrendsDropdown(!showTrendsDropdown)}
-                  className="flex items-center gap-1 px-2.5 py-1 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 rounded-lg text-[10.5px] font-bold transition-colors cursor-pointer"
+                  onClick={() => setShowTrendsDropdown((v) => !v)}
+                  className="flex items-center gap-1 px-2.5 py-1 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 rounded-lg text-[12px] font-bold transition-colors cursor-pointer"
                 >
                   <span>{trendsTimeframe}</span>
                   <ChevronDown className="w-3 h-3 text-slate-400" />
                 </button>
                 {showTrendsDropdown && (
-                  <div className="absolute right-0 mt-1 w-24 bg-white border border-slate-200 rounded-lg shadow-lg z-50 py-0.5 text-[10.5px] font-semibold text-slate-600">
+                  <div className="absolute right-0 mt-1 w-24 bg-white border border-slate-200 rounded-lg shadow-lg z-50 py-0.5 text-[12px] font-semibold text-slate-600">
                     {["Daily", "Weekly", "Monthly"].map((tf) => (
                       <button
                         key={tf}
                         onClick={() => {
                           setTrendsTimeframe(tf);
                           setShowTrendsDropdown(false);
-                          addToast(`Trends view updated to ${tf}`, "info");
                         }}
                         className="block w-full px-3 py-1.5 hover:bg-slate-50 text-left"
                       >
@@ -757,451 +1009,395 @@ export default function AnalyticsPage() {
               </div>
             </div>
 
-            {/* Recharts LineChart */}
-            <div className="flex-1 w-full min-h-[190px] h-[190px]">
-              {mounted && (
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart
-                    data={trendData}
-                    margin={{ top: 5, right: 5, left: -25, bottom: 5 }}
-                  >
-                    <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                    <XAxis
-                      dataKey="name"
-                      tick={{ fill: "#94a3b8", fontSize: 9, fontWeight: 700 }}
-                      stroke="#e2e8f0"
-                    />
-                    <YAxis
-                      domain={["auto", "auto"]}
-                      tick={{ fill: "#94a3b8", fontSize: 9, fontWeight: 700 }}
-                      stroke="#e2e8f0"
-                    />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: "#1e293b",
-                        border: "none",
-                        borderRadius: "8px",
-                        color: "#fff",
-                        fontSize: "10.5px",
-                        fontFamily: "var(--font-inter)",
-                        fontWeight: 700,
-                        padding: "6px 10px",
-                      }}
-                      itemStyle={{ color: "#f8fafc" }}
-                      labelStyle={{ color: "#94a3b8", marginBottom: "4px" }}
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey="Leads"
-                      stroke="#4f46e5"
-                      strokeWidth={2.2}
-                      dot={{ r: 3.5, strokeWidth: 0, fill: "#4f46e5" }}
-                      activeDot={{ r: 5 }}
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey="Enquiries"
-                      stroke="#10b981"
-                      strokeWidth={2.2}
-                      dot={{ r: 3.5, strokeWidth: 0, fill: "#10b981" }}
-                      activeDot={{ r: 5 }}
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey="Applications"
-                      stroke="#f97316"
-                      strokeWidth={2.2}
-                      dot={{ r: 3.5, strokeWidth: 0, fill: "#f97316" }}
-                      activeDot={{ r: 5 }}
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey="Admissions"
-                      stroke="#eab308"
-                      strokeWidth={2.2}
-                      dot={{ r: 3.5, strokeWidth: 0, fill: "#eab308" }}
-                      activeDot={{ r: 5 }}
-                    />
-                  </LineChart>
-                </ResponsiveContainer>
+            <div className="flex-1 w-full min-h-[200px] h-[200px] flex items-center justify-center">
+              {loading ? (
+                <div className="w-full h-full bg-slate-50 border border-slate-100/50 rounded-xl flex items-center justify-center animate-pulse">
+                  <span className="text-[11px] text-slate-400 font-bold uppercase tracking-wider">
+                    Loading trend data...
+                  </span>
+                </div>
+              ) : (
+                mounted && (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={trendData} margin={{ top: 5, right: 5, left: -25, bottom: 5 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                      <XAxis
+                        dataKey="name"
+                        tick={{ fill: "#94a3b8", fontSize: 10, fontWeight: 700 }}
+                        stroke="#e2e8f0"
+                      />
+                      <YAxis
+                        allowDecimals={false}
+                        tick={{ fill: "#94a3b8", fontSize: 10, fontWeight: 700 }}
+                        stroke="#e2e8f0"
+                      />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: "#1e293b",
+                          border: "none",
+                          borderRadius: "8px",
+                          color: "#fff",
+                          fontSize: "12px",
+                          fontFamily: "inherit",
+                          fontWeight: 700,
+                          padding: "6px 10px",
+                        }}
+                        itemStyle={{ color: "#f8fafc" }}
+                        labelStyle={{ color: "#94a3b8", marginBottom: "4px" }}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="Leads"
+                        stroke="#4f46e5"
+                        strokeWidth={2.2}
+                        dot={{ r: 3.5, strokeWidth: 0, fill: "#4f46e5" }}
+                        activeDot={{ r: 5 }}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="Enquiries"
+                        stroke="#10b981"
+                        strokeWidth={2.2}
+                        dot={{ r: 3.5, strokeWidth: 0, fill: "#10b981" }}
+                        activeDot={{ r: 5 }}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="Applications"
+                        stroke="#f97316"
+                        strokeWidth={2.2}
+                        dot={{ r: 3.5, strokeWidth: 0, fill: "#f97316" }}
+                        activeDot={{ r: 5 }}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="Admissions"
+                        stroke="#eab308"
+                        strokeWidth={2.2}
+                        dot={{ r: 3.5, strokeWidth: 0, fill: "#eab308" }}
+                        activeDot={{ r: 5 }}
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
+                )
               )}
             </div>
 
-            {/* Legend block */}
-            <div className="flex items-center justify-center gap-4 mt-2 text-[9px] font-extrabold text-slate-400">
-              <div className="flex items-center gap-1.5">
-                <span className="w-2.5 h-1 bg-[#4f46e5] rounded-full"></span>
-                <span className="text-slate-600">Leads</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="w-2.5 h-1 bg-[#10b981] rounded-full"></span>
-                <span className="text-slate-600">Enquiries</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="w-2.5 h-1 bg-[#f97316] rounded-full"></span>
-                <span className="text-slate-600">Applications</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="w-2.5 h-1 bg-[#eab308] rounded-full"></span>
-                <span className="text-slate-600">Admissions</span>
-              </div>
+            <div className="flex flex-wrap items-center justify-center gap-4 mt-2 text-[12px] font-semibold text-slate-400">
+              {[
+                { label: "Leads", color: "#4f46e5" },
+                { label: "Enquiries", color: "#10b981" },
+                { label: "Applications", color: "#f97316" },
+                { label: "Admissions", color: "#eab308" },
+              ].map((l) => (
+                <div key={l.label} className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-1 rounded-full" style={{ backgroundColor: l.color }} />
+                  <span className="text-slate-600">{l.label}</span>
+                </div>
+              ))}
             </div>
-          </div>
-
-          {/* Column 3: Donut & Map Widgets */}
-          <div className="lg:col-span-3 flex flex-col gap-4">
-            
-            {/* conversions by stage donut */}
-            <div className="bg-white border border-slate-100 rounded-xl p-4 shadow-sm flex flex-col justify-between hover:border-violet-250 transition-colors">
-              <div className="border-b border-slate-100 pb-1.5 mb-2">
-                <h3 className="font-extrabold text-[12px] text-slate-800">Conversions by Stage</h3>
-              </div>
-              
-              <div className="flex items-center justify-between gap-2 flex-1">
-                <div className="relative w-28 h-28 flex-shrink-0">
-                  {mounted && (
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart>
-                        <Pie
-                          data={stageData}
-                          cx="50%"
-                          cy="50%"
-                          innerRadius={25}
-                          outerRadius={45}
-                          dataKey="value"
-                        >
-                          {stageData.map((entry: any, index: number) => (
-                            <Cell key={`cell-${index}`} fill={entry.color} />
-                          ))}
-                        </Pie>
-                      </PieChart>
-                    </ResponsiveContainer>
-                  )}
-                  <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                    <span className="text-[13px] font-extrabold text-slate-800 leading-none">
-                      {kpiData.totalAdmissions}
-                    </span>
-                    <span className="text-[7.5px] text-slate-400 font-extrabold uppercase tracking-wide leading-none mt-0.5">Total</span>
-                  </div>
-                </div>
-                
-                <div className="flex-1 flex flex-col justify-center space-y-1.5 text-[9.5px] font-extrabold text-slate-500 pl-1">
-                  {stageData.map((item: any, idx: number) => (
-                    <div key={idx} className="flex items-center justify-between w-full">
-                      <div className="flex items-center gap-1 truncate">
-                        <span className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ backgroundColor: item.color }}></span>
-                        <span className="truncate max-w-[85px]">{item.name}</span>
-                      </div>
-                      <span className="text-slate-700 ml-1">{item.value}%</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* admissions by program donut */}
-            <div className="bg-white border border-slate-100 rounded-xl p-4 shadow-sm flex flex-col justify-between hover:border-violet-250 transition-colors">
-              <div className="border-b border-slate-100 pb-1.5 mb-2">
-                <h3 className="font-extrabold text-[12px] text-slate-800">Admissions by Program</h3>
-              </div>
-              
-              <div className="flex items-center justify-between gap-2 flex-1">
-                <div className="relative w-28 h-28 flex-shrink-0">
-                  {mounted && (
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart>
-                        <Pie
-                          data={programData}
-                          cx="50%"
-                          cy="50%"
-                          innerRadius={25}
-                          outerRadius={45}
-                          dataKey="value"
-                        >
-                          {programData.map((entry: any, index: number) => (
-                            <Cell key={`cell-${index}`} fill={entry.color} />
-                          ))}
-                        </Pie>
-                      </PieChart>
-                    </ResponsiveContainer>
-                  )}
-                  <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                    <span className="text-[13px] font-extrabold text-slate-800 leading-none">
-                      {kpiData.totalAdmissions}
-                    </span>
-                    <span className="text-[7.5px] text-slate-400 font-extrabold uppercase tracking-wide leading-none mt-0.5">Total</span>
-                  </div>
-                </div>
-                
-                <div className="flex-1 flex flex-col justify-center space-y-1 text-[9.5px] font-extrabold text-slate-500 pl-1">
-                  {programData.map((item: any, idx: number) => (
-                    <div key={idx} className="flex items-center justify-between w-full">
-                      <div className="flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ backgroundColor: item.color }}></span>
-                        <span>{item.name}</span>
-                      </div>
-                      <span className="text-slate-700 font-extrabold">
-                        {item.value} ({((item.value / kpiData.totalAdmissions) * 100).toFixed(1)}%)
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-
           </div>
         </div>
 
-        {/* LOWER SECTION GRID */}
-        <div className="grid grid-cols-1 lg:grid-cols-10 gap-4">
-          
-          {/* Lower Column 1: Enquiries by Source */}
-          <div className="bg-white border border-slate-100 rounded-xl p-4 shadow-sm lg:col-span-3 flex flex-col justify-between hover:border-violet-250 transition-colors">
+        {/* BOTTOM ROW: Applications vs Key Metrics + Country & Sources */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {/* Applications vs Key Metrics */}
+          <div className="bg-white border border-slate-200/60 rounded-2xl p-4 shadow-sm flex flex-col hover:border-violet-300 hover:shadow-md transition-all duration-200">
             <div className="border-b border-slate-100 pb-2 mb-3">
-              <h3 className="font-extrabold text-[12.5px] text-slate-800">Enquiries by Source</h3>
+              <h3 className="font-extrabold text-[13px] text-slate-800">Applications vs Key Metrics</h3>
             </div>
-            
-            <div className="flex items-center justify-between gap-2 flex-1 py-1">
-              <div className="relative w-36 h-36 flex-shrink-0">
-                {mounted && (
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie
-                        data={sourceData}
-                        cx="50%"
-                        cy="50%"
-                        innerRadius={30}
-                        outerRadius={55}
-                        dataKey="value"
-                      >
-                        {sourceData.map((entry: any, index: number) => (
-                          <Cell key={`cell-${index}`} fill={entry.color} />
-                        ))}
-                      </Pie>
-                    </PieChart>
-                  </ResponsiveContainer>
-                )}
-                <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                  <span className="text-[15px] font-extrabold text-slate-800 leading-none">
-                    {kpiData.totalEnquiries.toLocaleString()}
-                  </span>
-                  <span className="text-[8px] text-slate-400 font-extrabold uppercase tracking-wide leading-none mt-0.5">Total</span>
-                </div>
-              </div>
-              
-              <div className="flex-1 flex flex-col justify-center space-y-1.5 text-[9.5px] font-extrabold text-slate-500 pl-2">
-                {sourceData.map((item: any, idx: number) => (
-                  <div
-                    key={idx}
-                    onClick={() => {
-                      setSelectedSource(item.name);
-                      addToast(`Selected source filter: ${item.name}`, "info");
-                    }}
-                    className={`flex items-center justify-between w-full px-1 py-0.5 rounded cursor-pointer transition-colors ${selectedSource === item.name ? "bg-slate-50 border-l-2 border-violet-500 pl-1.5" : ""}`}
-                  >
-                    <div className="flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ backgroundColor: item.color }}></span>
-                      <span>{item.name}</span>
-                    </div>
-                    <span className="text-slate-700">
-                      {item.value.toLocaleString()} ({((item.value / kpiData.totalEnquiries) * 100).toFixed(1)}%)
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
 
-          {/* Lower Column 2: Applications by Program & Key Metrics side-by-side */}
-          <div className="bg-white border border-slate-100 rounded-xl p-4 shadow-sm lg:col-span-4 flex flex-col justify-between hover:border-violet-250 transition-colors">
-            <div className="border-b border-slate-100 pb-2 mb-3">
-              <h3 className="font-extrabold text-[12.5px] text-slate-800">Applications vs Key Metrics</h3>
-            </div>
-            
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 flex-1">
-              {/* Applications BarChart */}
-              <div className="flex flex-col justify-between">
-                <span className="text-[10px] text-slate-400 font-bold mb-1.5 block uppercase tracking-wide">Applications by Program</span>
-                <div className="w-full h-36">
-                  {mounted && (
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart
-                        data={programApplicationsData}
-                        margin={{ top: 5, right: 0, left: -25, bottom: 5 }}
-                      >
-                        <CartesianGrid strokeDasharray="3 3" stroke="#f8fafc" />
-                        <XAxis
-                          dataKey="name"
-                          tick={{ fill: "#94a3b8", fontSize: 8, fontWeight: 700 }}
-                          stroke="#f1f5f9"
-                        />
-                        <YAxis
-                          tick={{ fill: "#94a3b8", fontSize: 8, fontWeight: 700 }}
-                          stroke="#f1f5f9"
-                        />
-                        <Tooltip
-                          contentStyle={{
-                            backgroundColor: "#1e293b",
-                            border: "none",
-                            borderRadius: "8px",
-                            color: "#fff",
-                            fontSize: "10px",
-                          }}
-                        />
-                        <Bar dataKey="value" radius={[4, 4, 0, 0]}>
-                          {programApplicationsData.map((entry: any, index: number) => (
-                            <Cell key={`cell-${index}`} fill={entry.color} />
-                          ))}
-                        </Bar>
-                      </BarChart>
-                    </ResponsiveContainer>
+              {/* Bar Chart — leads by program */}
+              <div className="flex flex-col">
+                <span className="text-[11px] text-slate-400 font-bold mb-1.5 block uppercase tracking-wide">
+                  Leads by Program
+                </span>
+                <div className="flex-1 w-full h-36">
+                  {loading ? (
+                    <div className="w-full h-full bg-slate-50 border border-slate-100/50 rounded-xl flex items-center justify-center animate-pulse">
+                      <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">
+                        Loading...
+                      </span>
+                    </div>
+                  ) : (
+                    mounted && (
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart
+                          data={programData}
+                          margin={{ top: 5, right: 0, left: -25, bottom: 5 }}
+                        >
+                          <CartesianGrid strokeDasharray="3 3" stroke="#f8fafc" />
+                          <XAxis
+                            dataKey="name"
+                            tick={{ fill: "#94a3b8", fontSize: 9, fontWeight: 700 }}
+                            stroke="#f1f5f9"
+                          />
+                          <YAxis
+                            allowDecimals={false}
+                            tick={{ fill: "#94a3b8", fontSize: 9, fontWeight: 700 }}
+                            stroke="#f1f5f9"
+                          />
+                          <Tooltip
+                            contentStyle={{
+                              backgroundColor: "#1e293b",
+                              border: "none",
+                              borderRadius: "8px",
+                              color: "#fff",
+                              fontSize: "12px",
+                            }}
+                          />
+                          <Bar dataKey="value" radius={[4, 4, 0, 0]}>
+                            {programData.map((entry, index) => (
+                              <Cell key={`cell-${index}`} fill={entry.color} />
+                            ))}
+                          </Bar>
+                        </BarChart>
+                      </ResponsiveContainer>
+                    )
+                  )}
+                  {!loading && programData.length === 0 && (
+                    <div className="h-full flex items-center justify-center text-[12px] text-slate-400 italic">
+                      No program data for this period
+                    </div>
                   )}
                 </div>
               </div>
 
-              {/* Key Metrics Checklist */}
-              <div className="flex flex-col justify-between">
-                <span className="text-[10px] text-slate-400 font-bold mb-1.5 block uppercase tracking-wide">Key Metrics</span>
-                <div className="space-y-2 flex-1 flex flex-col justify-center">
-                  {keyMetrics.map((metric: any, idx: number) => (
-                    <div key={idx} className="flex items-center justify-between border-b border-slate-50 pb-1">
-                      <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-500">
-                        <Clock className="w-3.5 h-3.5 text-slate-400" />
-                        <span>{metric.name}</span>
+              {/* Key Metrics list */}
+              <div className="flex flex-col">
+                <span className="text-[11px] text-slate-400 font-bold mb-1.5 block uppercase tracking-wide">
+                  Key Metrics
+                </span>
+                <div className="flex-1 flex flex-col justify-center space-y-2">
+                  {loading ? (
+                    Array.from({ length: 5 }).map((_, idx) => (
+                      <div
+                        key={idx}
+                        className="flex items-center justify-between border-b border-slate-50 pb-1 animate-pulse"
+                      >
+                        <div className="h-3 w-28 bg-slate-100 rounded" />
+                        <div className="h-3 w-6 bg-slate-100 rounded" />
                       </div>
-                      <div className="flex items-center gap-1 text-[10.5px] font-extrabold text-slate-700">
-                        <span>{metric.value}</span>
-                        <span className="text-emerald-600 text-[9px] flex items-center font-extrabold">
-                        {metric.change && (
-                          <span className="text-emerald-600 text-[9px] flex items-center font-extrabold">
-                            {metric.change.startsWith("-") ? "↓" : "↑"} {metric.change.replace(/[+-]/, "")}
-                          </span>
-                        )}
-                        </span>
+                    ))
+                  ) : (
+                    keyMetrics.map((m) => (
+                      <div
+                        key={m.name}
+                        className="flex items-center justify-between border-b border-slate-50 pb-1"
+                      >
+                        <div className="flex items-center gap-1.5 text-[12px] font-bold text-slate-500">
+                          <Clock className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
+                          <span>{m.name}</span>
+                        </div>
+                        <span className="text-[12px] font-extrabold text-slate-700">{m.value}</span>
                       </div>
-                    </div>
-                  ))}
+                    ))
+                  )}
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Lower Column 3: Admissions by Country map and list, and Top Performing Sources */}
-          <div className="lg:col-span-3 flex flex-col gap-4">
-            
-            {/* Admissions by Country Map + list */}
-            <div className="bg-white border border-slate-100 rounded-xl p-4 shadow-sm flex flex-col justify-between hover:border-violet-250 transition-colors">
+          {/* Country + Sources stacked */}
+          <div className="flex flex-col gap-4">
+            {/* Admissions by Country */}
+            <div className="bg-white border border-slate-200/60 rounded-2xl p-4 shadow-sm flex flex-col hover:border-violet-300 hover:shadow-md transition-all duration-200">
               <div className="border-b border-slate-100 pb-1.5 mb-2">
-                <h3 className="font-extrabold text-[12px] text-slate-800">Admissions by Country</h3>
+                <h3 className="font-extrabold text-[13px] text-slate-800">Admissions by Country</h3>
               </div>
-              
-              <div className="flex items-center justify-between gap-3 flex-1">
-                {/* World map vector inline SVG */}
-                <div className="w-[45%] h-28 flex items-center justify-center bg-slate-50/50 rounded-lg p-1 border border-slate-100">
-                  <svg className="w-full h-auto opacity-90 hover:opacity-100 transition-opacity" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 672 315">
-                    <g id="AS" fill={selectedCountry === "India" ? "#818cf8" : selectedCountry === "Nepal" ? "#c7d2fe" : selectedCountry === "Bangladesh" ? "#a5b4fc" : "#cbd5e1"} stroke="#6366f1" strokeWidth="1.5">
-                      {/* India path */}
-                      <path d="M491.98 172.796c.398 2.03 1.385 3.21 2.56 4.267 3.85 3.465 6.463 7.942 8.86 12.337 1.682 3.08 3.66 5.798 5.82 8.45.727.89 1.793 1.683 3.138 1.295 1.308-.376 2.11-1.49 2.212-2.664.12-1.37-.138-2.742-1.28-3.946-1.713-1.8-3.424-3.735-4.54-5.917-.625-1.216-.985-2.357-2.204-3.182-2.054-1.395-4.514-2.516-5.798-4.643-1.996-3.313-4.97-4.798-8.768-5.994z" />
-                    </g>
-                    {/* Outline other continents abstractly */}
-                    <g fill="#f1f5f9" stroke="#cbd5e1" strokeWidth="1.2">
-                      <rect x="50" y="50" width="120" height="90" rx="8" fill="#f8fafc" stroke="#cbd5e1" />
-                      <rect x="250" y="30" width="100" height="80" rx="8" fill="#f8fafc" stroke="#cbd5e1" />
-                    </g>
-                  </svg>
+              <div className="flex items-start gap-3 flex-1">
+                <div className="w-[40%] h-24 flex items-center justify-center bg-slate-50/50 rounded-lg border border-slate-100 flex-shrink-0">
+                  <span className="text-[10px] text-slate-400 font-semibold text-center px-2">
+                    {loading ? (
+                      <span className="animate-pulse">Loading...</span>
+                    ) : curAdmissions > 0 ? (
+                      `${countryData.length} countr${countryData.length === 1 ? "y" : "ies"}`
+                    ) : (
+                      "No admissions"
+                    )}
+                  </span>
                 </div>
-                
-                <div className="flex-1 flex flex-col justify-center space-y-1 text-[9px] font-extrabold text-slate-500 pl-1">
-                  {countryData.map((item: any, idx: number) => (
-                    <div
-                      key={idx}
-                      onMouseEnter={() => setSelectedCountry(item.name)}
-                      className={`flex items-center justify-between w-full px-1 py-0.5 rounded cursor-pointer transition-colors ${selectedCountry === item.name ? "bg-slate-50 text-violet-600 font-extrabold pl-1.5" : ""}`}
-                    >
-                      <span className="truncate max-w-[70px]">{item.name}</span>
-                      <span className="text-slate-700 font-extrabold">
-                        {item.value} ({((item.value / kpiData.totalAdmissions) * 100).toFixed(1)}%)
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* Top Performing Sources progress bars */}
-            <div className="bg-white border border-slate-100 rounded-xl p-4 shadow-sm flex flex-col justify-between hover:border-violet-250 transition-colors">
-              <div className="border-b border-slate-100 pb-1.5 mb-2">
-                <h3 className="font-extrabold text-[12px] text-slate-800">Top Performing Sources</h3>
-              </div>
-              
-              <div className="space-y-2 flex-1 flex flex-col justify-center text-[9.5px] font-extrabold text-slate-500">
-                {sourceData.map((item: any, idx: number) => {
-                  const maxVal = Math.max(...sourceData.map((e: any) => e.value));
-                  const percentageOfMax = (item.value / maxVal) * 100;
-                  return (
-                    <div key={idx} className="space-y-0.5">
-                      <div className="flex items-center justify-between">
-                        <span>{item.name}</span>
-                        <span className="text-slate-700">
-                          {item.value.toLocaleString()} ({((item.value / kpiData.totalEnquiries) * 100).toFixed(1)}%)
+                <div className="flex-1 flex flex-col justify-center space-y-1 text-[12px] font-semibold text-slate-500">
+                  {loading ? (
+                    Array.from({ length: 4 }).map((_, idx) => (
+                      <div
+                        key={idx}
+                        className="flex items-center justify-between w-full py-0.5 animate-pulse"
+                      >
+                        <div className="h-3 w-16 bg-slate-100 rounded" />
+                        <div className="h-3 w-10 bg-slate-100 rounded" />
+                      </div>
+                    ))
+                  ) : countryData.length > 0 ? (
+                    countryData.slice(0, 6).map((item) => (
+                      <div
+                        key={item.name}
+                        onMouseEnter={() => setSelectedCountry(item.name)}
+                        className={`flex items-center justify-between w-full px-1 py-0.5 rounded cursor-pointer transition-colors ${
+                          selectedCountry === item.name
+                            ? "bg-slate-50 text-violet-600 font-extrabold"
+                            : ""
+                        }`}
+                      >
+                        <span className="truncate max-w-[110px]">{item.name}</span>
+                        <span className="text-slate-700 font-extrabold ml-1">
+                          {item.value} (
+                          {curAdmissions > 0
+                            ? ((item.value / curAdmissions) * 100).toFixed(1)
+                            : "0"}
+                          %)
                         </span>
                       </div>
-                      <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
-                        <div
-                          className="h-full rounded-full transition-all duration-500 ease-out"
-                          style={{
-                            width: `${percentageOfMax}%`,
-                            backgroundColor: item.color,
-                          }}
-                        ></div>
-                      </div>
-                    </div>
-                  );
-                })}
+                    ))
+                  ) : (
+                    <span className="text-slate-400 italic text-[12px]">
+                      No admissions in this period
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
 
+            {/* Top Performing Sources */}
+            <div className="bg-white border border-slate-200/60 rounded-2xl p-4 shadow-sm flex flex-col hover:border-violet-300 hover:shadow-md transition-all duration-200">
+              <div className="border-b border-slate-100 pb-1.5 mb-2">
+                <h3 className="font-extrabold text-[13px] text-slate-800">Top Performing Sources</h3>
+              </div>
+              <div className="flex flex-col justify-center space-y-2 flex-1 text-[12px] font-semibold text-slate-500">
+                {loading ? (
+                  Array.from({ length: 3 }).map((_, idx) => (
+                    <div key={idx} className="space-y-1 animate-pulse">
+                      <div className="flex items-center justify-between">
+                        <div className="h-3 w-20 bg-slate-100 rounded" />
+                        <div className="h-3 w-12 bg-slate-100 rounded" />
+                      </div>
+                      <div className="w-full bg-slate-100 h-1.5 rounded-full" />
+                    </div>
+                  ))
+                ) : sourceData.length > 0 ? (
+                  sourceData.map((item) => {
+                    const maxVal = Math.max(...sourceData.map((e) => e.value));
+                    const barWidth = maxVal > 0 ? (item.value / maxVal) * 100 : 0;
+                    return (
+                      <div key={item.name} className="space-y-0.5">
+                        <div className="flex items-center justify-between">
+                          <span>{item.name}</span>
+                          <span className="text-slate-700">
+                            {item.value} (
+                            {curLeads.length > 0
+                              ? ((item.value / curLeads.length) * 100).toFixed(1)
+                              : "0"}
+                            %)
+                          </span>
+                        </div>
+                        <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
+                          <div
+                            className="h-full rounded-full transition-all duration-500"
+                            style={{ width: `${barWidth}%`, backgroundColor: item.color }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })
+                ) : (
+                  <span className="text-slate-400 italic">No source data for this period</span>
+                )}
+              </div>
+            </div>
           </div>
         </div>
 
         {/* PERFORMANCE SUMMARY TABLE */}
-        <div className="bg-white border border-slate-100 rounded-xl p-4 shadow-sm flex-shrink-0 hover:border-violet-250 transition-colors">
-          <div className="border-b border-slate-100 pb-2.5 mb-3 flex items-center justify-between">
+        <div className="bg-white border border-slate-200/60 rounded-2xl p-4 shadow-sm flex-shrink-0 hover:border-violet-300 hover:shadow-md transition-all duration-200">
+          <div className="border-b border-slate-100 pb-2.5 mb-3 flex items-center justify-between flex-wrap gap-2">
             <h3 className="font-extrabold text-[13px] text-slate-800">Performance Summary</h3>
-            <span className="text-[10px] text-slate-400 font-bold">
-              Comparing {dateRange} vs previous week
+            <span className="text-[12px] text-slate-400 font-bold">
+              {activeDateRange.label} vs {previousDateRange.label}
             </span>
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-[12px] border-collapse">
+            <table className="w-full text-left text-[12px] border-collapse min-w-[500px]">
               <thead>
-                <tr className="border-b border-slate-100 text-slate-400 font-extrabold text-[11px] uppercase tracking-wider">
-                  <th className="pb-2.5 font-extrabold">Metric</th>
-                  <th className="pb-2.5 text-right font-extrabold">{dateRange}</th>
-                  <th className="pb-2.5 text-right font-extrabold">
-                    {isCurrentWeek ? "May 9 – May 15, 2025" : "May 2 – May 8, 2025"}
+                <tr className="border-b border-slate-100 text-slate-400 font-extrabold text-[12px] uppercase tracking-wider">
+                  <th className="pb-2.5 font-extrabold" style={{ minWidth: "150px" }}>Metric</th>
+                  <th className="pb-2.5 text-right font-extrabold" style={{ minWidth: "120px" }}>
+                    {activeDateRange.label}
                   </th>
-                  <th className="pb-2.5 text-right font-extrabold">Change</th>
-                  <th className="pb-2.5 text-right font-extrabold">Change (%)</th>
+                  <th className="pb-2.5 text-right font-extrabold" style={{ minWidth: "120px" }}>
+                    Previous Period
+                  </th>
+                  <th className="pb-2.5 text-right font-extrabold" style={{ minWidth: "80px" }}>Change</th>
+                  <th className="pb-2.5 text-right font-extrabold" style={{ minWidth: "100px" }}>Change %</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-50 font-bold text-slate-600">
-                {filteredTableData.map((row, idx) => (
-                  <tr key={idx} className="hover:bg-slate-50/50 transition-colors">
-                    <td className="py-2.5 font-extrabold text-slate-800">{row.metric}</td>
-                    <td className="py-2.5 text-right font-extrabold text-slate-800">{row.current}</td>
-                    <td className="py-2.5 text-right font-semibold text-slate-400">{row.previous}</td>
-                    <td className="py-2.5 text-right font-extrabold text-slate-700">+{row.change}</td>
-                    <td className="py-2.5 text-right font-extrabold text-emerald-600">
-                      <span className="flex items-center justify-end gap-0.5">
-                        <ArrowUpRight className="w-3.5 h-3.5" />
-                        {row.pct}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-                {filteredTableData.length === 0 && (
+                {loading ? (
+                  Array.from({ length: 5 }).map((_, idx) => (
+                    <tr key={idx} className="animate-pulse">
+                      <td className="py-2.5">
+                        <div className="h-4 w-24 bg-slate-100 rounded" />
+                      </td>
+                      <td className="py-2.5">
+                        <div className="h-4 w-12 bg-slate-100 rounded ml-auto" />
+                      </td>
+                      <td className="py-2.5">
+                        <div className="h-4 w-12 bg-slate-100 rounded ml-auto" />
+                      </td>
+                      <td className="py-2.5">
+                        <div className="h-4 w-12 bg-slate-100 rounded ml-auto" />
+                      </td>
+                      <td className="py-2.5">
+                        <div className="h-4 w-16 bg-slate-100 rounded ml-auto" />
+                      </td>
+                    </tr>
+                  ))
+                ) : filteredTableRows.length > 0 ? (
+                  filteredTableRows.map((row, idx) => {
+                    const isPositive = row.change.startsWith("+");
+                    const isNegative = row.change.startsWith("-");
+                    return (
+                      <tr key={idx} className="hover:bg-slate-50/50 transition-colors">
+                        <td className="py-2.5 font-extrabold text-slate-800" style={{ minWidth: "150px" }}>{row.metric}</td>
+                        <td className="py-2.5 text-right font-extrabold text-slate-800" style={{ minWidth: "120px" }}>
+                          {typeof row.current === "number" ? row.current.toLocaleString() : row.current}
+                        </td>
+                        <td className="py-2.5 text-right font-semibold text-slate-400" style={{ minWidth: "120px" }}>
+                          {typeof row.previous === "number" ? row.previous.toLocaleString() : row.previous}
+                        </td>
+                        <td
+                          className={`py-2.5 text-right font-extrabold ${
+                            isPositive
+                              ? "text-emerald-600"
+                              : isNegative
+                              ? "text-rose-600"
+                              : "text-slate-700"
+                          }`}
+                          style={{ minWidth: "80px" }}
+                        >
+                          {row.change}
+                        </td>
+                        <td
+                          className={`py-2.5 text-right font-extrabold ${
+                            isPositive
+                              ? "text-emerald-600"
+                              : isNegative
+                              ? "text-rose-600"
+                              : "text-slate-600"
+                          }`}
+                          style={{ minWidth: "100px" }}
+                        >
+                          <span className="flex items-center justify-end gap-0.5">
+                            {isPositive && <ArrowUpRight className="w-3.5 h-3.5" />}
+                            {isNegative && <ArrowDownRight className="w-3.5 h-3.5" />}
+                            {row.pct}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })
+                ) : (
                   <tr>
                     <td colSpan={5} className="py-8 text-center text-slate-400">
                       No metrics match your search query.
@@ -1212,15 +1408,6 @@ export default function AnalyticsPage() {
             </table>
           </div>
         </div>
-
-        {/* TIP BANNER AT THE BOTTOM */}
-        <div className="bg-blue-50/60 border border-blue-100 rounded-xl p-3.5 flex items-start gap-2.5 flex-shrink-0 transition-colors hover:bg-blue-50">
-          <Info className="w-4.5 h-4.5 text-blue-600 flex-shrink-0 mt-0.5" />
-          <p className="text-[11.5px] text-blue-800 font-bold leading-normal">
-            Tip: Use date filters and explore different tabs to gain deeper insights into individual metrics.
-          </p>
-        </div>
-
       </div>
     </div>
   );

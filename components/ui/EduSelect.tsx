@@ -27,6 +27,7 @@ interface EduSelectProps {
   icon?: React.ReactNode;
   className?: string;
   optionRenderer?: (option: EduSelectOption) => React.ReactNode;
+  size?: "sm" | "md" | "lg";
 }
 
 export default function EduSelect({
@@ -45,6 +46,7 @@ export default function EduSelect({
   icon,
   className,
   optionRenderer,
+  size = "md",
 }: EduSelectProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
@@ -246,7 +248,8 @@ export default function EduSelect({
         onKeyDown={handleKeyDown}
         onClick={() => !disabled && !loading && setIsOpen((prev) => !prev)}
         className={cn(
-          "w-full h-10 px-3.5 flex items-center justify-between border bg-white rounded-xl text-[11px] font-semibold transition cursor-pointer outline-none shadow-xs select-none",
+          "w-full px-3 flex items-center justify-between border bg-white transition cursor-pointer outline-none shadow-xs select-none",
+          size === "sm" ? "h-9 rounded-lg text-[13px]" : size === "lg" ? "h-11 rounded-xl text-[14px]" : "h-10 rounded-xl text-[11px]",
           isOpen ? "border-[#613AF5] ring-2 ring-[#613AF5]/15" : "border-[#E2E8F0] hover:border-slate-350",
           disabled && "bg-slate-50 border-[#E2E8F0] opacity-60 cursor-not-allowed pointer-events-none",
           error && "border-rose-400 focus:border-rose-550 focus:ring-rose-500/15"
@@ -326,12 +329,13 @@ export default function EduSelect({
                     }}
                     onMouseEnter={() => setHighlightedIndex(idx)}
                     className={cn(
-                      "px-3.5 py-2.5 flex items-center justify-between text-[11px] font-semibold transition cursor-pointer select-none",
+                      "px-3.5 py-2 flex items-center justify-between transition cursor-pointer select-none",
+                      size === "sm" ? "text-[13px]" : size === "lg" ? "text-[14px]" : "text-[11px]",
                       isSelected ? "text-[#613AF5] bg-[#613AF5]/5 font-bold" : "text-[#1E293B] hover:bg-slate-50",
                       isHighlighted && !isSelected && "bg-slate-50 text-[#1E293B]"
                     )}
                   >
-                    <div className="min-w-0 flex-grow pr-3">
+                    <div className="min-w-0 flex-grow pr-3 font-semibold">
                       {optionRenderer ? optionRenderer(opt) : opt.label}
                     </div>
                     {isSelected && <Check className="w-3.5 h-3.5 text-[#613AF5] flex-shrink-0 ml-1.5" />}
