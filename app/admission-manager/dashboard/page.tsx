@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useEffect, useRef, Suspense } from "react";
+import React, { useState, useEffect, useRef, Suspense, useCallback } from "react";
+import ReactDOM from "react-dom";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { supabase } from "@/lib/supabaseClient";
@@ -53,6 +54,7 @@ import {
   BarChart,
   Bar,
 } from "recharts";
+import { exportToCSV } from "@/app/components/csvUtils";
 
 interface Toast {
   id: number;
@@ -66,9 +68,11 @@ interface Lead {
   source: string;
   course: string;
   counsellor: string;
-  status: "New" | "In Progress" | "Interested" | "Contacted" | "Follow Up";
+  status: "New" | "In Progress" | "Interested" | "Contacted" | "Follow Up" | "New Leads" | "Converted" | "Follow up";
   lastContact: string;
   created_at?: string;
+  email?: string;
+  phone?: string;
 }
 
 interface TaskItem {
@@ -135,15 +139,288 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
   const [telecallersState, setTelecallersState] = useState<any[]>([]);
   const [usersState, setUsersState] = useState<any[]>([]);
 
+  // Auth, Loading & Error States
+  const [currentUser, setCurrentUser] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  // Dynamic subordinates mapping
+  const reportingCounsellorNames = React.useMemo(() => {
+    if (!currentUser) return [];
+    // Restrict to subordinates reporting to the user or belonging to same branch/institute
+    const subordinates = usersState.filter(u => 
+      u.reporting_to_id === currentUser.id || 
+      u.created_by_id === currentUser.id ||
+      (currentUser.branch_id && u.branch_id === currentUser.branch_id) ||
+      (currentUser.institute_id && u.institute_id === currentUser.institute_id)
+    );
+    return subordinates.map(u => u.name);
+  }, [currentUser, usersState]);
+
+  // Leads Overview Chart Date Range States
+  const presetRanges = React.useMemo(() => {
+    const now = new Date();
+    
+    // Today
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const todayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+    
+    // Yesterday
+    const yesterdayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    const yesterdayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 23, 59, 59, 999);
+    
+    // This Week
+    const day = now.getDay();
+    const diff = now.getDate() - day + (day === 0 ? -6 : 1);
+    const thisWeekStart = new Date(now.setDate(diff));
+    thisWeekStart.setHours(0, 0, 0, 0);
+    const thisWeekEnd = new Date();
+    
+    const refNow = new Date();
+    
+    // Last Week
+    const lastWeekMonday = new Date(refNow.getFullYear(), refNow.getMonth(), refNow.getDate() - refNow.getDay() - 6);
+    lastWeekMonday.setHours(0, 0, 0, 0);
+    const lastWeekSunday = new Date(refNow.getFullYear(), refNow.getMonth(), refNow.getDate() - refNow.getDay());
+    lastWeekSunday.setHours(23, 59, 59, 999);
+    
+    // This Month
+    const thisMonthStart = new Date(refNow.getFullYear(), refNow.getMonth(), 1);
+    const thisMonthEnd = new Date(refNow.getFullYear(), refNow.getMonth(), refNow.getDate(), 23, 59, 59, 999);
+    
+    // Last Month
+    const lastMonthStart = new Date(refNow.getFullYear(), refNow.getMonth() - 1, 1);
+    const lastMonthEnd = new Date(refNow.getFullYear(), refNow.getMonth(), 0, 23, 59, 59, 999);
+    
+    // Last 7 Days
+    const last7DaysStart = new Date(refNow.getFullYear(), refNow.getMonth(), refNow.getDate() - 6);
+    last7DaysStart.setHours(0, 0, 0, 0);
+    const last7DaysEnd = new Date(refNow.getFullYear(), refNow.getMonth(), refNow.getDate(), 23, 59, 59, 999);
+    
+    // Last 30 Days
+    const last30DaysStart = new Date(refNow.getFullYear(), refNow.getMonth(), refNow.getDate() - 29);
+    last30DaysStart.setHours(0, 0, 0, 0);
+    const last30DaysEnd = new Date(refNow.getFullYear(), refNow.getMonth(), refNow.getDate(), 23, 59, 59, 999);
+
+    return [
+      { label: "Today", start: todayStart, end: todayEnd },
+      { label: "Yesterday", start: yesterdayStart, end: yesterdayEnd },
+      { label: "This Week", start: thisWeekStart, end: thisWeekEnd },
+      { label: "Last Week", start: lastWeekMonday, end: lastWeekSunday },
+      { label: "This Month", start: thisMonthStart, end: thisMonthEnd },
+      { label: "Last Month", start: lastMonthStart, end: lastMonthEnd },
+      { label: "Last 7 Days", start: last7DaysStart, end: last7DaysEnd },
+      { label: "Last 30 Days", start: last30DaysStart, end: last30DaysEnd }
+    ];
+  }, []);
+
+  const [chartDateRangeLabel, setChartDateRangeLabel] = useState("This Week");
+  const [chartDateRange, setChartDateRange] = useState<{ start: Date; end: Date }>(() => {
+    const now = new Date();
+    const day = now.getDay();
+    const diff = now.getDate() - day + (day === 0 ? -6 : 1);
+    const thisWeekStart = new Date(now.setDate(diff));
+    thisWeekStart.setHours(0, 0, 0, 0);
+    return { start: thisWeekStart, end: new Date() };
+  });
+
+  const [showChartDatePicker, setShowChartDatePicker] = useState(false);
+  const [showFunnelDatePicker, setShowFunnelDatePicker] = useState(false);
+  const [customChartStart, setCustomChartStart] = useState("");
+  const [customChartEnd, setCustomChartEnd] = useState("");
+  const [chartLoading, setChartLoading] = useState(false);
+  
+  const chartDatePickerRef = useRef<HTMLDivElement>(null);
+  const funnelDatePickerRef = useRef<HTMLDivElement>(null);
+
+  // Close calendar popover on click outside
+  useEffect(() => {
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (chartDatePickerRef.current && !chartDatePickerRef.current.contains(e.target as Node)) {
+        setShowChartDatePicker(false);
+      }
+      if (funnelDatePickerRef.current && !funnelDatePickerRef.current.contains(e.target as Node)) {
+        setShowFunnelDatePicker(false);
+      }
+    };
+    if (showChartDatePicker || showFunnelDatePicker) {
+      document.addEventListener("mousedown", handleOutsideClick);
+    }
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+    };
+  }, [showChartDatePicker, showFunnelDatePicker]);
+
+  const handleSelectPreset = (preset: { label: string; start: Date; end: Date }) => {
+    setChartLoading(true);
+    setChartDateRange({ start: preset.start, end: preset.end });
+    setChartDateRangeLabel(preset.label);
+    setShowChartDatePicker(false);
+    setTimeout(() => {
+      setChartLoading(false);
+    }, 250);
+    addToast(`Date filter: ${preset.label}`, "info");
+  };
+
+  const handleApplyCustomRange = () => {
+    if (!customChartStart || !customChartEnd) {
+      addToast("Please select both start and end dates", "warning");
+      return;
+    }
+    const start = new Date(customChartStart);
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(customChartEnd);
+    end.setHours(23, 59, 59, 999);
+
+    if (start > end) {
+      addToast("Start date must be before end date", "warning");
+      return;
+    }
+
+    setChartLoading(true);
+    setChartDateRange({ start, end });
+    setChartDateRangeLabel("Custom Range");
+    setShowChartDatePicker(false);
+    setTimeout(() => {
+      setChartLoading(false);
+    }, 250);
+    addToast(`Date filter: Custom Range`, "info");
+  };
+
+  const getChartRangeLabel = () => {
+    if (chartDateRangeLabel !== "Custom Range") {
+      return chartDateRangeLabel;
+    }
+    const startStr = chartDateRange.start.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    const endStr = chartDateRange.end.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+    return `${startStr} – ${endStr}`;
+  };
+
+  const getChartFooterLabel = () => {
+    if (chartDateRangeLabel === "Today") return "Today's Performance Overview";
+    if (chartDateRangeLabel === "Yesterday") return "Yesterday's Performance Overview";
+    if (chartDateRangeLabel === "This Week" || chartDateRangeLabel === "Last Week" || chartDateRangeLabel === "Last 7 Days") {
+      return "7 Days Performance Overview";
+    }
+    if (chartDateRangeLabel === "This Month" || chartDateRangeLabel === "Last Month" || chartDateRangeLabel === "Last 30 Days") {
+      return "30 Days Performance Overview";
+    }
+    return "Custom Range Performance Overview";
+  };
+
+  // Recent Leads Row Action Menu Dropdown States
+  const [leadMenuOpenId, setLeadMenuOpenId] = useState<number | null>(null);
+  const [leadMenuPosition, setLeadMenuPosition] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
+  const leadMenuRef = useRef<HTMLDivElement>(null);
+
+  const openLeadMenu = useCallback((id: number, triggerEl: HTMLElement) => {
+    const rect = triggerEl.getBoundingClientRect();
+    const menuWidth = 120;
+    const menuHeight = 76; // approx 2 items
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const spaceAbove = rect.top;
+    const showAbove = spaceBelow < menuHeight && spaceAbove > menuHeight;
+    setLeadMenuPosition({
+      top: showAbove ? rect.top - menuHeight - 4 : rect.bottom + 4,
+      left: Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8),
+    });
+    setLeadMenuOpenId(id);
+  }, []);
+
+  useEffect(() => {
+    if (leadMenuOpenId === null) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (leadMenuRef.current && !leadMenuRef.current.contains(e.target as Node)) {
+        setLeadMenuOpenId(null);
+      }
+    };
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setLeadMenuOpenId(null);
+    };
+    const handleScroll = () => {
+      setLeadMenuOpenId(null);
+    };
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleEscape);
+    window.addEventListener("scroll", handleScroll, { capture: true, passive: true });
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleEscape);
+      window.removeEventListener("scroll", handleScroll, { capture: true });
+    };
+  }, [leadMenuOpenId]);
+
+  // View All Popup Modals States
+  const [isCounsellorsModalOpen, setIsCounsellorsModalOpen] = useState(false);
+  const [isTasksModalOpen, setIsTasksModalOpen] = useState(false);
+  const [isTrafficReportModalOpen, setIsTrafficReportModalOpen] = useState(false);
+
+  // Lead Details Modal States & Call Actions
+  const [showLeadDetailsCard, setShowLeadDetailsCard] = useState(false);
+  const [selectedLeadDetails, setSelectedLeadDetails] = useState<any>(null);
+
+  const handleCallLead = useCallback((lead: any) => {
+    setLeadMenuOpenId(null);
+    if (!lead || !lead.phone) {
+      addToast("Phone number is not available for this lead.", "warning");
+      return;
+    }
+    const cleanedPhone = lead.phone.replace(/[^\d+]/g, "");
+    if (!cleanedPhone) {
+      addToast("Phone number is not available for this lead.", "warning");
+      return;
+    }
+    addToast(`Calling ${lead.name}...`, "success");
+    window.location.href = `tel:${cleanedPhone}`;
+  }, []);
+
   // Dynamic Metrics computed from Supabase
   const kpiTotals = React.useMemo(() => {
-    const totalLeads = leads.length;
-    const newLeads = leads.filter((l) => l.status === "New").length;
-    const enquiries = enquiriesState.length;
-    const applications = enquiriesState.length; // Or filter if needed
-    const admissions = studentsState.length;
+    const getRecordDate = (rec: any) => {
+      const dateStr = rec.created_at || rec.enquiry_date || rec.admission_date;
+      return dateStr ? new Date(dateStr) : new Date();
+    };
+
+    const isWithinRange = (rec: any) => {
+      if (!chartDateRange) return false;
+      const d = getRecordDate(rec);
+      const start = new Date(chartDateRange.start);
+      start.setHours(0, 0, 0, 0);
+      const end = new Date(chartDateRange.end);
+      end.setHours(23, 59, 59, 999);
+      return d >= start && d <= end;
+    };
+
+    const subordinateNames = reportingCounsellorNames;
+    const leadsFiltered = currentUser 
+      ? (currentUser.role === "Super Admin" ? leads : leads.filter(l => subordinateNames.includes(l.counsellor) || l.counsellor === currentUser.name))
+      : leads;
+      
+    const enquiriesFiltered = currentUser
+      ? (currentUser.role === "Super Admin" ? enquiriesState : enquiriesState.filter(e => subordinateNames.includes(e.counsellor) || e.counsellor === currentUser.name))
+      : enquiriesState;
+
+    const studentsFiltered = currentUser
+      ? (currentUser.role === "Super Admin" ? studentsState : studentsState.filter(student => {
+          const matchingLead = leads.find(l => 
+            (l.email && student.email && l.email.toLowerCase() === student.email.toLowerCase()) || 
+            (l.phone && student.phone && l.phone.replace(/[\s+\-]/g, '') === student.phone.replace(/[\s+\-]/g, ''))
+          );
+          return matchingLead ? (subordinateNames.includes(matchingLead.counsellor) || matchingLead.counsellor === currentUser.name) : false;
+        }))
+      : studentsState;
+
+    const leadsThisWeek = leadsFiltered.filter(isWithinRange);
+    const enquiriesThisWeek = enquiriesFiltered.filter(isWithinRange);
+    const studentsThisWeek = studentsFiltered.filter(isWithinRange);
+
+    const totalLeads = leadsThisWeek.length;
+    const newLeads = leadsThisWeek.filter((l) => l.status === "New" || l.status === "New Leads").length;
+    const enquiries = enquiriesThisWeek.length;
+    const applications = enquiriesThisWeek.filter(e => e.status !== "New").length;
+    const admissions = studentsThisWeek.length;
     const conversionRate = totalLeads
-      ? parseFloat(((admissions / totalLeads) * 100).toFixed(2))
+      ? parseFloat(((admissions / totalLeads) * 100).toFixed(1))
       : 0;
 
     return {
@@ -153,43 +430,52 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
       applications,
       admissions,
       conversionRate,
+      leadsThisWeek,
+      enquiriesThisWeek,
+      studentsThisWeek,
+      leadsFiltered,
+      enquiriesFiltered,
+      studentsFiltered
     };
-  }, [leads, enquiriesState, studentsState]);
+  }, [leads, enquiriesState, studentsState, currentUser, reportingCounsellorNames, chartDateRange]);
 
   const courseEnquiries = React.useMemo(() => {
-    const courses = [
-      { name: "Full Stack Development", color: "bg-violet-600" },
-      { name: "Digital Marketing", color: "bg-indigo-600" },
-      { name: "Data Science", color: "bg-blue-600" },
-      { name: "UI/UX Design", color: "bg-sky-600" },
-      { name: "Python Programming", color: "bg-teal-600" },
-    ];
+    const enquiries = kpiTotals.enquiriesFiltered;
+    if (!enquiries || enquiries.length === 0) return [];
+
+    const totals = enquiries.length;
     
-    const totals = leads.length;
-    const courseCounts = courses.map((course) => {
-      const count = leads.filter((l) => l.course === course.name).length;
+    // Group by course name
+    const courseMap: Record<string, number> = {};
+    enquiries.forEach((e) => {
+      const courseName = e.course || "Others";
+      courseMap[courseName] = (courseMap[courseName] || 0) + 1;
+    });
+
+    const colors = [
+      "bg-violet-600",
+      "bg-indigo-600",
+      "bg-blue-600",
+      "bg-sky-600",
+      "bg-teal-600",
+      "bg-emerald-600",
+      "bg-amber-600",
+      "bg-rose-600",
+    ];
+
+    const courseCounts = Object.entries(courseMap).map(([name, count], index) => {
       const percent = totals ? parseFloat(((count / totals) * 100).toFixed(1)) : 0;
+      const color = colors[index % colors.length];
       return {
-        name: course.name,
+        name,
         count,
         percent,
-        color: course.color,
+        color
       };
     });
 
-    const definedCourses = courses.map((c) => c.name);
-    const othersCount = leads.filter((l) => !definedCourses.includes(l.course)).length;
-    const othersPercent = totals ? parseFloat(((othersCount / totals) * 100).toFixed(1)) : 0;
-    
-    courseCounts.push({
-      name: "Others",
-      count: othersCount,
-      percent: othersPercent,
-      color: "bg-slate-400",
-    });
-
-    return courseCounts;
-  }, [leads]);
+    return courseCounts.sort((a, b) => b.count - a.count);
+  }, [kpiTotals.enquiriesFiltered]);
 
   const sourceData = React.useMemo(() => {
     const sources = [
@@ -200,11 +486,12 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
       { name: "Call", color: "#f59e0b" },
     ];
 
-    const totals = leads.length;
+    const weekLeads = kpiTotals.leadsThisWeek;
+    const totals = weekLeads.length;
     const sourceCounts = sources.map((src) => {
-      const value = leads.filter((l) => l.source === src.name).length;
-      const percentVal = totals ? (value / totals) * 100 : 0;
-      const percent = `${percentVal.toFixed(1)}%`;
+      const value = weekLeads.filter((l) => l.source === src.name).length;
+      const percentVal = totals ? (value / totals) * 150 : 0; // scaled for chart representation
+      const percent = totals ? `${((value / totals) * 100).toFixed(1)}%` : "0.0%";
       return {
         name: src.name,
         value,
@@ -214,9 +501,8 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
     });
 
     const definedSources = sources.map((s) => s.name);
-    const othersValue = leads.filter((l) => !definedSources.includes(l.source)).length;
-    const othersPercentVal = totals ? (othersValue / totals) * 100 : 0;
-    const othersPercent = `${othersPercentVal.toFixed(1)}%`;
+    const othersValue = weekLeads.filter((l) => !definedSources.includes(l.source)).length;
+    const othersPercent = totals ? `${((othersValue / totals) * 100).toFixed(1)}%` : "0.0%";
 
     sourceCounts.push({
       name: "Others",
@@ -226,35 +512,197 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
     });
 
     return sourceCounts;
-  }, [leads]);
+  }, [kpiTotals.leadsThisWeek]);
+
+  const sourceAdmissions = React.useMemo(() => {
+    const sources = [
+      { name: "Website", color: "#6d28d9" },
+      { name: "Walk-in", color: "#2563eb" },
+      { name: "Referral", color: "#10b981" },
+      { name: "WhatsApp", color: "#06b6d4" },
+      { name: "Call", color: "#f59e0b" },
+    ];
+
+    const definedNames = sources.map(s => s.name);
+
+    const counts: Record<string, number> = {
+      "Website": 0,
+      "Walk-in": 0,
+      "Referral": 0,
+      "WhatsApp": 0,
+      "Call": 0,
+      "Others": 0
+    };
+
+    let totalAdmissions = 0;
+
+    kpiTotals.studentsThisWeek.forEach((student) => {
+      const matchingLead = leads.find((l) =>
+        (l.email && student.email && l.email.toLowerCase() === student.email.toLowerCase()) || 
+        (l.phone && student.phone && l.phone.replace(/[\s+\-]/g, '') === student.phone.replace(/[\s+\-]/g, ''))
+      );
+      if (matchingLead) {
+        const sourceName = matchingLead.source || "Others";
+        if (definedNames.includes(sourceName)) {
+          counts[sourceName]++;
+        } else {
+          counts["Others"]++;
+        }
+        totalAdmissions++;
+      }
+    });
+
+    const results = sources.map((s) => {
+      const admissions = counts[s.name];
+      const percent = totalAdmissions ? parseFloat(((admissions / totalAdmissions) * 100).toFixed(1)) : 0;
+      return {
+        name: s.name,
+        admissions,
+        percent,
+        color: s.color
+      };
+    });
+
+    const othersAdmissions = counts["Others"];
+    const othersPercent = totalAdmissions ? parseFloat(((othersAdmissions / totalAdmissions) * 100).toFixed(1)) : 0;
+    results.push({
+      name: "Others",
+      admissions: othersAdmissions,
+      percent: othersPercent,
+      color: "#64748b"
+    });
+
+    return results.sort((a, b) => b.admissions - a.admissions);
+  }, [kpiTotals.studentsThisWeek, leads]);
 
   const lineChartData = React.useMemo(() => {
-    const data = [];
-    const today = new Date();
-    
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(today.getDate() - i);
-      const dateStr = d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-      
-      const dayLeads = leads.filter(l => {
-        const leadDate = l.created_at ? new Date(l.created_at) : new Date();
-        return leadDate.toDateString() === d.toDateString();
+    if (!chartDateRange) return [];
+    const start = new Date(chartDateRange.start);
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(chartDateRange.end);
+    end.setHours(23, 59, 59, 999);
+
+    const diffTime = Math.abs(end.getTime() - start.getTime());
+    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+
+    const getLeadDateLocal = (l: any) => {
+      const d = l.created_at ? new Date(l.created_at) : new Date();
+      return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    };
+
+    if (diffDays <= 31) {
+      // Daily grouping
+      const days = [];
+      const cur = new Date(start);
+      while (cur <= end) {
+        days.push(new Date(cur));
+        cur.setDate(cur.getDate() + 1);
+      }
+
+      return days.map(d => {
+        const dateStr = d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+        const dayLeads = kpiTotals.leadsFiltered.filter(l => {
+          const leadDate = getLeadDateLocal(l);
+          return leadDate.toDateString() === d.toDateString();
+        });
+
+        return {
+          date: dateStr,
+          "Total Leads": dayLeads.length,
+          "New Leads": dayLeads.filter(l => l.status === "New" || l.status === "New Leads").length,
+          "Converted Leads": dayLeads.filter(l => l.status === "Converted").length
+        };
       });
+    } else if (diffDays <= 90) {
+      // Weekly grouping
+      const weeks = [];
+      const cur = new Date(start);
+      while (cur <= end) {
+        const weekStart = new Date(cur);
+        const weekEnd = new Date(cur);
+        weekEnd.setDate(weekEnd.getDate() + 6);
+        if (weekEnd > end) {
+          weekEnd.setTime(end.getTime());
+        }
+        weeks.push({ start: weekStart, end: weekEnd });
+        cur.setDate(cur.getDate() + 7);
+      }
+
+      return weeks.map((w, idx) => {
+        const label = `Wk ${idx + 1} (${w.start.toLocaleDateString("en-US", { month: "short", day: "numeric" })})`;
+        const weekLeads = kpiTotals.leadsFiltered.filter(l => {
+          const leadDate = getLeadDateLocal(l);
+          return leadDate >= w.start && leadDate <= w.end;
+        });
+
+        return {
+          date: label,
+          "Total Leads": weekLeads.length,
+          "New Leads": weekLeads.filter(l => l.status === "New" || l.status === "New Leads").length,
+          "Converted Leads": weekLeads.filter(l => l.status === "Converted").length
+        };
+      });
+    } else {
+      // Monthly grouping
+      const months = [];
+      const cur = new Date(start.getFullYear(), start.getMonth(), 1);
+      const targetEnd = new Date(end.getFullYear(), end.getMonth(), 1);
       
-      const totalLeads = dayLeads.length;
-      const newLeads = dayLeads.filter(l => l.status === "New").length;
-      const convertedLeads = dayLeads.filter(l => l.status === "Contacted").length;
-      
-      data.push({
-        date: dateStr,
-        "Total Leads": totalLeads,
-        "New Leads": newLeads,
-        "Converted Leads": convertedLeads
+      while (cur <= targetEnd) {
+        const mStart = new Date(cur.getFullYear(), cur.getMonth(), 1);
+        const mEnd = new Date(cur.getFullYear(), cur.getMonth() + 1, 0, 23, 59, 59, 999);
+        
+        // clamp boundary
+        const actualStart = mStart < start ? start : mStart;
+        const actualEnd = mEnd > end ? end : mEnd;
+        
+        months.push({ start: actualStart, end: actualEnd, monthLabel: cur.toLocaleDateString("en-US", { month: "short", year: "2-digit" }) });
+        cur.setMonth(cur.getMonth() + 1);
+      }
+
+      return months.map(m => {
+        const monthLeads = kpiTotals.leadsFiltered.filter(l => {
+          const leadDate = getLeadDateLocal(l);
+          return leadDate >= m.start && leadDate <= m.end;
+        });
+
+        return {
+          date: m.monthLabel,
+          "Total Leads": monthLeads.length,
+          "New Leads": monthLeads.filter(l => l.status === "New" || l.status === "New Leads").length,
+          "Converted Leads": monthLeads.filter(l => l.status === "Converted").length
+        };
       });
     }
-    return data;
-  }, [leads]);
+  }, [kpiTotals.leadsFiltered, chartDateRange]);
+
+  const dynamicCounsellors = React.useMemo(() => {
+    return counsellors.map((c) => {
+      const cLeads = kpiTotals.leadsFiltered.filter(l => l.counsellor === c.name).length;
+      const cEnquiries = kpiTotals.enquiriesFiltered.filter(e => e.counsellor === c.name).length;
+      const cApplications = kpiTotals.enquiriesFiltered.filter(e => e.counsellor === c.name).length;
+      const cAdmissions = kpiTotals.studentsFiltered.filter(student => {
+        const matchingLead = kpiTotals.leadsFiltered.find(l => 
+          (l.email && student.email && l.email.toLowerCase() === student.email.toLowerCase()) || 
+          (l.phone && student.phone && l.phone.replace(/[\s+\-]/g, '') === student.phone.replace(/[\s+\-]/g, ''))
+        );
+        return matchingLead ? matchingLead.counsellor === c.name : false;
+      }).length;
+      
+      const rateVal = cLeads ? (cAdmissions / cLeads) * 100 : 0;
+      const rate = `${rateVal.toFixed(1)}%`;
+      
+      return {
+        id: c.id,
+        name: c.name,
+        leads: cLeads,
+        enquiries: cEnquiries,
+        applications: cApplications,
+        admissions: cAdmissions,
+        rate
+      };
+    }).sort((a, b) => b.admissions - a.admissions);
+  }, [counsellors, kpiTotals.leadsFiltered, kpiTotals.enquiriesFiltered, kpiTotals.studentsFiltered]);
 
   // Modal Open States
   const [isAddLeadOpen, setIsAddLeadOpen] = useState(false);
@@ -348,36 +796,68 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
   // Fetch initial data and setup realtime subscriptions
   useEffect(() => {
     const fetchInitialData = async () => {
-      const [
-        { data: leadsData },
-        { data: counsellorsData },
-        { data: activitiesData },
-        { data: tasksData },
-        { data: chatsData },
-        { data: permissionsData },
-        { data: settingsData },
-        { data: enquiriesData },
-        { data: studentsData },
-        { data: telecallersData },
-        { data: usersData },
-        { data: followUpsData }
-      ] = await Promise.all([
-        supabase.from("leads").select("*").order("created_at", { ascending: false }),
-        supabase.from("counsellors").select("*").order("created_at", { ascending: true }),
-        supabase.from("activities").select("*").order("created_at", { ascending: false }),
-        supabase.from("tasks").select("*").order("created_at", { ascending: false }),
-        supabase.from("whatsapp_chats").select("*").order("created_at", { ascending: true }),
-        supabase.from("role_permissions").select("*").order("created_at", { ascending: true }),
-        supabase.from("admission_settings").select("*").eq("id", 1).maybeSingle(),
-        supabase.from("enquiries").select("*").order("created_at", { ascending: false }),
-        supabase.from("students").select("*").order("created_at", { ascending: false }),
-        supabase.from("telecallers").select("*").order("created_at", { ascending: false }),
-        supabase.from("users").select("*").order("created_at", { ascending: false }),
-        supabase.from("follow_ups").select("*").order("created_at", { ascending: false })
-      ]);
+      try {
+        setLoading(true);
+        setError(null);
+
+        // Get currently authenticated user first to establish multi-tenant security
+        const { data: authData } = await supabase.auth.getUser();
+        let activeProfile = null;
+        if (authData?.user) {
+          const { data: profile } = await supabase
+            .from("users")
+            .select("*")
+            .eq("id", authData.user.id)
+            .maybeSingle();
+          if (profile) {
+            activeProfile = profile;
+            setCurrentUser(profile);
+          } else {
+            activeProfile = {
+              id: authData.user.id,
+              name: authData.user.email?.split("@")[0] || "Admission Manager",
+              role: "Admission Manager"
+            };
+            setCurrentUser(activeProfile);
+          }
+        }
+
+        const [
+          { data: leadsData, error: leadsErr },
+          { data: counsellorsData, error: counsellorsErr },
+          { data: activitiesData, error: activitiesErr },
+          { data: tasksData, error: tasksErr },
+          { data: chatsData, error: chatsErr },
+          { data: permissionsData, error: permissionsErr },
+          { data: settingsData, error: settingsErr },
+          { data: enquiriesData, error: enquiriesErr },
+          { data: studentsData, error: studentsErr },
+          { data: telecallersData, error: telecallersErr },
+          { data: usersData, error: usersErr },
+          { data: followUpsData, error: followUpsErr }
+        ] = await Promise.all([
+          supabase.from("leads").select("*").order("created_at", { ascending: false }),
+          supabase.from("counsellors").select("*").order("created_at", { ascending: true }),
+          supabase.from("activities").select("*").order("created_at", { ascending: false }),
+          supabase.from("tasks").select("*").order("created_at", { ascending: false }),
+          supabase.from("whatsapp_chats").select("*").order("created_at", { ascending: true }),
+          supabase.from("role_permissions").select("*").order("created_at", { ascending: true }),
+          supabase.from("admission_settings").select("*").eq("id", 1).maybeSingle(),
+          supabase.from("enquiries").select("*").order("created_at", { ascending: false }),
+          supabase.from("students").select("*").order("created_at", { ascending: false }),
+          supabase.from("telecallers").select("*").order("created_at", { ascending: false }),
+          supabase.from("users").select("*").order("created_at", { ascending: false }),
+          supabase.from("follow_ups").select("*").order("created_at", { ascending: false })
+        ]);
+
+        const firstErr = leadsErr || counsellorsErr || activitiesErr || tasksErr || chatsErr || permissionsErr || settingsErr || enquiriesErr || studentsErr || telecallersErr || usersErr || followUpsErr;
+        if (firstErr) {
+          throw firstErr;
+        }
 
       if (leadsData) {
         setLeads(leadsData.map((l: any) => ({
+          ...l,
           id: l.id,
           name: l.name,
           source: l.source,
@@ -385,7 +865,24 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
           counsellor: l.counsellor,
           status: l.status,
           lastContact: l.last_contact,
-          created_at: l.created_at
+          created_at: l.created_at,
+          email: l.email,
+          phone: l.phone,
+          dob: l.dob || "",
+          gender: l.gender || "",
+          altPhone: l.alt_phone || "",
+          address: l.address || "",
+          city: l.city || "",
+          state: l.state || "",
+          country: l.country || "",
+          pincode: l.pincode || "",
+          batch: l.batch || "",
+          score: l.score || "",
+          hearAboutUs: l.hear_about_us || "",
+          preferredContactTime: l.preferred_contact_time || "",
+          nextFollowUpDate: l.next_follow_up_date || "",
+          notes: l.notes || "",
+          assigned: l.counsellor || ""
         })));
       }
 
@@ -529,6 +1026,12 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
       if (followUpsData) {
         setFollowUpsState(followUpsData);
       }
+      } catch (err: any) {
+        console.error("Error loading dashboard data:", err);
+        setError("Unable to load dashboard data. Please try again.");
+      } finally {
+        setLoading(false);
+      }
     };
 
     fetchInitialData();
@@ -538,6 +1041,7 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
       .channel("leads_realtime")
       .on("postgres_changes", { event: "*", schema: "public", table: "leads" }, (payload) => {
         const mapLead = (l: any) => ({
+          ...l,
           id: l.id,
           name: l.name,
           source: l.source,
@@ -545,7 +1049,24 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
           counsellor: l.counsellor,
           status: l.status,
           lastContact: l.last_contact,
-          created_at: l.created_at
+          created_at: l.created_at,
+          email: l.email,
+          phone: l.phone,
+          dob: l.dob || "",
+          gender: l.gender || "",
+          altPhone: l.alt_phone || "",
+          address: l.address || "",
+          city: l.city || "",
+          state: l.state || "",
+          country: l.country || "",
+          pincode: l.pincode || "",
+          batch: l.batch || "",
+          score: l.score || "",
+          hearAboutUs: l.hear_about_us || "",
+          preferredContactTime: l.preferred_contact_time || "",
+          nextFollowUpDate: l.next_follow_up_date || "",
+          notes: l.notes || "",
+          assigned: l.counsellor || ""
         });
         if (payload.eventType === "INSERT") {
           setLeads((prev) => [mapLead(payload.new), ...prev]);
@@ -2093,16 +2614,16 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
 
   const renderDashboardView = () => {
     return (
-      <div className="flex-grow flex flex-col space-y-3 pb-6">
+      <div className="flex-grow flex flex-col space-y-4 pb-6">
         {/* ROW 1: 6 KPI Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 flex-shrink-0">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 flex-shrink-0">
           {[
-            { title: "Total Leads", val: kpiTotals.totalLeads.toLocaleString(), bg: "bg-violet-50 text-violet-600 border-violet-100", icon: Users, hoverBorder: "hover:border-violet-400", hoverShadow: "hover:shadow-[0_0_12px_rgba(109,40,217,0.2)]" },
-            { title: "New Leads", val: kpiTotals.newLeads.toLocaleString(), bg: "bg-blue-50 text-blue-600 border-blue-100", icon: UserPlus, hoverBorder: "hover:border-blue-400", hoverShadow: "hover:shadow-[0_0_12px_rgba(59,130,246,0.2)]" },
-            { title: "Enquiries", val: kpiTotals.enquiries.toLocaleString(), bg: "bg-blue-50 text-blue-600 border-blue-100", icon: FileText, hoverBorder: "hover:border-blue-400", hoverShadow: "hover:shadow-[0_0_12px_rgba(59,130,246,0.2)]" },
-            { title: "Applications", val: kpiTotals.applications.toLocaleString(), bg: "bg-amber-50 text-amber-600 border-amber-100", icon: ClipboardList, hoverBorder: "hover:border-amber-400", hoverShadow: "hover:shadow-[0_0_12px_rgba(245,158,11,0.25)]" },
-            { title: "Admissions", val: kpiTotals.admissions.toLocaleString(), bg: "bg-emerald-50 text-emerald-700 border-emerald-100", icon: UserCheck, hoverBorder: "hover:border-emerald-400", hoverShadow: "hover:shadow-[0_0_12px_rgba(16,185,129,0.2)]" },
-            { title: "Conversion Rate", val: `${kpiTotals.conversionRate}%`, bg: "bg-rose-50 text-rose-600 border-rose-100", icon: Target, hoverBorder: "hover:border-rose-400", hoverShadow: "hover:shadow-[0_0_12px_rgba(244,63,94,0.2)]" },
+            { title: "Total Leads", val: kpiTotals.totalLeads.toLocaleString(), bg: "bg-violet-50 text-violet-600 border-violet-100/60", icon: Users, hoverBorder: "hover:border-violet-300" },
+            { title: "New Leads", val: kpiTotals.newLeads.toLocaleString(), bg: "bg-blue-50 text-blue-600 border-blue-100/60", icon: UserPlus, hoverBorder: "hover:border-blue-300" },
+            { title: "Enquiries", val: kpiTotals.enquiries.toLocaleString(), bg: "bg-blue-50 text-blue-600 border-blue-100/60", icon: FileText, hoverBorder: "hover:border-blue-300" },
+            { title: "Applications", val: kpiTotals.applications.toLocaleString(), bg: "bg-amber-50 text-amber-600 border-amber-100/60", icon: ClipboardList, hoverBorder: "hover:border-amber-300" },
+            { title: "Admissions", val: kpiTotals.admissions.toLocaleString(), bg: "bg-emerald-50 text-emerald-700 border-emerald-100/60", icon: UserCheck, hoverBorder: "hover:border-emerald-300" },
+            { title: "Conversion Rate", val: `${kpiTotals.conversionRate}%`, bg: "bg-rose-50 text-rose-600 border-rose-100/60", icon: Target, hoverBorder: "hover:border-rose-300" },
           ].map((k, i) => {
             const Icon = k.icon;
             const total = kpiTotals.totalLeads;
@@ -2112,28 +2633,24 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
                          : kpiTotals.admissions;
             const pctVal = total > 0 ? ((valNum / total) * 100).toFixed(1) : "0.0";
             return (
-              <div key={i} className={`bg-white border border-slate-100 p-2.5 rounded-xl flex items-center gap-2.5 shadow-sm transition-all duration-300 ease-out ${k.hoverBorder} ${k.hoverShadow}`}>
-                <div className={`w-8 h-8 rounded-lg ${k.bg} border flex items-center justify-center flex-shrink-0`}>
-                  <Icon className="w-4 h-4" />
+              <div key={i} className={`bg-white border border-slate-200/60 py-3 px-3.5 rounded-2xl flex items-center gap-3 shadow-sm transition-all duration-200 ${k.hoverBorder} hover:shadow-md`}>
+                <div className={`w-10 h-10 rounded-xl ${k.bg} border flex items-center justify-center flex-shrink-0`}>
+                  <Icon className="w-4.5 h-4.5" />
                 </div>
                 <div className="min-w-0 flex-1 text-left">
-                  <span className="text-[9px] text-slate-400 font-bold block leading-none uppercase tracking-wider">{k.title}</span>
-                  <span className="text-[14px] font-medium text-slate-800 block mt-1 leading-none font-sans">{k.val}</span>
-                  {k.title === "Total Leads" ? (
-                    <span className="text-slate-400 text-[8.5px] font-bold block mt-0.5 leading-none">All Time</span>
-                  ) : k.title === "Conversion Rate" ? (
-                    <span className="text-slate-400 text-[8.5px] font-bold block mt-0.5 leading-none">
-                      All Time
-                    </span>
-                  ) : (
-                    <span className={`text-[8.5px] font-bold block mt-0.5 leading-none ${
-                      k.title === "New Leads" || k.title === "Enquiries" ? "text-blue-600" :
-                      k.title === "Applications" ? "text-amber-600" :
-                      "text-emerald-600"
-                    }`}>
-                      {pctVal}% of total
-                    </span>
-                  )}
+                  <span className="text-[12px] font-semibold text-slate-500 block leading-none">{k.title}</span>
+                  <div className="flex items-baseline gap-1 mt-1 leading-none">
+                    <span className="text-[20px] font-bold text-slate-800 leading-none">{k.val}</span>
+                    {k.title !== "Total Leads" && k.title !== "Conversion Rate" && (
+                      <span className={`text-[9.5px] font-extrabold px-1 py-0.5 rounded-full ${
+                        k.title === "New Leads" || k.title === "Enquiries" ? "bg-blue-50 text-blue-600" :
+                        k.title === "Applications" ? "bg-amber-50 text-amber-600" :
+                        "bg-emerald-50 text-emerald-600"
+                      }`}>
+                        {pctVal}%
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
             );
@@ -2141,44 +2658,111 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
         </div>
 
         {/* ROW 2: 3 Charts Row */}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-stretch">
+        {/* ROW 1: Leads Overview, Lead Source, Recent Activities */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-stretch">
           {/* Leads Overview Line Chart */}
-          <div className="md:col-span-5 bg-white border border-slate-100 p-2.5 rounded-xl shadow-sm flex flex-col min-w-0 min-h-[220px] transition-all duration-300 ease-out hover:border-violet-400/80 hover:shadow-[0_0_12px_rgba(109,40,217,0.12)]">
-            <div className="flex items-center justify-between mb-1.5 flex-shrink-0">
-              <h3 className="text-[11px] font-bold text-slate-800 uppercase tracking-wider">Leads Overview</h3>
-              <div className="flex items-center gap-3 text-[9px] font-semibold text-slate-400">
-                <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-violet-600"></span>Total Leads</span>
-                <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>New Leads</span>
-                <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span>Converted Leads</span>
-                <span className="bg-slate-50 border px-1.5 py-0.5 rounded text-slate-600 font-bold cursor-pointer hover:bg-slate-100">This Week</span>
+          <div className="bg-white border border-slate-200/60 p-4 rounded-2xl shadow-sm flex flex-col justify-between hover:border-violet-300 hover:shadow-md transition-all duration-200 min-h-[350px]">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2 mb-3 flex-shrink-0">
+              <h3 className="font-extrabold text-[13px] text-slate-800">Leads Overview</h3>
+              <div className="flex items-center gap-3 text-[10px] font-bold text-slate-455">
+                <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-violet-600"></span>Leads</span>
+                <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>New</span>
+                <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span>Conv</span>
+                <div ref={chartDatePickerRef} className="relative z-30">
+                  <button 
+                    onClick={() => setShowChartDatePicker(v => !v)}
+                    className="bg-slate-50 border border-slate-200 px-2 py-0.5 rounded text-slate-500 font-extrabold cursor-pointer hover:bg-slate-100 flex items-center gap-1.5 transition-colors"
+                  >
+                    <span>{getChartRangeLabel()}</span>
+                    <ChevronDown className="w-3 h-3 text-slate-400" />
+                  </button>
+                  {showChartDatePicker && (
+                    <div className="absolute right-0 mt-1.5 w-60 bg-white border border-slate-200 rounded-2xl shadow-xl p-3 text-[11.5px] font-bold text-slate-600 flex flex-col gap-2.5">
+                      <div className="flex flex-col gap-0.5 max-h-[160px] overflow-y-auto pr-0.5">
+                        {presetRanges.map((preset) => (
+                          <button
+                            key={preset.label}
+                            onClick={() => handleSelectPreset(preset)}
+                            className={`flex items-center justify-between w-full px-2.5 py-1.5 rounded-lg hover:bg-slate-50 text-left transition-colors ${
+                              chartDateRangeLabel === preset.label ? "text-violet-650 bg-violet-50/40" : "text-slate-650"
+                            }`}
+                          >
+                            <span>{preset.label}</span>
+                            {chartDateRangeLabel === preset.label && <Check className="w-3 h-3" />}
+                          </button>
+                        ))}
+                      </div>
+                      
+                      <div className="border-t border-slate-100 pt-2 flex flex-col gap-2">
+                        <span className="text-[9.5px] text-slate-400 font-extrabold uppercase tracking-wide">Custom Date Range</span>
+                        <div className="grid grid-cols-2 gap-2 text-left">
+                          <div className="flex flex-col gap-0.5">
+                            <span className="text-[8.5px] text-slate-400 font-semibold">Start</span>
+                            <input
+                              type="date"
+                              value={customChartStart}
+                              onChange={(e) => setCustomChartStart(e.target.value)}
+                              className="px-2 py-1 border border-slate-200 rounded-lg text-[10.5px] focus:outline-none focus:border-violet-600 w-full font-sans text-slate-800 bg-white"
+                            />
+                          </div>
+                          <div className="flex flex-col gap-0.5">
+                            <span className="text-[8.5px] text-slate-400 font-semibold">End</span>
+                            <input
+                              type="date"
+                              value={customChartEnd}
+                              onChange={(e) => setCustomChartEnd(e.target.value)}
+                              className="px-2 py-1 border border-slate-200 rounded-lg text-[10.5px] focus:outline-none focus:border-violet-600 w-full font-sans text-slate-800 bg-white"
+                            />
+                          </div>
+                        </div>
+                        <button
+                          onClick={handleApplyCustomRange}
+                          className="w-full bg-violet-600 hover:bg-violet-750 text-white font-extrabold py-1.5 rounded-lg text-[10.5px] transition-colors cursor-pointer text-center"
+                        >
+                          Apply Range
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
-            <div className="flex-1 w-full relative min-h-0">
-              {mounted ? (
-                <ResponsiveContainer width="100%" height="100%">
+            <div className="flex-1 w-full relative min-h-0 flex flex-col justify-center py-2">
+              {chartLoading ? (
+                <div className="w-full h-[240px] bg-slate-50/50 border border-slate-100 rounded-xl flex flex-col items-center justify-center gap-2 animate-pulse">
+                  <div className="w-6 h-6 border-2 border-violet-600 border-t-transparent rounded-full animate-spin"></div>
+                  <span className="text-[9.5px] text-slate-400 font-bold uppercase tracking-wider">Updating chart data...</span>
+                </div>
+              ) : mounted ? (
+                <ResponsiveContainer width="100%" height={240}>
                   <LineChart data={lineChartData} margin={{ top: 5, right: 5, left: -30, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f8fafc" />
-                    <XAxis dataKey="date" tickLine={false} axisLine={false} tick={{ fill: "#94a3b8", fontSize: 8, fontWeight: 500 }} />
-                    <YAxis tickLine={false} axisLine={false} tick={{ fill: "#94a3b8", fontSize: 8, fontWeight: 500 }} />
-                    <Tooltip contentStyle={{ fontSize: 9, borderRadius: 8, padding: "4px 8px" }} />
-                    <Line type="monotone" dataKey="Total Leads" stroke="#6d28d9" strokeWidth={2} dot={false} />
-                    <Line type="monotone" dataKey="New Leads" stroke="#10b981" strokeWidth={2} dot={false} />
-                    <Line type="monotone" dataKey="Converted Leads" stroke="#3b82f6" strokeWidth={2} dot={false} />
+                    <XAxis dataKey="date" tickLine={false} axisLine={false} tick={{ fill: "#94a3b8", fontSize: 9, fontWeight: 700 }} />
+                    <YAxis tickLine={false} axisLine={false} tick={{ fill: "#94a3b8", fontSize: 9, fontWeight: 700 }} />
+                    <Tooltip contentStyle={{ fontSize: 10, borderRadius: 8, padding: "4px 8px" }} />
+                    <Line type="monotone" dataKey="Total Leads" stroke="#6d28d9" strokeWidth={2.2} dot={false} />
+                    <Line type="monotone" dataKey="New Leads" stroke="#10b981" strokeWidth={2.2} dot={false} />
+                    <Line type="monotone" dataKey="Converted Leads" stroke="#3b82f6" strokeWidth={2.2} dot={false} />
                   </LineChart>
                 </ResponsiveContainer>
               ) : null}
             </div>
+            <div className="text-center flex-shrink-0 mt-2 border-t border-slate-50 pt-2">
+              <span className="text-[10px] font-bold text-slate-400">{getChartFooterLabel()}</span>
+            </div>
           </div>
 
           {/* Lead Source Doughnut Chart */}
-          <div className="md:col-span-4 bg-white border border-slate-100 p-2.5 rounded-xl shadow-sm flex flex-col min-w-0 min-h-[220px] justify-between transition-all duration-300 ease-out hover:border-violet-400/80 hover:shadow-[0_0_12px_rgba(109,40,217,0.12)]">
-            <h3 className="text-[11px] font-bold text-slate-800 uppercase tracking-wider mb-1 flex-shrink-0">Lead Source</h3>
-            <div className="flex-1 flex items-center justify-between gap-2 min-h-0">
-              <div className="w-[85px] h-[85px] relative flex-shrink-0">
+          <div className="bg-white border border-slate-200/60 p-4 rounded-2xl shadow-sm flex flex-col justify-between hover:border-violet-300 hover:shadow-md transition-all duration-200 min-h-[350px]">
+            <div className="border-b border-slate-100 pb-2 mb-3 flex-shrink-0">
+              <h3 className="font-extrabold text-[13px] text-slate-800">Lead Source</h3>
+            </div>
+            <div className="flex-1 flex flex-col items-center justify-center gap-4 min-h-0 py-2">
+              <div className="w-[120px] h-[120px] relative flex-shrink-0">
                 {mounted ? (
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
-                      <Pie data={sourceData} cx="50%" cy="50%" innerRadius={28} outerRadius={40} paddingAngle={2} dataKey="value">
+                      <Pie data={sourceData} cx="50%" cy="50%" innerRadius={36} outerRadius={50} paddingAngle={2} dataKey="value">
                         {sourceData.map((e, idx) => (
                           <Cell key={idx} fill={e.color} />
                         ))}
@@ -2187,133 +2771,39 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
                   </ResponsiveContainer>
                 ) : null}
                 <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                  <span className="text-[11px] font-extrabold text-slate-800">{kpiTotals.totalLeads.toLocaleString()}</span>
-                  <span className="text-[7px] text-slate-400 font-bold uppercase leading-none mt-0.5">Total Leads</span>
+                  <span className="text-[13px] font-black text-slate-800">{kpiTotals.totalLeads.toLocaleString()}</span>
+                  <span className="text-[8px] text-slate-400 font-extrabold uppercase leading-none mt-0.5">Total</span>
                 </div>
               </div>
-              <div className="flex-1 grid grid-cols-2 gap-x-2 gap-y-1 text-[9px]">
+              <div className="w-full grid grid-cols-2 gap-x-3 gap-y-1.5 text-[9.5px]">
                 {sourceData.map((s) => (
                   <div key={s.name} className="flex items-center gap-1.5">
                     <span className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ backgroundColor: s.color }}></span>
-                    <span className="font-semibold text-slate-500 truncate">{s.name}</span>
-                    <span className="font-bold text-slate-700 ml-auto">{s.percent} <span className="text-slate-400 font-normal">({s.value.toLocaleString()})</span></span>
+                    <span className="font-bold text-slate-500 truncate">{s.name}</span>
+                    <span className="font-extrabold text-slate-700 ml-auto">{s.percent} <span className="text-slate-400 font-semibold">({s.value.toLocaleString()})</span></span>
                   </div>
                 ))}
               </div>
             </div>
-            <div className="text-center flex-shrink-0 mt-1">
-              <Link href="/admission-manager/dashboard?tab=lead-reports" className="text-[9px] font-bold text-violet-600 hover:text-violet-700 transition-colors">
+            <div className="text-center flex-shrink-0 mt-2 border-t border-slate-50 pt-2">
+              <button 
+                type="button"
+                onClick={() => setIsTrafficReportModalOpen(true)}
+                className="text-[10px] font-extrabold text-violet-650 hover:text-violet-750 transition-colors cursor-pointer"
+              >
                 View Full Report
-              </Link>
-            </div>
-          </div>
-
-          {/* Lead Funnel Chart (SVG) */}
-          <div className="md:col-span-3 bg-white border border-slate-100 p-2.5 rounded-xl shadow-sm flex flex-col min-w-0 min-h-[220px] justify-between transition-all duration-300 ease-out hover:border-violet-400/80 hover:shadow-[0_0_12px_rgba(109,40,217,0.12)]">
-            <div className="flex items-center justify-between mb-1 flex-shrink-0">
-              <h3 className="text-[11px] font-bold text-slate-800 uppercase tracking-wider">Lead Funnel</h3>
-              <span className="text-[8px] text-slate-400 font-bold bg-slate-50 border px-1 rounded">This Week</span>
-            </div>
-            <div className="flex-1 flex gap-3 min-h-0 items-center">
-              <svg className="w-[50px] h-[85px] flex-shrink-0" viewBox="0 0 100 120" fill="none">
-                <polygon points="5,5 95,5 85,25 15,25" fill="#8b5cf6" />
-                <polygon points="17,28 83,28 75,48 25,48" fill="#6366f1" />
-                <polygon points="27,51 73,51 67,71 33,71" fill="#3b82f6" />
-                <polygon points="35,74 65,74 61,94 39,94" fill="#06b6d4" />
-                <polygon points="41,97 59,97 55,117 45,117" fill="#ec4899" />
-              </svg>
-              <div className="flex-1 space-y-0.5 text-[8.5px] font-semibold text-slate-500">
-                <div className="flex justify-between border-b border-slate-50 pb-0.5">
-                  <span className="font-bold text-slate-500">Total Leads</span>
-                  <span className="text-slate-800 font-extrabold">{kpiTotals.totalLeads.toLocaleString()}</span>
-                </div>
-                <div className="flex justify-between border-b border-slate-50 py-0.5">
-                  <span className="font-bold text-slate-500">Enquiries</span>
-                  <span className="text-slate-800 font-extrabold font-sans">
-                    {kpiTotals.enquiries.toLocaleString()}{" "}
-                    <span className="text-violet-600 font-bold ml-1">
-                      ({kpiTotals.totalLeads > 0 ? ((kpiTotals.enquiries / kpiTotals.totalLeads) * 100).toFixed(1) : "0.0"}%)
-                    </span>
-                  </span>
-                </div>
-                <div className="flex justify-between border-b border-slate-50 py-0.5">
-                  <span className="font-bold text-slate-500">Applications</span>
-                  <span className="text-slate-800 font-extrabold font-sans">
-                    {kpiTotals.applications.toLocaleString()}{" "}
-                    <span className="text-violet-600 font-bold ml-1">
-                      ({kpiTotals.totalLeads > 0 ? ((kpiTotals.applications / kpiTotals.totalLeads) * 100).toFixed(1) : "0.0"}%)
-                    </span>
-                  </span>
-                </div>
-                <div className="flex justify-between py-0.5">
-                  <span className="font-bold text-slate-500">Admissions</span>
-                  <span className="text-slate-800 font-extrabold font-sans">
-                    {kpiTotals.admissions.toLocaleString()}{" "}
-                    <span className="text-violet-600 font-bold ml-1">
-                      ({kpiTotals.totalLeads > 0 ? ((kpiTotals.admissions / kpiTotals.totalLeads) * 100).toFixed(1) : "0.0"}%)
-                    </span>
-                  </span>
-                </div>
-              </div>
-            </div>
-            <div className="text-center flex-shrink-0 mt-1">
-              <Link href="/admission-manager/admission-reports" className="text-[9px] font-bold text-violet-600 hover:text-violet-700 transition-colors">
-                View Funnel Report
-              </Link>
-            </div>
-          </div>
-        </div>
-        {/* ROW 3: Top Counsellors, Recent Activities, Tasks */}
-        <div className="grid grid-cols-12 gap-3 items-stretch">
-          {/* Top Counsellors */}
-          <div className="col-span-12 md:col-span-6 bg-white border border-slate-100 p-2.5 rounded-xl shadow-sm flex flex-col justify-between min-h-[200px] transition-all duration-300 ease-out hover:border-violet-400/80 hover:shadow-[0_0_12px_rgba(109,40,217,0.12)]">
-            <h3 className="text-[11px] font-bold text-slate-800 uppercase tracking-wider mb-1.5 flex-shrink-0">Top Counsellors (By Conversions)</h3>
-            <div className="flex-1 overflow-hidden min-h-0 pr-1">
-              <table className="w-full text-[10.5px]">
-                <thead>
-                  <tr className="text-left text-slate-400 font-bold border-b pb-1">
-                    <th className="pb-1 font-extrabold w-[25%]">Counsellor</th>
-                    <th className="pb-1 text-right font-extrabold w-[15%]">Leads</th>
-                    <th className="pb-1 text-right font-extrabold w-[15%]">Enq</th>
-                    <th className="pb-1 text-right font-extrabold w-[15%]">App</th>
-                    <th className="pb-1 text-right font-extrabold w-[15%]">Adm</th>
-                    <th className="pb-1 text-right font-extrabold w-[15%]">Conv Rate</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-50">
-                  {counsellors.slice(0, 3).map((c) => (
-                    <tr key={c.id || c.name} className="hover:bg-slate-50/50">
-                      <td className="py-1 flex items-center gap-1.5 font-bold text-slate-700">
-                        <div className="w-5 h-5 rounded-full bg-violet-100 text-violet-600 font-extrabold flex items-center justify-center text-[9px] flex-shrink-0">
-                          {c.name.split(" ").map(n => n[0]).join("")}
-                        </div>
-                        <span className="truncate max-w-[90px]">{c.name}</span>
-                      </td>
-                      <td className="py-1 text-right text-slate-500 font-semibold">{c.leads.toLocaleString()}</td>
-                      <td className="py-1 text-right text-slate-500 font-semibold">{c.enquiries}</td>
-                      <td className="py-1 text-right text-slate-500 font-semibold">{c.applications}</td>
-                      <td className="py-1 text-right font-bold text-slate-800">{c.admissions}</td>
-                      <td className="py-1 text-right font-extrabold text-emerald-600">{c.rate}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="text-center flex-shrink-0 mt-1.5 pt-1 border-t border-slate-50">
-              <Link href="/admission-manager/dashboard?tab=counsellors" className="text-[9px] font-bold text-violet-600 hover:text-violet-700 transition-colors">
-                View All Counsellors
-              </Link>
+              </button>
             </div>
           </div>
 
           {/* Recent Activities */}
-          <div className="col-span-12 md:col-span-3 bg-white border border-slate-100 p-2.5 rounded-xl shadow-sm flex flex-col justify-between min-h-[200px] transition-all duration-300 ease-out hover:border-violet-400/80 hover:shadow-[0_0_12px_rgba(109,40,217,0.12)]">
-            <h3 className="text-[11px] font-bold text-slate-800 uppercase tracking-wider mb-2.5 flex-shrink-0">Recent Activities</h3>
-            <div className="flex-1 overflow-hidden min-h-0 relative text-[10.5px] pr-1">
-              {/* Vertical timeline line */}
-              <div className="absolute left-[5px] top-1 bottom-1 w-[2px] bg-slate-100"></div>
-              
-              <div className="space-y-3.5">
+          <div className="bg-white border border-slate-200/60 p-4 rounded-2xl shadow-sm flex flex-col justify-between min-h-[350px] hover:border-violet-300 hover:shadow-md transition-all duration-200">
+            <div className="border-b border-slate-100 pb-2 mb-3 flex-shrink-0">
+              <h3 className="font-extrabold text-[13px] text-slate-800">Recent Activities</h3>
+            </div>
+            <div className="flex-1 overflow-hidden relative text-[11px] pr-1 py-1 flex flex-col justify-center">
+              <div className="absolute left-[5px] top-2 bottom-2 w-[2px] bg-slate-100"></div>
+              <div className="space-y-4">
                 {activities.length === 0 ? (
                   <div className="p-4 text-center text-slate-400 font-semibold text-[11px]">No activities.</div>
                 ) : activities.slice(0, 3).map((act, i) => {
@@ -2337,26 +2827,197 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
                     }
                   };
                   return (
-                    <div key={act.id || i} className="relative pl-4">
-                      <span className={`absolute left-[1px] top-1 w-2.5 h-2.5 rounded-full border-2 ${getColors(act.type)} z-10`}></span>
-                      <p className="font-semibold text-slate-700 leading-tight truncate">{act.text}</p>
-                      <span className="text-[8px] text-slate-400 font-bold block mt-0.5">{formatTime(act.time)}</span>
+                    <div key={act.id || i} className="relative pl-4.5 py-0.5">
+                      <span className={`absolute left-[1px] top-1.5 w-2.5 h-2.5 rounded-full border-2 ${getColors(act.type)} z-10`}></span>
+                      <p className="font-bold text-slate-700 leading-tight truncate">{act.text}</p>
+                      <span className="text-[8.5px] text-slate-400 font-bold block mt-0.5">{formatTime(act.time)}</span>
                     </div>
                   );
                 })}
               </div>
             </div>
-            <div className="text-center flex-shrink-0 mt-1.5 pt-1 border-t border-slate-50">
-              <Link href="/admission-manager/analytics" className="text-[9px] font-bold text-violet-600 hover:text-violet-700 transition-colors">
+            <div className="text-center flex-shrink-0 mt-2 pt-2 border-t border-slate-50">
+              <Link href="/admission-manager/analytics" className="text-[10px] font-extrabold text-violet-650 hover:text-violet-750 transition-colors">
                 View All Activities
+              </Link>
+            </div>
+          </div>
+        </div>
+
+        {/* ROW 2: Top Counsellors, Lead Funnel, Tasks & Follow Ups */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-stretch">
+          {/* Top Counsellors */}
+          <div className="bg-white border border-slate-200/60 p-4 rounded-2xl shadow-sm flex flex-col justify-between min-h-[340px] hover:border-violet-300 hover:shadow-md transition-all duration-200">
+            <div className="border-b border-slate-100 pb-2 mb-3 flex-shrink-0">
+              <h3 className="font-extrabold text-[13px] text-slate-800">Top Counsellors (By Conversions)</h3>
+            </div>
+            <div className="flex-1 overflow-hidden min-h-0 flex flex-col justify-center">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-100 text-slate-400 uppercase text-[9px] font-extrabold tracking-wider bg-slate-50/40">
+                    <th className="py-2 px-2.5">Counsellor</th>
+                    <th className="py-2 px-2.5 text-right">Leads</th>
+                    <th className="py-2 px-2.5 text-right">Enq</th>
+                    <th className="py-2 px-2.5 text-right">App</th>
+                    <th className="py-2 px-2.5 text-right">Adm</th>
+                    <th className="py-2 px-2.5 text-right">Conv Rate</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-50 text-[11.5px] font-medium text-slate-500">
+                  {dynamicCounsellors.slice(0, 3).map((c) => (
+                    <tr key={c.id || c.name} className="hover:bg-slate-55/40 transition-colors">
+                      <td className="py-2.5 px-2.5 flex items-center gap-2 font-bold text-slate-700">
+                        <div className="w-6 h-6 rounded-full bg-violet-100 text-violet-655 font-black flex items-center justify-center text-[10px] flex-shrink-0 border border-violet-200/50">
+                          {c.name.split(" ").map(n => n[0]).join("")}
+                        </div>
+                        <span className="truncate max-w-[120px]">{c.name}</span>
+                      </td>
+                      <td className="py-2.5 px-2.5 text-right">{c.leads.toLocaleString()}</td>
+                      <td className="py-2.5 px-2.5 text-right">{c.enquiries}</td>
+                      <td className="py-2.5 px-2.5 text-right">{c.applications}</td>
+                      <td className="py-2.5 px-2.5 text-right font-bold text-slate-800">{c.admissions}</td>
+                      <td className="py-2.5 px-2.5 text-right font-extrabold text-emerald-600 bg-emerald-50/20">{c.rate}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="text-center flex-shrink-0 mt-2 pt-2 border-t border-slate-50">
+              <button 
+                type="button"
+                onClick={() => setIsCounsellorsModalOpen(true)}
+                className="text-[10px] font-extrabold text-violet-650 hover:text-violet-750 transition-colors cursor-pointer"
+              >
+                View All Counsellors
+              </button>
+            </div>
+          </div>
+
+          {/* Lead Funnel Chart (SVG) */}
+          <div className="bg-white border border-slate-200/60 p-4 rounded-2xl shadow-sm flex flex-col justify-between min-h-[340px] hover:border-violet-300 hover:shadow-md transition-all duration-200">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2 mb-3 flex-shrink-0">
+              <h3 className="font-extrabold text-[13px] text-slate-800">Lead Funnel</h3>
+              <div ref={funnelDatePickerRef} className="relative z-30">
+                <button 
+                  onClick={() => setShowFunnelDatePicker(v => !v)}
+                  className="bg-slate-50 border border-slate-200 px-2 py-0.5 rounded text-slate-500 font-extrabold cursor-pointer hover:bg-slate-100 flex items-center gap-1.5 transition-colors text-[9.5px]"
+                >
+                  <span>{getChartRangeLabel()}</span>
+                  <ChevronDown className="w-3 h-3 text-slate-400" />
+                </button>
+                {showFunnelDatePicker && (
+                  <div className="absolute right-0 mt-1.5 w-60 bg-white border border-slate-200 rounded-2xl shadow-xl p-3 text-[11.5px] font-bold text-slate-600 flex flex-col gap-2.5">
+                    <div className="flex flex-col gap-0.5 max-h-[160px] overflow-y-auto pr-0.5">
+                      {presetRanges.map((preset) => (
+                        <button
+                          key={preset.label}
+                          onClick={() => {
+                            handleSelectPreset(preset);
+                            setShowFunnelDatePicker(false);
+                          }}
+                          className={`flex items-center justify-between w-full px-2.5 py-1.5 rounded-lg hover:bg-slate-50 text-left transition-colors ${
+                            chartDateRangeLabel === preset.label ? "text-violet-650 bg-violet-50/40" : "text-slate-650"
+                          }`}
+                        >
+                          <span>{preset.label}</span>
+                          {chartDateRangeLabel === preset.label && <Check className="w-3 h-3" />}
+                        </button>
+                      ))}
+                    </div>
+                    
+                    <div className="border-t border-slate-100 pt-2 flex flex-col gap-2">
+                      <span className="text-[9.5px] text-slate-400 font-extrabold uppercase tracking-wide">Custom Date Range</span>
+                      <div className="grid grid-cols-2 gap-2 text-left">
+                        <div className="flex flex-col gap-0.5">
+                          <span className="text-[8.5px] text-slate-400 font-semibold">Start</span>
+                          <input
+                            type="date"
+                            value={customChartStart}
+                            onChange={(e) => setCustomChartStart(e.target.value)}
+                            className="px-2 py-1 border border-slate-200 rounded-lg text-[10.5px] focus:outline-none focus:border-violet-600 w-full font-sans text-slate-800 bg-white"
+                          />
+                        </div>
+                        <div className="flex flex-col gap-0.5">
+                          <span className="text-[8.5px] text-slate-400 font-semibold">End</span>
+                          <input
+                            type="date"
+                            value={customChartEnd}
+                            onChange={(e) => setCustomChartEnd(e.target.value)}
+                            className="px-2 py-1 border border-slate-200 rounded-lg text-[10.5px] focus:outline-none focus:border-violet-600 w-full font-sans text-slate-800 bg-white"
+                          />
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => {
+                          handleApplyCustomRange();
+                          setShowFunnelDatePicker(false);
+                        }}
+                        className="w-full bg-violet-600 hover:bg-violet-750 text-white font-extrabold py-1.5 rounded-lg text-[10.5px] transition-colors cursor-pointer text-center"
+                      >
+                        Apply Range
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+            <div className="flex-1 flex flex-col items-center justify-center gap-3.5 min-h-0 py-2">
+              <div className="flex justify-center items-center flex-shrink-0">
+                <svg className="w-[65px] h-[105px] flex-shrink-0" viewBox="0 0 100 120" fill="none">
+                  <polygon points="5,5 95,5 85,25 15,25" fill="#8b5cf6" />
+                  <polygon points="17,28 83,28 75,48 25,48" fill="#6366f1" />
+                  <polygon points="27,51 73,51 67,71 33,71" fill="#3b82f6" />
+                  <polygon points="35,74 65,74 61,94 39,94" fill="#06b6d4" />
+                  <polygon points="41,97 59,97 55,117 45,117" fill="#ec4899" />
+                </svg>
+              </div>
+              <div className="w-full space-y-1 text-[9px] font-semibold text-slate-500">
+                <div className="flex justify-between border-b border-slate-50 pb-0.5">
+                  <span className="font-bold text-slate-500">Total Leads</span>
+                  <span className="text-slate-800 font-extrabold">{kpiTotals.totalLeads.toLocaleString()}</span>
+                </div>
+                <div className="flex justify-between border-b border-slate-50 py-0.5">
+                  <span className="font-bold text-slate-500">Enquiries</span>
+                  <span className="text-slate-800 font-extrabold font-sans">
+                    {kpiTotals.enquiries.toLocaleString()}{" "}
+                    <span className="text-violet-600 font-bold ml-0.5">
+                      ({kpiTotals.totalLeads > 0 ? ((kpiTotals.enquiries / kpiTotals.totalLeads) * 100).toFixed(1) : "0.0"}%)
+                    </span>
+                  </span>
+                </div>
+                <div className="flex justify-between border-b border-slate-50 py-0.5">
+                  <span className="font-bold text-slate-500">Applications</span>
+                  <span className="text-slate-800 font-extrabold font-sans">
+                    {kpiTotals.applications.toLocaleString()}{" "}
+                    <span className="text-violet-600 font-bold ml-0.5">
+                      ({kpiTotals.totalLeads > 0 ? ((kpiTotals.applications / kpiTotals.totalLeads) * 100).toFixed(1) : "0.0"}%)
+                    </span>
+                  </span>
+                </div>
+                <div className="flex justify-between py-0.5">
+                  <span className="font-bold text-slate-500">Admissions</span>
+                  <span className="text-slate-800 font-extrabold font-sans">
+                    {kpiTotals.admissions.toLocaleString()}{" "}
+                    <span className="text-violet-600 font-bold ml-0.5">
+                      ({kpiTotals.totalLeads > 0 ? ((kpiTotals.admissions / kpiTotals.totalLeads) * 100).toFixed(1) : "0.0"}%)
+                    </span>
+                  </span>
+                </div>
+              </div>
+            </div>
+            <div className="text-center flex-shrink-0 mt-2 border-t border-slate-50 pt-2">
+              <Link href="/admission-manager/admission-reports" className="text-[10px] font-extrabold text-violet-650 hover:text-violet-750 transition-colors">
+                View Funnel Report
               </Link>
             </div>
           </div>
 
           {/* Tasks & Follow Ups */}
-          <div className="col-span-12 md:col-span-3 bg-white border border-slate-100 p-2.5 rounded-xl shadow-sm flex flex-col justify-between min-h-[200px] transition-all duration-300 ease-out hover:border-violet-400/80 hover:shadow-[0_0_12px_rgba(109,40,217,0.12)]">
-            <h3 className="text-[11px] font-bold text-slate-800 uppercase tracking-wider mb-2 flex-shrink-0">Tasks & Follow Ups</h3>
-            <div className="flex-1 overflow-hidden space-y-1.5 min-h-0 text-[10.5px] pr-1">
+          <div className="bg-white border border-slate-200/60 p-4 rounded-2xl shadow-sm flex flex-col justify-between min-h-[340px] hover:border-violet-300 hover:shadow-md transition-all duration-200">
+            <div className="border-b border-slate-100 pb-2 mb-3">
+              <h3 className="font-extrabold text-[13px] text-slate-800">Tasks & Follow Ups</h3>
+            </div>
+            <div className="flex-1 overflow-hidden space-y-2.5 min-h-0 text-[11px] pr-1 flex flex-col justify-center">
               {(() => {
                 const today = new Date();
                 today.setHours(0, 0, 0, 0);
@@ -2389,60 +3050,70 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
                 return items.map((t, idx) => {
                   const Icon = t.icon;
                   return (
-                    <div key={idx} className="flex items-center justify-between py-1 border-b border-slate-50 last:border-0">
+                    <div key={idx} className="flex items-center justify-between py-1.5 border-b border-slate-50 last:border-0">
                       <div className="flex items-center gap-2">
                         <div className={`w-5 h-5 rounded-md ${t.bg} border flex items-center justify-center`}>
-                          <Icon className="w-3 h-3" />
+                          <Icon className="w-3.5 h-3.5" />
                         </div>
                         <span className="font-bold text-slate-600">{t.label}</span>
                       </div>
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${t.bg} border`}>{t.val}</span>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${t.bg} border`}>{t.val}</span>
                     </div>
                   );
                 });
               })()}
             </div>
-            <div className="text-center flex-shrink-0 mt-1.5 pt-1 border-t border-slate-50">
-              <Link href="/admission-manager/dashboard?tab=follow-ups" className="text-[9px] font-bold text-violet-600 hover:text-violet-700 transition-colors">
+            <div className="text-center flex-shrink-0 mt-2 pt-2 border-t border-slate-50">
+              <button 
+                type="button"
+                onClick={() => setIsTasksModalOpen(true)}
+                className="text-[10px] font-extrabold text-violet-650 hover:text-violet-750 transition-colors cursor-pointer"
+              >
                 View All Tasks
-              </Link>
+              </button>
             </div>
           </div>
         </div>
 
-        {/* ROW 4: Recent Leads, Enquiries by Course, Quick Actions */}
-        <div className="grid grid-cols-12 gap-3 items-stretch">
+        {/* ROW 3: Recent Leads, Enquiries by Course */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
           {/* Recent Leads */}
-          <div className="col-span-12 md:col-span-6 bg-white border border-slate-100 p-2.5 rounded-xl shadow-sm flex flex-col justify-between min-h-[200px] transition-all duration-300 ease-out hover:border-violet-400/80 hover:shadow-[0_0_12px_rgba(109,40,217,0.12)]">
-            <h3 className="text-[11px] font-bold text-slate-800 uppercase tracking-wider mb-1.5 flex-shrink-0">Recent Leads</h3>
-            <div className="flex-1 overflow-hidden min-h-0 pr-1">
-              <table className="w-full text-[10.5px]">
+          <div className="lg:col-span-8 bg-white border border-slate-200/60 p-4 rounded-2xl shadow-sm flex flex-col justify-between min-h-[220px] hover:border-violet-300 hover:shadow-md transition-all duration-200">
+            <div className="border-b border-slate-100 pb-2 mb-3">
+              <h3 className="font-extrabold text-[13px] text-slate-800">Recent Leads</h3>
+            </div>
+            <div className="flex-1 overflow-hidden min-h-0">
+              <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="text-slate-400 font-bold border-b pb-1 text-left">
-                    <th className="pb-1 font-extrabold w-[22%]">Lead Name</th>
-                    <th className="pb-1 font-extrabold w-[12%]">Source</th>
-                    <th className="pb-1 font-extrabold w-[24%]">Course</th>
-                    <th className="pb-1 font-extrabold w-[18%]">Counsellor</th>
-                    <th className="pb-1 font-extrabold w-[14%]">Status</th>
-                    <th className="pb-1 text-right font-extrabold w-[10%]">Action</th>
+                  <tr className="border-b border-slate-100 text-slate-400 uppercase text-[9px] font-extrabold tracking-wider bg-slate-50/40">
+                    <th className="py-2 px-2.5">Lead Name</th>
+                    <th className="py-2 px-2.5">Source</th>
+                    <th className="py-2 px-2.5">Course</th>
+                    <th className="py-2 px-2.5">Counsellor</th>
+                    <th className="py-2 px-2.5">Status</th>
+                    <th className="py-2 px-2.5 text-right w-[60px]">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-50">
-                  {leads.slice(0, 3).map((l) => (
-                    <tr key={l.id} className="hover:bg-slate-50/50">
-                      <td className="py-0.5 flex items-center gap-1.5 font-bold text-slate-700">
-                        <div className="w-5 h-5 rounded-full bg-indigo-50 text-indigo-600 font-extrabold flex items-center justify-center text-[9px] flex-shrink-0">
+                <tbody className="divide-y divide-slate-50 text-[11.5px] font-medium text-slate-500">
+                  {kpiTotals.leadsFiltered.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-8 text-center text-slate-400 font-semibold text-[11.5px]">No leads found.</td>
+                    </tr>
+                  ) : kpiTotals.leadsFiltered.slice(0, 3).map((l) => (
+                    <tr key={l.id} className="hover:bg-slate-55/40 transition-colors">
+                      <td className="py-2.5 px-2.5 flex items-center gap-2 font-bold text-slate-700">
+                        <div className="w-6 h-6 rounded-full bg-indigo-50 text-indigo-600 font-black flex items-center justify-center text-[10px] flex-shrink-0 border border-indigo-200/50">
                           {l.name.split(" ").map(n => n[0]).join("")}
                         </div>
-                        <span className="truncate max-w-[80px]">{l.name}</span>
+                        <span className="truncate max-w-[90px]">{l.name}</span>
                       </td>
-                      <td className="py-0.5 text-slate-500 font-medium">{l.source}</td>
-                      <td className="py-0.5 text-slate-500 font-medium truncate max-w-[100px]">{l.course}</td>
-                      <td className="py-0.5 text-slate-500 font-semibold">{l.counsellor}</td>
-                      <td className="py-0.5">
-                        <span className={`inline-block px-1.5 py-0.5 rounded text-[9px] font-extrabold border ${
-                          l.status === "New" ? "bg-emerald-50 text-emerald-700 border-emerald-100" :
-                          l.status === "In Progress" ? "bg-amber-50 text-amber-700 border-amber-100" :
+                      <td className="py-2.5 px-2.5">{l.source}</td>
+                      <td className="py-2.5 px-2.5 truncate max-w-[100px]">{l.course}</td>
+                      <td className="py-2.5 px-2.5">{l.counsellor}</td>
+                      <td className="py-2.5 px-2.5">
+                        <span className={`inline-block px-1.5 py-0.5 rounded-full text-[9.5px] font-extrabold border ${
+                          l.status === "New" || l.status === "New Leads" ? "bg-emerald-50 text-emerald-700 border-emerald-100" :
+                          l.status === "In Progress" || l.status === "Follow up" ? "bg-amber-50 text-amber-700 border-amber-100" :
                           l.status === "Interested" ? "bg-blue-50 text-blue-700 border-blue-100" :
                           l.status === "Contacted" ? "bg-violet-50 text-violet-700 border-violet-100" :
                           "bg-rose-50 text-rose-700 border-rose-100"
@@ -2450,11 +3121,17 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
                           {l.status}
                         </span>
                       </td>
-                      <td className="py-0.5 text-right">
-                        <div className="flex justify-end gap-1 text-slate-400">
-                          <button onClick={(e) => { e.stopPropagation(); addToast(`Viewing details for ${l.name}`, "info"); }} className="p-0.5 hover:text-violet-600 hover:bg-slate-50 rounded cursor-pointer"><Eye className="w-3.5 h-3.5" /></button>
-                          <button onClick={(e) => { e.stopPropagation(); addToast(`Calling ${l.name}...`, "success"); }} className="p-0.5 hover:text-emerald-600 hover:bg-slate-50 rounded cursor-pointer"><Phone className="w-3.5 h-3.5" /></button>
-                          <button onClick={(e) => { e.stopPropagation(); addToast(`More actions for ${l.name}`, "info"); }} className="p-0.5 hover:text-slate-600 hover:bg-slate-50 rounded cursor-pointer"><MoreVertical className="w-3.5 h-3.5" /></button>
+                      <td className="py-2.5 px-2.5 text-right" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex justify-end">
+                          <button 
+                            onClick={(e) => { 
+                              e.stopPropagation(); 
+                              openLeadMenu(l.id, e.currentTarget); 
+                            }} 
+                            className="p-1 hover:text-violet-600 hover:bg-slate-50 border border-transparent hover:border-slate-200 rounded-lg cursor-pointer transition-colors inline-flex items-center animate-in duration-100"
+                          >
+                            <MoreVertical className="w-4 h-4 text-slate-450" />
+                          </button>
                         </div>
                       </td>
                     </tr>
@@ -2462,75 +3139,39 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
                 </tbody>
               </table>
             </div>
-            <div className="text-center flex-shrink-0 mt-0.5 pt-0.5 border-t border-slate-50">
-              <Link href="/admission-manager/leads" className="text-[9px] font-bold text-violet-600 hover:text-violet-700 transition-colors">
+            <div className="text-center flex-shrink-0 mt-2 pt-2 border-t border-slate-50">
+              <Link href="/admission-manager/leads" className="text-[10px] font-extrabold text-violet-650 hover:text-violet-750 transition-colors">
                 View All Leads
               </Link>
             </div>
           </div>
 
           {/* Enquiries by Course */}
-          <div className="col-span-12 md:col-span-3 bg-white border border-slate-100 p-2.5 rounded-xl shadow-sm flex flex-col justify-between min-h-[200px] transition-all duration-300 ease-out hover:border-violet-400/80 hover:shadow-[0_0_12px_rgba(109,40,217,0.12)]">
-            <h3 className="text-[11px] font-bold text-slate-800 uppercase tracking-wider mb-1 flex-shrink-0">Enquiries by Course</h3>
-            <div className="flex-1 overflow-hidden space-y-1 min-h-0 text-[10px] pr-1">
-              {courseEnquiries.slice(0, 3).map((course) => (
-                <div key={course.name} className="space-y-0.5">
-                  <div className="flex items-center justify-between text-[10px]">
-                    <span className="font-bold text-slate-600 truncate max-w-[130px]">{course.name}</span>
-                    <span className="font-extrabold text-slate-800 ml-auto">{course.count} <span className="text-slate-400 font-normal">({course.percent}%)</span></span>
-                  </div>
-                  <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
-                    <div className={`h-full rounded-full ${course.color}`} style={{ width: `${course.percent}%` }}></div>
-                  </div>
-                </div>
-              ))}
+          <div className="lg:col-span-4 bg-white border border-slate-200/60 p-4 rounded-2xl shadow-sm flex flex-col justify-between min-h-[220px] hover:border-violet-300 hover:shadow-md transition-all duration-200">
+            <div className="border-b border-slate-100 pb-2 mb-3">
+              <h3 className="font-extrabold text-[13px] text-slate-800">Enquiries by Course</h3>
             </div>
-            <div className="text-center flex-shrink-0 mt-0.5 pt-0.5 border-t border-slate-50">
-              <Link href="/admission-manager/enquiries" className="text-[9px] font-bold text-violet-600 hover:text-violet-700 transition-colors">
+            <div className="flex-1 overflow-hidden space-y-3.5 min-h-0 text-[11px] flex flex-col justify-center">
+              {courseEnquiries.length === 0 ? (
+                <div className="text-center text-slate-400 font-semibold py-4">No enquiry data available.</div>
+              ) : (
+                courseEnquiries.slice(0, 3).map((course) => (
+                  <div key={course.name} className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-bold text-slate-600 truncate max-w-[130px]">{course.name}</span>
+                      <span className="font-extrabold text-slate-800 ml-auto">{course.count} <span className="text-slate-400 font-normal">({course.percent}%)</span></span>
+                    </div>
+                    <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden">
+                      <div className={`h-full rounded-full ${course.color}`} style={{ width: `${course.percent}%` }}></div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+            <div className="text-center flex-shrink-0 mt-2 pt-2 border-t border-slate-50">
+              <Link href="/admission-manager/enquiries" className="text-[10px] font-extrabold text-violet-650 hover:text-violet-750 transition-colors">
                 View Full Report
               </Link>
-            </div>
-          </div>
-
-          {/* Quick Actions */}
-          <div className="col-span-12 md:col-span-3 bg-white border border-slate-100 p-2.5 rounded-xl shadow-sm flex flex-col justify-between min-h-[200px] transition-all duration-300 ease-out hover:border-violet-400/80 hover:shadow-[0_0_12px_rgba(109,40,217,0.12)]">
-            <h3 className="text-[11px] font-bold text-slate-800 uppercase tracking-wider leading-none mb-2.5 flex-shrink-0">Quick Actions</h3>
-            <div className="flex-1 flex flex-col gap-1 min-h-0 overflow-hidden pr-1">
-              <button
-                onClick={(e) => { e.stopPropagation(); setIsAddLeadOpen(true); }}
-                className="flex items-center gap-2 w-full py-1 px-3 bg-violet-50 hover:bg-violet-100 text-violet-700 rounded-lg border border-violet-100 text-[10.5px] font-extrabold transition-all cursor-pointer"
-              >
-                <PlusCircle className="w-4 h-4 text-violet-600 flex-shrink-0" />
-                <span>Add New Lead</span>
-              </button>
-              <button
-                onClick={(e) => { e.stopPropagation(); setIsAddEnquiryOpen(true); }}
-                className="flex items-center gap-2 w-full py-1 px-3 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg border border-blue-100 text-[10.5px] font-extrabold transition-all cursor-pointer"
-              >
-                <PlusCircle className="w-4 h-4 text-blue-600 flex-shrink-0" />
-                <span>Add Enquiry</span>
-              </button>
-              <button
-                onClick={(e) => { e.stopPropagation(); addToast("Follow up review scheduled", "success"); }}
-                className="flex items-center gap-2 w-full py-1 px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-lg border border-emerald-100 text-[10.5px] font-extrabold transition-all cursor-pointer"
-              >
-                <Calendar className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-                <span>Schedule Follow Up</span>
-              </button>
-              <button
-                onClick={(e) => { e.stopPropagation(); addToast("Template manager loaded", "info"); }}
-                className="flex items-center gap-2 w-full py-1 px-3 bg-amber-50 hover:bg-amber-100 text-amber-700 rounded-lg border border-amber-100 text-[10.5px] font-extrabold transition-all cursor-pointer"
-              >
-                <FileText className="w-4 h-4 text-amber-600 flex-shrink-0" />
-                <span>Create Offer Letter</span>
-              </button>
-              <button
-                onClick={(e) => { e.stopPropagation(); setIsAddCounsellorOpen(true); }}
-                className="flex items-center gap-2 w-full py-1 px-3 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-lg border border-indigo-100 text-[10.5px] font-extrabold transition-all cursor-pointer"
-              >
-                <UserPlus className="w-4 h-4 text-indigo-600 flex-shrink-0" />
-                <span>Add New Counsellor</span>
-              </button>
             </div>
           </div>
         </div>
@@ -2538,8 +3179,33 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
     );
   };
 
+  if (loading) {
+    return (
+      <div className="flex-grow flex flex-col items-center justify-center p-6 min-h-screen bg-slate-50/40 text-slate-500 text-left">
+        <div className="flex flex-col items-center gap-3 bg-white p-8 rounded-2xl border border-slate-100 shadow-sm">
+          <div className="w-8 h-8 border-4 border-violet-600 border-t-transparent rounded-full animate-spin"></div>
+          <span className="text-[12px] font-bold text-slate-650 animate-pulse">Loading real-time dashboard data...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="flex-grow flex flex-col items-center justify-center p-6 min-h-screen bg-slate-50/40 text-slate-500 text-left">
+        <div className="flex flex-col items-center gap-3 bg-white p-6 rounded-2xl border border-slate-200/60 shadow-sm max-w-sm text-center">
+          <div className="w-8 h-8 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center text-[18px] font-black">!</div>
+          <span className="text-[13px] font-bold text-slate-800">{error}</span>
+          <button onClick={() => window.location.reload()} className="mt-2 px-4 py-1.5 bg-violet-600 hover:bg-violet-750 text-white rounded-lg text-[11px] font-extrabold transition-colors cursor-pointer">
+            Retry Loading
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="flex-grow flex flex-col p-4 md:p-6 space-y-3 font-sans text-slate-700 bg-slate-50/50">
+    <div className="flex-grow flex flex-col p-6 space-y-4 font-sans text-slate-700 bg-slate-50/40 text-left min-h-screen">
       {/* Toast notifications */}
       <div className="fixed bottom-5 right-5 z-[100] flex flex-col gap-2">
         {toasts.map((toast) => (
@@ -3246,6 +3912,369 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
             </div>
           </div>
         </div>
+      )}
+
+      {/* LEAD DETAILS DIALOG MODAL */}
+      {showLeadDetailsCard && selectedLeadDetails && (
+        <div className="fixed inset-0 z-[150] flex items-center justify-center p-4">
+          {/* Background overlay */}
+          <div 
+            className="absolute inset-0 bg-slate-900/35 backdrop-blur-xs"
+            onClick={() => setShowLeadDetailsCard(false)}
+          />
+          
+          {/* Modal Container */}
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-lg shadow-xl overflow-hidden flex flex-col font-sans z-10 animate-in fade-in zoom-in-95 duration-200 max-h-[85vh]">
+            {/* Header */}
+            <div className="flex items-center justify-between px-5 py-3.5 bg-slate-50/80 border-b border-slate-100 flex-shrink-0">
+              <span className="font-extrabold text-[13px] text-slate-800">Lead Details</span>
+              <button 
+                type="button"
+                onClick={() => setShowLeadDetailsCard(false)}
+                className="p-1 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer transition-colors"
+              >
+                <X className="w-4.5 h-4.5" />
+              </button>
+            </div>
+
+            {/* Body */}
+            <div className="p-5 space-y-5 overflow-y-auto flex-grow no-scrollbar text-left text-[12px] font-bold text-slate-600">
+              {/* Profile summary */}
+              <div className="flex items-center gap-3.5 pb-3.5 border-b border-slate-100">
+                <div className="w-10 h-10 rounded-full border border-slate-200 flex items-center justify-center text-[13px] font-black shadow-xs bg-indigo-50 text-indigo-600">
+                  {selectedLeadDetails.name ? selectedLeadDetails.name.split(" ").map((n: string) => n[0]).join("") : "L"}
+                </div>
+                <div>
+                  <h3 className="text-[14px] font-extrabold text-slate-800 leading-tight">{selectedLeadDetails.name}</h3>
+                  <p className="text-[11px] font-medium text-slate-400 mt-1">{selectedLeadDetails.email || "No email provided"}</p>
+                  <p className="text-[11px] font-medium text-slate-400 mt-0.5">{selectedLeadDetails.phone || "No phone provided"}</p>
+                </div>
+              </div>
+
+              {/* Grid values */}
+              <div className="grid grid-cols-2 gap-4 bg-slate-50/50 border border-slate-100 rounded-xl p-4">
+                <div>
+                  <span className="text-[9.5px] font-extrabold text-slate-400 uppercase tracking-wide block">Lead Name</span>
+                  <span className="text-slate-800">{selectedLeadDetails.name || "N/A"}</span>
+                </div>
+                <div>
+                  <span className="text-[9.5px] font-extrabold text-slate-400 uppercase tracking-wide block">Email Address</span>
+                  <span className="text-slate-800">{selectedLeadDetails.email || "N/A"}</span>
+                </div>
+                <div>
+                  <span className="text-[9.5px] font-extrabold text-slate-400 uppercase tracking-wide block">Phone Number</span>
+                  <span className="text-slate-800">{selectedLeadDetails.phone || "N/A"}</span>
+                </div>
+                <div>
+                  <span className="text-[9.5px] font-extrabold text-slate-400 uppercase tracking-wide block">Alternate Phone</span>
+                  <span className="text-slate-800">{selectedLeadDetails.altPhone || selectedLeadDetails.alt_phone || "N/A"}</span>
+                </div>
+                <div>
+                  <span className="text-[9.5px] font-extrabold text-slate-400 uppercase tracking-wide block">Date of Birth</span>
+                  <span className="text-slate-800">
+                    {selectedLeadDetails.dob ? new Date(selectedLeadDetails.dob).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "N/A"}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[9.5px] font-extrabold text-slate-400 uppercase tracking-wide block">Gender</span>
+                  <span className="text-slate-800">{selectedLeadDetails.gender || "N/A"}</span>
+                </div>
+                <div>
+                  <span className="text-[9.5px] font-extrabold text-slate-400 uppercase tracking-wide block">Lead Source</span>
+                  <span className="text-slate-800">{selectedLeadDetails.source || "N/A"}</span>
+                </div>
+                <div>
+                  <span className="text-[9.5px] font-extrabold text-slate-400 uppercase tracking-wide block">Course Interested In</span>
+                  <span className="text-slate-800">{selectedLeadDetails.course || "N/A"}</span>
+                </div>
+                <div>
+                  <span className="text-[9.5px] font-extrabold text-slate-400 uppercase tracking-wide block">Counsellor</span>
+                  <span className="text-slate-800">{selectedLeadDetails.counsellor || selectedLeadDetails.assigned || "N/A"}</span>
+                </div>
+                <div>
+                  <span className="text-[9.5px] font-extrabold text-slate-400 uppercase tracking-wide block">Status</span>
+                  <span className="text-slate-800">{selectedLeadDetails.status || "N/A"}</span>
+                </div>
+                <div className="col-span-2">
+                  <span className="text-[9.5px] font-extrabold text-slate-400 uppercase tracking-wide block">Address</span>
+                  <span className="text-slate-800">
+                    {[
+                      selectedLeadDetails.address,
+                      selectedLeadDetails.city,
+                      selectedLeadDetails.state,
+                      selectedLeadDetails.pincode ? `PIN: ${selectedLeadDetails.pincode}` : null,
+                      selectedLeadDetails.country
+                    ].filter(Boolean).join(", ") || "N/A"}
+                  </span>
+                </div>
+                <div className="col-span-2">
+                  <span className="text-[9.5px] font-extrabold text-slate-400 uppercase tracking-wide block">Notes / Remarks</span>
+                  <p className="text-slate-800 font-medium whitespace-pre-wrap">{selectedLeadDetails.notes || "No notes available."}</p>
+                </div>
+              </div>
+            </div>
+
+            {/* Footer buttons */}
+            <div className="flex justify-end gap-2 px-5 py-3 border-t border-slate-100 bg-slate-50/50 flex-shrink-0">
+              <button
+                type="button"
+                onClick={() => handleCallLead(selectedLeadDetails)}
+                className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-[11px] rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer"
+              >
+                <Phone className="w-3.5 h-3.5" /> Call Lead
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowLeadDetailsCard(false)}
+                className="px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 font-extrabold text-[11px] rounded-lg transition-colors cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* VIEW ALL COUNSELLORS MODAL */}
+      {isCounsellorsModalOpen && (
+        <div className="fixed inset-0 z-[150] flex items-center justify-center p-4">
+          <div 
+            className="absolute inset-0 bg-slate-900/35 backdrop-blur-xs"
+            onClick={() => setIsCounsellorsModalOpen(false)}
+          />
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-2xl shadow-xl overflow-hidden flex flex-col font-sans z-10 animate-in fade-in zoom-in-95 duration-200 max-h-[85vh]">
+            <div className="flex items-center justify-between px-5 py-3.5 bg-slate-50/80 border-b border-slate-100 flex-shrink-0">
+              <span className="font-extrabold text-[13.5px] text-slate-800">Counsellors Ranking Performance</span>
+              <button 
+                type="button"
+                onClick={() => setIsCounsellorsModalOpen(false)}
+                className="p-1 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer transition-colors"
+              >
+                <X className="w-4.5 h-4.5" />
+              </button>
+            </div>
+            <div className="p-5 overflow-y-auto flex-grow no-scrollbar">
+              <table className="w-full text-left text-[12.5px] border-collapse font-bold text-slate-550">
+                <thead>
+                  <tr className="text-slate-400 font-extrabold border-b border-slate-100 pb-2.5 uppercase tracking-wider text-[9px] bg-slate-50/30">
+                    <th className="py-2.5 px-3">Counsellor Name</th>
+                    <th className="py-2.5 px-3 text-right">Leads Assigned</th>
+                    <th className="py-2.5 px-3 text-right">Enquiries</th>
+                    <th className="py-2.5 px-3 text-right">Applications</th>
+                    <th className="py-2.5 px-3 text-right">Admissions</th>
+                    <th className="py-2.5 px-3 text-right">Conversion Rate</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-50">
+                  {dynamicCounsellors.map((c) => (
+                    <tr key={c.id || c.name} className="hover:bg-slate-50/30 transition-colors">
+                      <td className="py-3 px-3 flex items-center gap-2.5">
+                        <div className="w-7 h-7 rounded-full bg-violet-100 text-violet-650 font-black flex items-center justify-center text-[10.5px] flex-shrink-0 border border-violet-200/40">
+                          {c.name.split(" ").map((n: string) => n[0]).join("")}
+                        </div>
+                        <span className="font-extrabold text-slate-705 truncate max-w-[150px]">{c.name}</span>
+                      </td>
+                      <td className="py-3 px-3 text-right font-semibold text-slate-500">{c.leads.toLocaleString()}</td>
+                      <td className="py-3 px-3 text-right font-semibold text-slate-500">{c.enquiries}</td>
+                      <td className="py-3 px-3 text-right font-semibold text-slate-500">{c.applications}</td>
+                      <td className="py-3 px-3 text-right font-bold text-slate-700">{c.admissions}</td>
+                      <td className="py-3 px-3 text-right font-extrabold text-emerald-600 bg-emerald-50/15">{c.rate}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex justify-end gap-2 px-5 py-3 border-t border-slate-100 bg-slate-50/50 flex-shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsCounsellorsModalOpen(false)}
+                className="px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 font-extrabold text-[11px] rounded-lg transition-colors cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* VIEW ALL TASKS MODAL */}
+      {isTasksModalOpen && (
+        <div className="fixed inset-0 z-[150] flex items-center justify-center p-4">
+          <div 
+            className="absolute inset-0 bg-slate-900/35 backdrop-blur-xs"
+            onClick={() => setIsTasksModalOpen(false)}
+          />
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-xl shadow-xl overflow-hidden flex flex-col font-sans z-10 animate-in fade-in zoom-in-95 duration-200 max-h-[85vh]">
+            <div className="flex items-center justify-between px-5 py-3.5 bg-slate-50/80 border-b border-slate-100 flex-shrink-0">
+              <span className="font-extrabold text-[13.5px] text-slate-800">Follow Ups &amp; Tasks</span>
+              <button 
+                type="button"
+                onClick={() => setIsTasksModalOpen(false)}
+                className="p-1 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer transition-colors"
+              >
+                <X className="w-4.5 h-4.5" />
+              </button>
+            </div>
+            <div className="p-5 overflow-y-auto flex-grow no-scrollbar space-y-2.5 text-left">
+              {tasks.length === 0 ? (
+                <div className="py-8 text-center text-slate-400 font-semibold text-[12px]">No tasks found.</div>
+              ) : (
+                tasks.map((t) => (
+                  <div
+                    key={t.id}
+                    onClick={() => toggleTaskCompletion(t.id)}
+                    className="flex items-start gap-3.5 p-3 bg-slate-50 border border-slate-250 rounded-xl hover:border-violet-200 hover:bg-violet-50/10 transition-all cursor-pointer"
+                  >
+                    <div className="text-slate-400 hover:text-violet-600 flex-shrink-0 mt-0.5">
+                      {t.completed ? <CheckSquare className="w-4.5 h-4.5 text-violet-600" /> : <Square className="w-4.5 h-4.5" />}
+                    </div>
+                    <div className="min-w-0">
+                      <p className={`font-semibold text-slate-700 leading-tight text-[12.5px] ${t.completed ? "line-through text-slate-400" : ""}`}>{t.text}</p>
+                      <div className="flex gap-2 items-center mt-1">
+                        <span className="text-[9px] text-slate-400 font-bold uppercase tracking-wider">{t.type}</span>
+                        <span className="text-[8px] font-extrabold px-1.5 py-0.5 rounded bg-slate-200/70 text-slate-600">{t.dueDate}</span>
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+            <div className="flex justify-end gap-2 px-5 py-3 border-t border-slate-100 bg-slate-50/50 flex-shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsTasksModalOpen(false)}
+                className="px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 font-extrabold text-[11px] rounded-lg transition-colors cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* DETAILED TRAFFIC SOURCE REPORT MODAL */}
+      {isTrafficReportModalOpen && (
+        <div className="fixed inset-0 z-[150] flex items-center justify-center p-4">
+          {/* Background overlay */}
+          <div 
+            className="absolute inset-0 bg-slate-900/35 backdrop-blur-xs"
+            onClick={() => setIsTrafficReportModalOpen(false)}
+          />
+          
+          {/* Modal Container */}
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-xl shadow-xl overflow-hidden flex flex-col font-sans z-10 animate-in fade-in zoom-in-95 duration-200 max-h-[85vh]">
+            {/* Header */}
+            <div className="flex items-center justify-between px-5 py-3.5 bg-white border-b border-slate-100 flex-shrink-0">
+              <span className="font-extrabold text-[13.5px] text-slate-800">Detailed Traffic Source Report</span>
+              <button 
+                type="button"
+                onClick={() => setIsTrafficReportModalOpen(false)}
+                className="p-1 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer transition-colors"
+              >
+                <X className="w-4.5 h-4.5" />
+              </button>
+            </div>
+
+            {/* Body */}
+            <div className="p-5 overflow-y-auto flex-grow no-scrollbar">
+              <table className="w-full text-left text-[12px] border-collapse font-bold text-slate-550">
+                <thead>
+                  <tr className="text-slate-400 font-extrabold border-b border-slate-100 pb-2 bg-slate-50/20 text-[9px] uppercase tracking-wider">
+                    <th className="py-2.5 px-3">Traffic Source</th>
+                    <th className="py-2.5 px-3 text-right">Admissions</th>
+                    <th className="py-2.5 px-3 text-right">Pct Contribution</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-50">
+                  {sourceAdmissions.map((s) => (
+                    <tr key={s.name} className="hover:bg-slate-50/30 transition-colors">
+                      <td className="py-3.5 px-3 flex items-center gap-2">
+                        <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: s.color }}></span>
+                        <span className="font-extrabold text-slate-700">{s.name}</span>
+                      </td>
+                      <td className="py-3.5 px-3 text-right font-semibold text-slate-500">{s.admissions.toLocaleString()}</td>
+                      <td className="py-3.5 px-3 text-right font-extrabold text-violet-650 bg-violet-50/15">{s.percent}%</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Footer */}
+            <div className="flex justify-end gap-2 px-5 py-3 border-t border-slate-100 bg-slate-50/50 flex-shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsTrafficReportModalOpen(false)}
+                className="px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 font-extrabold text-[11px] rounded-lg transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const csvHeaders = [
+                    { key: "name", label: "Traffic Source" },
+                    { key: "admissions", label: "Admissions" },
+                    { key: "percent", label: "Pct Contribution" }
+                  ];
+                  const exportData = sourceAdmissions.map((s) => ({
+                    name: s.name,
+                    admissions: s.admissions,
+                    percent: `${s.percent}%`
+                  }));
+                  exportToCSV(exportData, csvHeaders, "Traffic_Source_Report.csv");
+                  addToast("Exporting Traffic Source Report...", "success");
+                }}
+                className="px-4 py-1.5 bg-violet-600 hover:bg-violet-750 text-white font-extrabold text-[11px] rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer shadow-sm"
+              >
+                <Download className="w-3.5 h-3.5" /> Export CSV
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 9. RECENT LEADS ACTION MENU PORTAL */}
+      {leadMenuOpenId !== null && mounted && (
+        ReactDOM.createPortal(
+          <div 
+            ref={leadMenuRef}
+            style={{
+              position: "fixed",
+              top: `${leadMenuPosition.top}px`,
+              left: `${leadMenuPosition.left}px`,
+            }}
+            className="bg-white border border-slate-150 rounded-xl shadow-lg p-1 z-[9999] w-32 text-left space-y-0.5 animate-in fade-in slide-in-from-top-2 duration-150"
+          >
+            {(() => {
+              const activeLead = kpiTotals.leadsFiltered.find(l => l.id === leadMenuOpenId);
+              if (!activeLead) return null;
+              return (
+                <>
+                  <button 
+                    onClick={() => {
+                      setLeadMenuOpenId(null);
+                      setSelectedLeadDetails(activeLead);
+                      setShowLeadDetailsCard(true);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[11px] transition-colors"
+                  >
+                    <Eye className="w-3.5 h-3.5 text-slate-450" /> View
+                  </button>
+                  <button 
+                    onClick={() => {
+                      handleCallLead(activeLead);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[11px] transition-colors"
+                  >
+                    <Phone className="w-3.5 h-3.5 text-slate-455" /> Call
+                  </button>
+                </>
+              );
+            })()}
+          </div>,
+          document.body
+        )
       )}
     </div>
   );

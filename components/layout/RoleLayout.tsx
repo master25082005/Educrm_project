@@ -349,8 +349,8 @@ export default function RoleLayout({
             </button>
 
             <div className="hidden sm:flex flex-col justify-center text-left">
-              <h2 className="text-[16px] font-bold text-[#1e1b4b] tracking-tight leading-none">{dashboardTitle}</h2>
-              <p className="text-[10px] text-slate-400 mt-1 font-medium leading-none font-sans">
+              <h2 className="text-[20px] font-black text-[#07104d] tracking-tight leading-none">{dashboardTitle}</h2>
+              <p className="text-[12px] font-semibold text-[#64748B] mt-1.5 leading-none font-sans">
                 Welcome back, {userDetails.shortName}! Here&apos;s your {userDetails.overviewText} overview.
               </p>
             </div>
