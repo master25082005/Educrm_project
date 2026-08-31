@@ -1,0 +1,1188 @@
+"use server";
+
+import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getAdmissionManagerOrThrow } from "@/lib/auth/admissionManagerAuth";
+
+export async function getAdmissionManagerTelecallers(dateRange?: { from: string; to: string }) {
+  try {
+    const supabase = await createSupabaseServerClient();
+    // Authenticate user & check Admission Manager clearance
+    await getAdmissionManagerOrThrow(supabase);
+
+    // 1. Fetch all telecaller users from public.users
+    const { data: users, error: usersErr } = await supabase
+      .from("users")
+      .select("id, name, email, status, avatar, role")
+      .eq("role", "Telecaller");
+
+    if (usersErr) throw usersErr;
+
+    const telecallerUserIds = (users || []).map((u) => u.id);
+
+    // 2. Fetch metadata from public.telecallers
+    const { data: meta, error: metaErr } = await supabase
+      .from("telecallers")
+      .select("*");
+
+    if (metaErr) throw metaErr;
+
+    const metaMap = new Map<string, any>();
+    (meta || []).forEach((m) => {
+      if (m.email) {
+        metaMap.set(m.email.toLowerCase().trim(), m);
+      }
+    });
+
+    // 3. Fetch active leads assigned to these telecallers
+    const { data: leads, error: leadsErr } = await supabase
+      .from("leads")
+      .select("id, status, assigned_telecaller_id, last_contact, created_at")
+      .in("assigned_telecaller_id", telecallerUserIds);
+
+    if (leadsErr) throw leadsErr;
+
+    // 4. Fetch calls (with optional date range filter)
+    let callQuery = supabase
+      .from("calls")
+      .select("id, outcome, created_at, telecaller_id")
+      .in("telecaller_id", telecallerUserIds);
+
+    if (dateRange?.from && dateRange?.to) {
+      callQuery = callQuery
+        .gte("created_at", `${dateRange.from}T00:00:00.000Z`)
+        .lte("created_at", `${dateRange.to}T23:59:59.999Z`);
+    }
+
+    const { data: calls, error: callsErr } = await callQuery;
+    if (callsErr) throw callsErr;
+
+    // 5. Fetch active follow-ups
+    let fuQuery = supabase
+      .from("follow_ups")
+      .select("id, status, assigned_to, scheduled_at")
+      .in("assigned_to", telecallerUserIds)
+      .in("status", ["Pending", "Upcoming", "Overdue"]);
+
+    const { data: followUps, error: fuErr } = await fuQuery;
+    if (fuErr) throw fuErr;
+
+    // Grouping helper lists
+    const leadsByTc = new Map<string, any[]>();
+    (leads || []).forEach((l) => {
+      const tcId = l.assigned_telecaller_id;
+      if (tcId) {
+        if (!leadsByTc.has(tcId)) leadsByTc.set(tcId, []);
+        leadsByTc.get(tcId)!.push(l);
+      }
+    });
+
+    const callsByTc = new Map<string, any[]>();
+    (calls || []).forEach((c) => {
+      const tcId = c.telecaller_id;
+      if (tcId) {
+        if (!callsByTc.has(tcId)) callsByTc.set(tcId, []);
+        callsByTc.get(tcId)!.push(c);
+      }
+    });
+
+    const fuByTc = new Map<string, any[]>();
+    (followUps || []).forEach((f) => {
+      const tcId = f.assigned_to;
+      if (tcId) {
+        if (!fuByTc.has(tcId)) fuByTc.set(tcId, []);
+        fuByTc.get(tcId)!.push(f);
+      }
+    });
+
+    // 6. Map Telecallers performance dynamically
+    const mappedTelecallers = (users || []).map((user) => {
+      const emailKey = (user.email || "").toLowerCase().trim();
+      const tcMeta = metaMap.get(emailKey) || {};
+
+      const tcLeads = leadsByTc.get(user.id) || [];
+      const tcCalls = callsByTc.get(user.id) || [];
+      const tcFus = fuByTc.get(user.id) || [];
+
+      // Scoped Lead counts
+      const assignedLeadsCount = tcLeads.length;
+      
+      // Date-sensitive Conversions (lead status = Converted and last_contact within range)
+      const conversionsList = tcLeads.filter((l) => {
+        if (l.status !== "Converted") return false;
+        if (dateRange?.from && dateRange?.to) {
+          const contactDateStr = l.last_contact ? l.last_contact.split("T")[0] : "";
+          return contactDateStr >= dateRange.from && contactDateStr <= dateRange.to;
+        }
+        return true;
+      });
+      const conversionsCount = conversionsList.length;
+
+      // Scoped Calls count
+      const callsCount = tcCalls.length;
+      const connectedCallsCount = tcCalls.filter(
+        (c) => c.outcome === "Answered" || c.outcome === "Interested"
+      ).length;
+
+      // Active pending follow-ups
+      const pendingFollowUpsCount = tcFus.length;
+
+      // Conversion Rate
+      const conversionRate = assignedLeadsCount > 0 
+        ? parseFloat(((conversionsCount / assignedLeadsCount) * 100).toFixed(1)) 
+        : 0;
+
+      // Workload Indicator Thresholds
+      let workload: "Low" | "Medium" | "High" = "Low";
+      if (assignedLeadsCount > 15) {
+        workload = "High";
+      } else if (assignedLeadsCount > 5) {
+        workload = "Medium";
+      }
+
+      return {
+        id: user.id,
+        name: user.name || "Telecaller",
+        email: user.email || "",
+        avatar: user.avatar || undefined,
+        status: user.status as "Active" | "Inactive",
+        zone: tcMeta.zone || "No Zone",
+        team: tcMeta.team || "No Team",
+        designation: tcMeta.designation || "Telecaller",
+        employee_id: tcMeta.employee_id || "-",
+        reporting_manager: tcMeta.reporting_manager || "-",
+        work_location: tcMeta.work_location || "-",
+        doj: tcMeta.doj || "-",
+        dob: tcMeta.dob || "-",
+        gender: tcMeta.gender || "-",
+        notes: tcMeta.notes || "",
+        assignedLeads: assignedLeadsCount,
+        calls: callsCount,
+        connectedCalls: connectedCallsCount,
+        pendingFollowUps: pendingFollowUpsCount,
+        conversions: conversionsCount,
+        conversionRate,
+        workload,
+      };
+    });
+
+    // 7. Calculate overall KPI Cards (Today counts)
+    const todayStr = new Date().toISOString().split("T")[0];
+    const callsTodayCount = (calls || []).filter((c) => {
+      return c.created_at && c.created_at.startsWith(todayStr);
+    }).length;
+
+    const totalAssignedLeads = (leads || []).length;
+    const totalConversions = (leads || []).filter((l) => l.status === "Converted").length;
+
+    const kpis = {
+      totalTelecallers: (users || []).length,
+      activeTelecallers: (users || []).filter((u) => u.status === "Active").length,
+      totalAssignedLeads,
+      callsToday: callsTodayCount,
+      pendingFollowUps: (followUps || []).length,
+      totalConversions,
+    };
+
+    return {
+      success: true,
+      telecallers: mappedTelecallers,
+      kpis,
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      error: err.message || "Failed to load telecallers data",
+    };
+  }
+}
+
+export async function getTelecallerDetailsForAdmissionManager(telecallerId: string, dateRange?: { from: string; to: string }) {
+  try {
+    const supabase = await createSupabaseServerClient();
+    await getAdmissionManagerOrThrow(supabase);
+
+    // 1. Fetch user profile
+    const { data: user, error: userErr } = await supabase
+      .from("users")
+      .select("*")
+      .eq("id", telecallerId)
+      .maybeSingle();
+
+    if (userErr) throw userErr;
+    if (!user) throw new Error("Telecaller not found.");
+
+    // 2. Fetch metadata
+    const { data: tcMeta, error: metaErr } = await supabase
+      .from("telecallers")
+      .select("*")
+      .eq("email", user.email)
+      .maybeSingle();
+
+    // 3. Fetch currently assigned leads
+    const { data: leads, error: leadsErr } = await supabase
+      .from("leads")
+      .select("id, name, phone, course, source, status, created_at, last_contact")
+      .eq("assigned_telecaller_id", telecallerId)
+      .order("created_at", { ascending: false });
+
+    if (leadsErr) throw leadsErr;
+
+    // 4. Fetch calls (recent and metrics)
+    let callQuery = supabase
+      .from("calls")
+      .select("id, outcome, notes, created_at, lead_id, leads(name)")
+      .eq("telecaller_id", telecallerId);
+
+    if (dateRange?.from && dateRange?.to) {
+      callQuery = callQuery
+        .gte("created_at", `${dateRange.from}T00:00:00.000Z`)
+        .lte("created_at", `${dateRange.to}T23:59:59.999Z`);
+    }
+
+    const { data: calls, error: callsErr } = await callQuery;
+    if (callsErr) throw callsErr;
+
+    // 5. Fetch follow-ups
+    const { data: followUps, error: fuErr } = await supabase
+      .from("follow_ups")
+      .select("id, status, scheduled_at, remarks, lead_id, leads(name)")
+      .eq("assigned_to", telecallerId);
+
+    if (fuErr) throw fuErr;
+
+    // 6. Fetch communications
+    const { data: comms, error: commsErr } = await supabase
+      .from("communications")
+      .select("id, channel, direction, message, created_at, lead_id, leads(name)")
+      .eq("telecaller_id", telecallerId);
+
+    if (commsErr) throw commsErr;
+
+    // Aggregate statistics
+    const assignedLeadsCount = (leads || []).length;
+    const callsCount = (calls || []).length;
+    const connectedCallsCount = (calls || []).filter(
+      (c) => c.outcome === "Answered" || c.outcome === "Interested"
+    ).length;
+    const pendingFollowUps = (followUps || []).filter(
+      (f) => f.status === "Pending" || f.status === "Upcoming" || f.status === "Overdue"
+    ).length;
+
+    // conversions filtered by dateRange
+    const conversionsList = (leads || []).filter((l) => {
+      if (l.status !== "Converted") return false;
+      if (dateRange?.from && dateRange?.to) {
+        const contactDateStr = l.last_contact ? l.last_contact.split("T")[0] : "";
+        return contactDateStr >= dateRange.from && contactDateStr <= dateRange.to;
+      }
+      return true;
+    });
+    const conversionsCount = conversionsList.length;
+
+    const conversionRate = assignedLeadsCount > 0 
+      ? parseFloat(((conversionsCount / assignedLeadsCount) * 100).toFixed(1)) 
+      : 0;
+
+    // Compile Recent activity timeline
+    const callActivities = (calls || []).map((c: any) => ({
+      id: `call-${c.id}`,
+      type: "Call",
+      title: `Logged Call (${c.outcome})`,
+      time: c.created_at,
+      message: c.notes || `Outcome: ${c.outcome}`,
+      leadName: c.leads?.name || "Unknown Lead",
+    }));
+
+    const fuActivities = (followUps || []).map((f: any) => ({
+      id: `fu-${f.id}`,
+      type: "FollowUp",
+      title: `Scheduled Follow-up (${f.status})`,
+      time: f.scheduled_at,
+      message: f.remarks || `Status: ${f.status}`,
+      leadName: f.leads?.name || "Unknown Lead",
+    }));
+
+    const commActivities = (comms || []).map((c: any) => ({
+      id: `comm-${c.id}`,
+      type: "Communication",
+      title: `Logged ${c.channel} (${c.direction})`,
+      time: c.created_at,
+      message: c.message || `Sent ${c.channel}`,
+      leadName: c.leads?.name || "Unknown Lead",
+    }));
+
+    const conversionActivities = (leads || [])
+      .filter((l) => l.status === "Converted")
+      .map((l) => ({
+        id: `conv-${l.id}`,
+        type: "Conversion",
+        title: "Lead Converted",
+        time: l.last_contact || l.created_at,
+        message: `Converted lead for course ${l.course}`,
+        leadName: l.name,
+      }));
+
+    const combinedActivity = [
+      ...callActivities,
+      ...fuActivities,
+      ...commActivities,
+      ...conversionActivities,
+    ].sort(
+      (a, b) => new Date(b.time).getTime() - new Date(a.time).getTime()
+    ).slice(0, 15);
+
+    // Map lead details + current follow up status
+    const mappedLeads = (leads || []).map((lead) => {
+      // Find active follow-ups for this lead
+      const activeFu = (followUps || []).find(
+        (f) => f.lead_id === lead.id && ["Pending", "Upcoming", "Overdue"].includes(f.status)
+      );
+
+      return {
+        id: lead.id,
+        name: lead.name,
+        phone: lead.phone,
+        course: lead.course || "-",
+        source: lead.source || "-",
+        status: lead.status,
+        created_at: lead.created_at,
+        followUpStatus: activeFu ? `${activeFu.status} (${new Date(activeFu.scheduled_at).toLocaleDateString()})` : "None",
+      };
+    });
+
+    return {
+      success: true,
+      profile: {
+        id: user.id,
+        name: user.name || "Telecaller",
+        email: user.email || "",
+        phone: user.phone || tcMeta?.phone || "-",
+        role: user.role,
+        status: user.status,
+        zone: tcMeta?.zone || "No Zone",
+        team: tcMeta?.team || "No Team",
+        designation: tcMeta?.designation || "Telecaller",
+        employee_id: tcMeta?.employee_id || "-",
+        reporting_manager: tcMeta?.reporting_manager || "-",
+        work_location: tcMeta?.work_location || "-",
+        doj: tcMeta?.doj || "-",
+        dob: tcMeta?.dob || "-",
+        gender: tcMeta?.gender || "-",
+        notes: tcMeta?.notes || "",
+      },
+      stats: {
+        leads: assignedLeadsCount,
+        calls: callsCount,
+        connectedCalls: connectedCallsCount,
+        followUps: pendingFollowUps,
+        conversions: conversionsCount,
+        conversionRate,
+      },
+      activity: combinedActivity,
+      leadsList: mappedLeads,
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      error: err.message || "Failed to load telecaller details",
+    };
+  }
+}
+
+export async function reassignLeadForAdmissionManager(leadId: number, targetTelecallerId: string) {
+  try {
+    const supabase = await createSupabaseServerClient();
+    await getAdmissionManagerOrThrow(supabase);
+
+    // 1. Fetch lead details
+    const { data: lead, error: leadErr } = await supabase
+      .from("leads")
+      .select("id, name, course")
+      .eq("id", leadId)
+      .maybeSingle();
+
+    if (leadErr) throw leadErr;
+    if (!lead) throw new Error("Lead not found.");
+
+    // 2. Fetch target telecaller user to get their name
+    const { data: targetUser, error: userErr } = await supabase
+      .from("users")
+      .select("id, name, email")
+      .eq("id", targetTelecallerId)
+      .maybeSingle();
+
+    if (userErr) throw userErr;
+    if (!targetUser) throw new Error("Target Telecaller user record not found.");
+
+    // 3. Reassign active follow-ups to the new Telecaller
+    const { error: fuErr } = await supabase
+      .from("follow_ups")
+      .update({ assigned_to: targetTelecallerId })
+      .eq("lead_id", leadId)
+      .in("status", ["Pending", "Upcoming", "Overdue"]);
+
+    if (fuErr) {
+      console.error("Warning: Failed to reassign active follow-ups:", fuErr);
+    }
+
+    // 4. Update lead assigned telecaller ID and counsellor name
+    const { error: leadUpdateErr } = await supabase
+      .from("leads")
+      .update({
+        assigned_telecaller_id: targetTelecallerId,
+        counsellor: targetUser.name,
+      })
+      .eq("id", leadId);
+
+    if (leadUpdateErr) throw leadUpdateErr;
+
+    return {
+      success: true,
+      message: `Lead "${lead.name}" successfully reassigned to ${targetUser.name}.`,
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      error: err.message || "Lead reassignment failed",
+    };
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ADMISSION MANAGER FOLLOW-UPS WORKSPACE
+// ─────────────────────────────────────────────────────────────────────────────
+
+export async function getAdmissionManagerFollowUps(filters?: {
+  status?: string;
+  channel?: string;
+  telecallerId?: string;
+  dateRange?: { from: string; to: string };
+}) {
+  try {
+    const supabase = await createSupabaseServerClient();
+    await getAdmissionManagerOrThrow(supabase);
+
+    let query = supabase
+      .from("follow_ups")
+      .select(`
+        id, lead_id, assigned_to, status, type, scheduled_at, remarks, created_at,
+        leads ( id, name, phone, email, course, source, status, assigned_telecaller_id )
+      `)
+      .order("scheduled_at", { ascending: true });
+
+    if (filters?.dateRange?.from && filters?.dateRange?.to) {
+      query = query
+        .gte("scheduled_at", `${filters.dateRange.from}T00:00:00.000Z`)
+        .lte("scheduled_at", `${filters.dateRange.to}T23:59:59.999Z`);
+    }
+    if (filters?.status && filters.status !== "All" && filters.status !== "Overdue") {
+      query = query.eq("status", filters.status);
+    }
+    if (filters?.channel && filters.channel !== "All") {
+      query = query.eq("type", filters.channel);
+    }
+    if (filters?.telecallerId && filters.telecallerId !== "All") {
+      query = query.eq("assigned_to", filters.telecallerId);
+    }
+
+    const { data: followUps, error: fuErr } = await query;
+    if (fuErr) throw fuErr;
+
+    const { data: telecallers, error: tcErr } = await supabase
+      .from("users")
+      .select("id, name, email, status")
+      .eq("role", "Telecaller")
+      .eq("status", "Active")
+      .order("name", { ascending: true });
+    if (tcErr) throw tcErr;
+
+    const tcMap = new Map<string, string>();
+    (telecallers || []).forEach((tc) => tcMap.set(tc.id, tc.name || tc.email));
+
+    const now = new Date();
+    const todayDateStr = now.toISOString().split("T")[0];
+
+    const mappedFollowUps = (followUps || []).map((fu: any) => {
+      const leadObj = Array.isArray(fu.leads) ? fu.leads[0] : fu.leads;
+      const schedDate = fu.scheduled_at ? new Date(fu.scheduled_at) : null;
+      let effectiveStatus: string = fu.status || "Pending";
+      if (effectiveStatus === "Pending" && schedDate && schedDate < now) {
+        effectiveStatus = "Overdue";
+      }
+      return {
+        id: String(fu.id),
+        lead_id: fu.lead_id,
+        assigned_to: fu.assigned_to,
+        telecallerName: tcMap.get(fu.assigned_to) || "Unassigned",
+        leadName: leadObj?.name || "Student Lead",
+        leadPhone: leadObj?.phone || "-",
+        leadEmail: leadObj?.email || "-",
+        leadCourse: leadObj?.course || "-",
+        leadSource: leadObj?.source || "-",
+        leadStatus: leadObj?.status || "-",
+        status: effectiveStatus,
+        type: fu.type || "Phone Call",
+        scheduled_at: fu.scheduled_at,
+        scheduledDate: schedDate
+          ? schedDate.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
+          : "-",
+        scheduledTime: schedDate
+          ? schedDate.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true })
+          : "-",
+        remarks: fu.remarks || "",
+        created_at: fu.created_at,
+      };
+    });
+
+    const finalFollowUps =
+      filters?.status === "Overdue"
+        ? mappedFollowUps.filter((f) => f.status === "Overdue")
+        : mappedFollowUps;
+
+    const { data: allFu } = await supabase.from("follow_ups").select("id, status, scheduled_at");
+    const nowTs = now.getTime();
+    const todayStart = new Date(todayDateStr + "T00:00:00.000Z").getTime();
+    const todayEnd = new Date(todayDateStr + "T23:59:59.999Z").getTime();
+    let total = 0, pending = 0, pendingToday = 0, upcoming = 0, completed = 0, overdue = 0;
+    (allFu || []).forEach((fu: any) => {
+      total++;
+      const schedTs = fu.scheduled_at ? new Date(fu.scheduled_at).getTime() : null;
+      let st = fu.status || "Pending";
+      if (st === "Pending" && schedTs && schedTs < nowTs) st = "Overdue";
+      if (st === "Completed") completed++;
+      else if (st === "Overdue") overdue++;
+      else if (st === "Upcoming") upcoming++;
+      else { pending++; if (schedTs && schedTs >= todayStart && schedTs <= todayEnd) pendingToday++; }
+    });
+
+    return {
+      success: true,
+      followUps: finalFollowUps,
+      telecallers: telecallers || [],
+      kpis: { total, pending, pendingToday, upcoming, completed, overdue },
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      error: err.message || "Failed to load follow-ups",
+      followUps: [],
+      telecallers: [],
+      kpis: { total: 0, pending: 0, pendingToday: 0, upcoming: 0, completed: 0, overdue: 0 },
+    };
+  }
+}
+
+export async function getFollowUpDetailsForAdmissionManager(followUpId: string) {
+  try {
+    const supabase = await createSupabaseServerClient();
+    await getAdmissionManagerOrThrow(supabase);
+
+    const { data: fu, error: fuErr } = await supabase
+      .from("follow_ups")
+      .select(`id, lead_id, assigned_to, status, type, scheduled_at, remarks, created_at,
+        leads (id, name, phone, email, course, source, status, assigned_telecaller_id, counsellor)`)
+      .eq("id", followUpId)
+      .maybeSingle();
+    if (fuErr) throw fuErr;
+    if (!fu) throw new Error("Follow-up not found.");
+
+    const leadObj = Array.isArray(fu.leads) ? fu.leads[0] : fu.leads;
+    const leadId = fu.lead_id || leadObj?.id;
+
+    let telecallerName = "Unassigned";
+    if (fu.assigned_to) {
+      const { data: tcUser } = await supabase.from("users").select("name, email").eq("id", fu.assigned_to).maybeSingle();
+      telecallerName = tcUser?.name || tcUser?.email || "Unassigned";
+    }
+
+    const [{ data: fuHistory }, { data: callHistory }, { data: commHistory }] = await Promise.all([
+      leadId ? supabase.from("follow_ups").select("id, status, type, scheduled_at, remarks, assigned_to, created_at").eq("lead_id", leadId).order("scheduled_at", { ascending: false }) : { data: [] },
+      leadId ? supabase.from("calls").select("id, outcome, notes, created_at, telecaller_id").eq("lead_id", leadId).order("created_at", { ascending: false }).limit(10) : { data: [] },
+      leadId ? supabase.from("communications").select("id, channel, direction, message, created_at, telecaller_id").eq("lead_id", leadId).order("created_at", { ascending: false }).limit(10) : { data: [] },
+    ]);
+
+    const timeline = [
+      ...(fuHistory || []).filter((f: any) => String(f.id) !== String(fu.id)).map((f: any) => ({
+        kind: "followup" as const, id: `fu-${f.id}`, type: f.type || "Phone Call",
+        status: f.status, time: f.scheduled_at || f.created_at, remarks: f.remarks || "",
+      })),
+      ...(callHistory || []).map((c: any) => ({
+        kind: "call" as const, id: `call-${c.id}`, type: c.outcome,
+        status: c.outcome, time: c.created_at, remarks: c.notes || "",
+      })),
+      ...(commHistory || []).map((c: any) => ({
+        kind: "comm" as const, id: `comm-${c.id}`, type: c.channel,
+        status: c.direction, time: c.created_at, remarks: c.message || "",
+      })),
+    ].sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime());
+
+    const now = new Date();
+    const schedDate = fu.scheduled_at ? new Date(fu.scheduled_at) : null;
+    let effectiveStatus = fu.status || "Pending";
+    if (effectiveStatus === "Pending" && schedDate && schedDate < now) effectiveStatus = "Overdue";
+
+    return {
+      success: true,
+      followUp: {
+        id: String(fu.id), lead_id: leadId, assigned_to: fu.assigned_to, telecallerName,
+        status: effectiveStatus, type: fu.type || "Phone Call",
+        scheduled_at: fu.scheduled_at,
+        scheduledDate: schedDate ? schedDate.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "-",
+        scheduledTime: schedDate ? schedDate.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true }) : "-",
+        remarks: fu.remarks || "",
+        lead: {
+          id: leadObj?.id, name: leadObj?.name || "Student Lead",
+          phone: leadObj?.phone || "-", email: leadObj?.email || "-",
+          course: leadObj?.course || "-", source: leadObj?.source || "-",
+          status: leadObj?.status || "-", counsellor: leadObj?.counsellor || telecallerName,
+        },
+      },
+      timeline,
+    };
+  } catch (err: any) {
+    return { success: false, error: err.message || "Failed to load follow-up details" };
+  }
+}
+
+export async function updateFollowUpForAdmissionManager(
+  followUpId: string,
+  updates: { status?: string; type?: string; scheduled_at?: string; remarks?: string }
+) {
+  try {
+    const supabase = await createSupabaseServerClient();
+    await getAdmissionManagerOrThrow(supabase);
+
+    const { data: fu, error: fuErr } = await supabase.from("follow_ups").select("id, lead_id, status").eq("id", followUpId).maybeSingle();
+    if (fuErr) throw fuErr;
+    if (!fu) throw new Error("Follow-up not found.");
+
+    const payload: Record<string, any> = {};
+    if (updates.status !== undefined) payload.status = updates.status;
+    if (updates.type !== undefined) payload.type = updates.type;
+    if (updates.scheduled_at !== undefined) payload.scheduled_at = updates.scheduled_at;
+    if (updates.remarks !== undefined) payload.remarks = updates.remarks.trim();
+
+    if (Object.keys(payload).length === 0) return { success: true, message: "No changes to apply." };
+
+    const { error: updateErr } = await supabase.from("follow_ups").update(payload).eq("id", followUpId);
+    if (updateErr) throw updateErr;
+
+    return { success: true, message: "Follow-up updated successfully." };
+  } catch (err: any) {
+    return { success: false, error: err.message || "Failed to update follow-up" };
+  }
+}
+
+export async function getAdmissionManagerReports(filters?: {
+  dateRange?: { from: string; to: string };
+  telecallerId?: string;
+  course?: string;
+  source?: string;
+  status?: string;
+  searchQuery?: string;
+}) {
+  try {
+    const supabase = await createSupabaseServerClient();
+    await getAdmissionManagerOrThrow(supabase);
+
+    // 1. Fetch all raw datasets
+    const [usersRes, leadsRes, callsRes, followUpsRes, commsRes] = await Promise.all([
+      supabase.from("users").select("id, name, email, status, avatar, role"),
+      supabase.from("leads").select("*"),
+      supabase.from("calls").select("*").order("created_at", { ascending: false }),
+      supabase.from("follow_ups").select("*").order("created_at", { ascending: false }),
+      supabase.from("communications").select("*").order("created_at", { ascending: false })
+    ]);
+
+    if (usersRes.error) throw usersRes.error;
+    if (leadsRes.error) throw leadsRes.error;
+    if (callsRes.error) throw callsRes.error;
+    if (followUpsRes.error) throw followUpsRes.error;
+    if (commsRes.error) throw commsRes.error;
+
+    const rawUsers = usersRes.data || [];
+    const rawLeads = leadsRes.data || [];
+    const rawCalls = callsRes.data || [];
+    const rawFollowUps = followUpsRes.data || [];
+    const rawComms = commsRes.data || [];
+
+    // Filter telecallers
+    const activeTelecallers = rawUsers.filter(u => u.role === "Telecaller" && u.status === "Active");
+    const tcMap = new Map<string, any>();
+    rawUsers.forEach(u => tcMap.set(u.id, u));
+
+    // Dynamic Filter Dropdowns (derived from the entire database unfiltered)
+    const coursesSet = new Set<string>();
+    const sourcesSet = new Set<string>();
+    rawLeads.forEach(l => {
+      if (l.course) coursesSet.add(l.course);
+      if (l.source) sourcesSet.add(l.source);
+    });
+
+    // Lead Map for quick lookup
+    const leadMap = new Map<number, any>();
+    rawLeads.forEach(l => leadMap.set(l.id, l));
+
+    // Date range parsing helper
+    const hasDateRange = !!(filters?.dateRange?.from && filters?.dateRange?.to);
+    const dateFrom = hasDateRange ? new Date(`${filters!.dateRange!.from}T00:00:00.000Z`) : null;
+    const dateTo = hasDateRange ? new Date(`${filters!.dateRange!.to}T23:59:59.999Z`) : null;
+
+    const isDateInRange = (dateStr: string | null | undefined) => {
+      if (!hasDateRange || !dateStr) return true;
+      const d = new Date(dateStr);
+      return d >= dateFrom! && d <= dateTo!;
+    };
+
+    // Search query helper
+    const q = filters?.searchQuery ? filters.searchQuery.toLowerCase().trim() : "";
+    const matchSearchQuery = (l: any) => {
+      if (!q) return true;
+      return (
+        (l.name && l.name.toLowerCase().includes(q)) ||
+        (l.phone && l.phone.includes(q)) ||
+        (l.email && l.email.toLowerCase().includes(q)) ||
+        (l.course && l.course.toLowerCase().includes(q)) ||
+        (l.source && l.source.toLowerCase().includes(q))
+      );
+    };
+
+    // Filter functions
+    const matchLeadFilters = (l: any) => {
+      if (filters?.telecallerId && filters.telecallerId !== "All" && l.assigned_telecaller_id !== filters.telecallerId) return false;
+      if (filters?.course && filters.course !== "All" && l.course !== filters.course) return false;
+      if (filters?.source && filters.source !== "All" && l.source !== filters.source) return false;
+      if (filters?.status && filters.status !== "All") {
+        const s = l.status ? l.status.toLowerCase() : "";
+        const fs = filters.status.toLowerCase();
+        if (fs === "new leads" || fs === "new") {
+          if (s !== "new leads" && s !== "new") return false;
+        } else if (fs === "follow up" || fs === "in progress") {
+          if (s !== "follow up" && s !== "in progress") return false;
+        } else {
+          if (s !== fs) return false;
+        }
+      }
+      return true;
+    };
+
+    // 2. Filter Leads based on criteria
+    const filteredLeads = rawLeads.filter(l => {
+      if (!matchLeadFilters(l)) return false;
+      if (!matchSearchQuery(l)) return false;
+      // Date filter on lead creation
+      return isDateInRange(l.created_at);
+    });
+
+    const filteredConversions = rawLeads.filter(l => {
+      if (!matchLeadFilters(l)) return false;
+      if (!matchSearchQuery(l)) return false;
+      const s = l.status ? l.status.toLowerCase() : "";
+      if (s !== "converted") return false;
+      // Date filter on last_contact as conversion proxy
+      return isDateInRange(l.last_contact || l.created_at);
+    });
+
+    // 3. Filter Calls based on criteria
+    const filteredCalls = rawCalls.filter(c => {
+      const l = leadMap.get(c.lead_id);
+      if (!l) return false;
+      if (filters?.telecallerId && filters.telecallerId !== "All" && c.telecaller_id !== filters.telecallerId) return false;
+      if (filters?.course && filters.course !== "All" && l.course !== filters.course) return false;
+      if (filters?.source && filters.source !== "All" && l.source !== filters.source) return false;
+      if (filters?.status && filters.status !== "All") {
+        const s = l.status ? l.status.toLowerCase() : "";
+        const fs = filters.status.toLowerCase();
+        if (fs === "new leads" || fs === "new") {
+          if (s !== "new leads" && s !== "new") return false;
+        } else if (fs === "follow up" || fs === "in progress") {
+          if (s !== "follow up" && s !== "in progress") return false;
+        } else {
+          if (s !== fs) return false;
+        }
+      }
+      if (!matchSearchQuery(l)) return false;
+      return isDateInRange(c.created_at);
+    });
+
+    // 4. Filter Follow-Ups based on criteria
+    const filteredFollowUps = rawFollowUps.filter(f => {
+      const l = leadMap.get(f.lead_id);
+      if (!l) return false;
+      if (filters?.telecallerId && filters.telecallerId !== "All" && f.assigned_to !== filters.telecallerId) return false;
+      if (filters?.course && filters.course !== "All" && l.course !== filters.course) return false;
+      if (filters?.source && filters.source !== "All" && l.source !== filters.source) return false;
+      if (filters?.status && filters.status !== "All") {
+        const s = l.status ? l.status.toLowerCase() : "";
+        const fs = filters.status.toLowerCase();
+        if (fs === "new leads" || fs === "new") {
+          if (s !== "new leads" && s !== "new") return false;
+        } else if (fs === "follow up" || fs === "in progress") {
+          if (s !== "follow up" && s !== "in progress") return false;
+        } else {
+          if (s !== fs) return false;
+        }
+      }
+      if (!matchSearchQuery(l)) return false;
+      return isDateInRange(f.scheduled_at);
+    });
+
+    // 5. Calculate KPI Cards (Case-Insensitive Normalization)
+    let totalLeads = filteredLeads.length;
+    let newLeads = 0;
+    let contactedLeads = 0;
+    let interestedLeads = 0;
+    let followUpLeads = 0;
+    let convertedLeads = filteredConversions.length;
+    let notInterestedLeads = 0;
+
+    filteredLeads.forEach(l => {
+      const s = l.status ? l.status.toLowerCase() : "";
+      if (s === "new leads" || s === "new") newLeads++;
+      else if (s === "contacted") contactedLeads++;
+      else if (s === "interested") interestedLeads++;
+      else if (s === "follow up" || s === "in progress") followUpLeads++;
+      else if (s === "not interested" || s === "not marketing" || s === "not interested") notInterestedLeads++;
+    });
+
+    const conversionRate = totalLeads > 0 ? parseFloat(((convertedLeads / totalLeads) * 100).toFixed(1)) : 0;
+
+    // 6. Lead Funnel
+    const funnelNew = newLeads;
+    const funnelContacted = contactedLeads;
+    const funnelInterested = interestedLeads;
+    const funnelConverted = convertedLeads;
+
+    const contactedPct = funnelNew > 0 ? parseFloat(((funnelContacted / funnelNew) * 100).toFixed(1)) : 0;
+    const interestedPct = funnelContacted > 0 ? parseFloat(((funnelInterested / funnelContacted) * 100).toFixed(1)) : 0;
+    const convertedPct = funnelInterested > 0 ? parseFloat(((funnelConverted / funnelInterested) * 100).toFixed(1)) : 0;
+
+    const newToContactedDrop = funnelNew > 0 ? parseFloat((((funnelNew - funnelContacted) / funnelNew) * 100).toFixed(1)) : 0;
+    const contactedToInterestedDrop = funnelContacted > 0 ? parseFloat((((funnelContacted - funnelInterested) / funnelContacted) * 100).toFixed(1)) : 0;
+    const interestedToConvertedDrop = funnelInterested > 0 ? parseFloat((((funnelInterested - funnelConverted) / funnelInterested) * 100).toFixed(1)) : 0;
+
+    // 7. Lead Source Performance
+    const sourcePerformanceMap = new Map<string, { leads: number; contacted: number; interested: number; converted: number }>();
+    filteredLeads.forEach(l => {
+      const src = l.source || "Unknown";
+      if (!sourcePerformanceMap.has(src)) {
+        sourcePerformanceMap.set(src, { leads: 0, contacted: 0, interested: 0, converted: 0 });
+      }
+      const data = sourcePerformanceMap.get(src)!;
+      data.leads++;
+      const s = l.status ? l.status.toLowerCase() : "";
+      if (s === "contacted") data.contacted++;
+      else if (s === "interested") data.interested++;
+      else if (s === "converted") data.converted++;
+    });
+
+    const sourcePerformance = Array.from(sourcePerformanceMap.entries()).map(([sourceName, data]) => {
+      const rate = data.leads > 0 ? parseFloat(((data.converted / data.leads) * 100).toFixed(1)) : 0;
+      return {
+        source: sourceName,
+        leads: data.leads,
+        contacted: data.contacted,
+        interested: data.interested,
+        converted: data.converted,
+        conversionRate: rate
+      };
+    }).sort((a, b) => b.leads - a.leads);
+
+    // 8. Course Performance
+    const coursePerformanceMap = new Map<string, { leads: number; interested: number; followUps: number; converted: number }>();
+    filteredLeads.forEach(l => {
+      const crs = l.course || "Others";
+      if (!coursePerformanceMap.has(crs)) {
+        coursePerformanceMap.set(crs, { leads: 0, interested: 0, followUps: 0, converted: 0 });
+      }
+      const data = coursePerformanceMap.get(crs)!;
+      data.leads++;
+      const s = l.status ? l.status.toLowerCase() : "";
+      if (s === "interested") data.interested++;
+      else if (s === "follow up" || s === "in progress") data.followUps++;
+      else if (s === "converted") data.converted++;
+    });
+
+    const coursePerformance = Array.from(coursePerformanceMap.entries()).map(([courseName, data]) => {
+      const rate = data.leads > 0 ? parseFloat(((data.converted / data.leads) * 100).toFixed(1)) : 0;
+      return {
+        course: courseName,
+        leads: data.leads,
+        interested: data.interested,
+        followUps: data.followUps,
+        converted: data.converted,
+        conversionRate: rate
+      };
+    }).sort((a, b) => {
+      if (b.converted !== a.converted) return b.converted - a.converted;
+      return b.conversionRate - a.conversionRate;
+    });
+
+    // 9. Call Performance
+    let totalCalls = filteredCalls.length;
+    let callAnswered = 0;
+    let callMissed = 0;
+    let callNoAnswer = 0;
+    let callBusy = 0;
+    let callCallBack = 0;
+    let callInterested = 0;
+    let callNotInterested = 0;
+
+    filteredCalls.forEach(c => {
+      const o = c.outcome ? c.outcome.toLowerCase() : "";
+      if (o === "answered") callAnswered++;
+      else if (o === "missed") callMissed++;
+      else if (o === "no answer" || o === "ringing / no ans" || o === "ringing") callNoAnswer++;
+      else if (o === "busy") callBusy++;
+      else if (o === "call back") callCallBack++;
+      else if (o === "interested") callInterested++;
+      else if (o === "not interested") callNotInterested++;
+    });
+
+    // 10. Follow-Up Performance
+    const now = new Date();
+    let totalFollowUps = filteredFollowUps.length;
+    let followUpPending = 0;
+    let followUpUpcoming = 0;
+    let followUpCompleted = 0;
+    let followUpOverdue = 0;
+
+    filteredFollowUps.forEach(f => {
+      const sched = f.scheduled_at ? new Date(f.scheduled_at) : null;
+      let s = f.status || "Pending";
+      if (s === "Pending" && sched && sched < now) {
+        s = "Overdue";
+      }
+
+      if (s === "Completed") followUpCompleted++;
+      else if (s === "Overdue") followUpOverdue++;
+      else if (s === "Upcoming") followUpUpcoming++;
+      else followUpPending++;
+    });
+
+    const followUpCompletionRate = totalFollowUps > 0 ? parseFloat(((followUpCompleted / totalFollowUps) * 100).toFixed(1)) : 0;
+
+    const followUpsByChannelMap = new Map<string, number>();
+    filteredFollowUps.forEach(f => {
+      const ch = f.type || "Phone Call";
+      followUpsByChannelMap.set(ch, (followUpsByChannelMap.get(ch) || 0) + 1);
+    });
+    const followUpsByChannel = Array.from(followUpsByChannelMap.entries()).map(([channel, count]) => ({
+      channel,
+      count
+    }));
+
+    // 11. Telecaller Performance
+    const telecallerPerformance = activeTelecallers.map(tc => {
+      const tcLeads = rawLeads.filter(l => l.assigned_telecaller_id === tc.id && isDateInRange(l.created_at) && matchLeadFilters(l));
+      const tcConversions = rawLeads.filter(l => l.assigned_telecaller_id === tc.id && l.status === "Converted" && isDateInRange(l.last_contact || l.created_at) && matchLeadFilters(l));
+      const tcCalls = rawCalls.filter(c => c.telecaller_id === tc.id && isDateInRange(c.created_at));
+      const tcFollowUps = rawFollowUps.filter(f => f.assigned_to === tc.id && ["Pending", "Upcoming", "Overdue"].includes(f.status) && isDateInRange(f.scheduled_at));
+
+      const connectedCount = tcCalls.filter(c => c.outcome === "Answered" || c.outcome === "Interested").length;
+      const interestedCount = tcCalls.filter(c => c.outcome === "Interested").length;
+      const notInterestedCount = tcCalls.filter(c => c.outcome === "Not Interested").length;
+
+      const rate = tcLeads.length > 0 ? parseFloat(((tcConversions.length / tcLeads.length) * 100).toFixed(1)) : 0;
+
+      return {
+        id: tc.id,
+        name: tc.name || tc.email,
+        email: tc.email,
+        assignedLeads: tcLeads.length,
+        calls: tcCalls.length,
+        connectedCalls: connectedCount,
+        followUps: tcFollowUps.length,
+        interested: interestedCount,
+        notInterested: notInterestedCount,
+        conversions: tcConversions.length,
+        conversionRate: rate
+      };
+    }).sort((a, b) => b.conversions - a.conversions);
+
+    // 12. Daily Trends
+    let trendDays: Date[] = [];
+    if (hasDateRange) {
+      trendDays = daysInRange(dateFrom!, dateTo!);
+    } else {
+      const end = new Date();
+      const start = new Date();
+      start.setDate(end.getDate() - 6);
+      trendDays = daysInRange(start, end);
+    }
+
+    const trends = trendDays.map(d => {
+      const dStr = d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+      const dayLeads = filteredLeads.filter(l => {
+        const cDate = new Date(l.created_at);
+        return cDate.toDateString() === d.toDateString();
+      }).length;
+
+      const dayCalls = filteredCalls.filter(c => {
+        const cDate = new Date(c.created_at);
+        return cDate.toDateString() === d.toDateString();
+      }).length;
+
+      const dayConversions = filteredConversions.filter(l => {
+        const cDate = new Date(l.last_contact || l.created_at);
+        return cDate.toDateString() === d.toDateString();
+      }).length;
+
+      const dayFollowUps = filteredFollowUps.filter(f => {
+        const cDate = new Date(f.scheduled_at || f.created_at);
+        return cDate.toDateString() === d.toDateString();
+      }).length;
+
+      return {
+        day: dStr,
+        leads: dayLeads,
+        calls: dayCalls,
+        conversions: dayConversions,
+        followUps: dayFollowUps
+      };
+    });
+
+    // 13. At-Risk / Attention Section
+    const overdueList = filteredFollowUps.filter(f => {
+      const sched = f.scheduled_at ? new Date(f.scheduled_at) : null;
+      return f.status === "Pending" && sched && sched < now;
+    }).map(f => {
+      const l = leadMap.get(f.lead_id) || {};
+      const tc = tcMap.get(f.assigned_to) || {};
+      return {
+        leadId: f.lead_id,
+        leadName: l.name || "Student Lead",
+        phone: l.phone || "-",
+        telecallerName: tc.name || tc.email || "Unassigned",
+        scheduledAt: f.scheduled_at,
+        remarks: f.remarks || "No notes"
+      };
+    }).slice(0, 10);
+
+    const activeLeadIds = new Set<number>();
+    rawCalls.forEach(c => activeLeadIds.add(c.lead_id));
+    rawComms.forEach(c => activeLeadIds.add(c.lead_id));
+
+    const leadsWithoutActivity = filteredLeads.filter(l => !activeLeadIds.has(l.id)).map(l => {
+      const tc = tcMap.get(l.assigned_telecaller_id) || {};
+      return {
+        leadId: l.id,
+        leadName: l.name || "Student Lead",
+        phone: l.phone || "-",
+        telecallerName: tc.name || tc.email || "Unassigned",
+        createdAt: l.created_at
+      };
+    }).slice(0, 10);
+
+    const noAnsMap = new Map<number, number>();
+    rawCalls.forEach(c => {
+      const o = c.outcome ? c.outcome.toLowerCase() : "";
+      if (["no answer", "busy", "missed", "ringing / no ans"].includes(o)) {
+        noAnsMap.set(c.lead_id, (noAnsMap.get(c.lead_id) || 0) + 1);
+      }
+    });
+
+    const repeatedNoAnswer = filteredLeads.filter(l => (noAnsMap.get(l.id) || 0) >= 3).map(l => {
+      const tc = tcMap.get(l.assigned_telecaller_id) || {};
+      return {
+        leadId: l.id,
+        leadName: l.name || "Student Lead",
+        phone: l.phone || "-",
+        telecallerName: tc.name || tc.email || "Unassigned",
+        count: noAnsMap.get(l.id)
+      };
+    }).slice(0, 10);
+
+    const calledLeadIds = new Set<number>();
+    rawCalls.forEach(c => calledLeadIds.add(c.lead_id));
+
+    const uncontactedLeads = filteredLeads.filter(l => !calledLeadIds.has(l.id)).map(l => {
+      const tc = tcMap.get(l.assigned_telecaller_id) || {};
+      return {
+        leadId: l.id,
+        leadName: l.name || "Student Lead",
+        phone: l.phone || "-",
+        telecallerName: tc.name || tc.email || "Unassigned",
+        createdAt: l.created_at
+      };
+    }).slice(0, 10);
+
+    return {
+      success: true,
+      kpis: {
+        totalLeads,
+        newLeads,
+        contactedLeads,
+        interestedLeads,
+        followUpLeads,
+        convertedLeads,
+        notInterestedLeads,
+        conversionRate
+      },
+      funnel: {
+        new: funnelNew,
+        contacted: funnelContacted,
+        interested: funnelInterested,
+        converted: funnelConverted,
+        notInterested: notInterestedLeads,
+        contactedPct,
+        interestedPct,
+        convertedPct,
+        newToContactedDrop,
+        contactedToInterestedDrop,
+        interestedToConvertedDrop
+      },
+      sourcePerformance,
+      coursePerformance,
+      telecallerPerformance,
+      callPerformance: {
+        total: totalCalls,
+        answered: callAnswered,
+        missed: callMissed,
+        noAnswer: callNoAnswer,
+        busy: callBusy,
+        callBack: callCallBack,
+        interested: callInterested,
+        notInterested: callNotInterested
+      },
+      followUpPerformance: {
+        total: totalFollowUps,
+        pending: followUpPending,
+        upcoming: followUpUpcoming,
+        completed: followUpCompleted,
+        overdue: followUpOverdue,
+        completionRate: followUpCompletionRate,
+        channels: followUpsByChannel
+      },
+      trends,
+      attention: {
+        overdueFollowUps: overdueList,
+        leadsWithoutActivity,
+        repeatedNoAnswer,
+        uncontactedLeads
+      },
+      filterOptions: {
+        telecallers: activeTelecallers.map(t => ({ id: t.id, name: t.name || t.email })),
+        courses: Array.from(coursesSet).sort(),
+        sources: Array.from(sourcesSet).sort()
+      }
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      error: err.message || "Failed to load reporting data"
+    };
+  }
+}
+
+function daysInRange(start: Date, end: Date): Date[] {
+  const days: Date[] = [];
+  const cur = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+  const last = new Date(end.getFullYear(), end.getMonth(), end.getDate());
+  while (cur <= last) {
+    days.push(new Date(cur));
+    cur.setDate(cur.getDate() + 1);
+  }
+  return days;
+}
+

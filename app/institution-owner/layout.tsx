@@ -41,5 +41,9 @@ export default async function InstitutionOwnerLayout({
     console.warn("[Institute Owner Layout] Server auth check fallback to client:", e);
   }
 
-  return <RoleLayout userProfile={userProfile}>{children}</RoleLayout>;
+  return (
+    <div className="institution-owner-portal">
+      <RoleLayout userProfile={userProfile}>{children}</RoleLayout>
+    </div>
+  );
 }

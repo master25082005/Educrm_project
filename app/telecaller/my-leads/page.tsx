@@ -12,10 +12,13 @@ import {
   ThumbsUp,
   XCircle,
   Clock,
+  MessageSquare,
 } from "lucide-react";
+import { FaWhatsapp } from "react-icons/fa";
 import { cn } from "@/lib/utils/cn";
 import { supabase } from "@/lib/supabase";
 import { getMyLeads, updateLeadStatus, scheduleFollowUp } from "@/app/telecaller/actions";
+import CallModal from "@/components/telecaller/CallModal";
 
 // Inlined CSV Exporter utility
 const exportToCSV = (title: string, columns: { header: string; accessor: string }[], data: any[]) => {
@@ -45,12 +48,21 @@ export default function MyLeadsPage() {
 
   const [ownershipNotice, setOwnershipNotice] = useState<string | null>(null);
 
+  const [telecallerName, setTelecallerName] = useState("Telecaller");
+
+  // Call Modal States
+  const [isCallModalOpen, setIsCallModalOpen] = useState(false);
+  const [selectedLead, setSelectedLead] = useState<any>(null);
+
   const fetchLeads = async () => {
     try {
       setError(null);
       const res = await getMyLeads();
       if (res.success && res.leads) {
         setLeads(res.leads);
+        if (res.telecallerName) {
+          setTelecallerName(res.telecallerName);
+        }
         if (res.ownershipLimitationNotice) {
           setOwnershipNotice(res.ownershipLimitationNotice);
         } else {
@@ -86,6 +98,14 @@ export default function MyLeadsPage() {
   const triggerToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3000);
+  };
+
+  const handleWhatsAppOpen = (lead: any) => {
+    const cleanPhone = lead.phone.replace(/[\s\+\-()]/g, "");
+    const textTemplate = `Hi ${lead.name}, this is ${telecallerName} from Marzelet Institute of Technology. We received your enquiry regarding ${lead.course || ""}. How can I help you?`;
+    const encodedText = encodeURIComponent(textTemplate);
+    const waUrl = `https://wa.me/${cleanPhone}?text=${encodedText}`;
+    window.open(waUrl, "_blank");
   };
 
   const handleMoveToFollowUp = async (leadId: string, leadName: string, phone: string, course: string, source: string, email?: string) => {
@@ -168,6 +188,18 @@ export default function MyLeadsPage() {
           <span>{toastMessage}</span>
         </div>
       )}
+
+      {/* Call Modal */}
+      <CallModal
+        isOpen={isCallModalOpen}
+        onClose={() => setIsCallModalOpen(false)}
+        onSuccess={(msg) => {
+          triggerToast(msg);
+          fetchLeads();
+        }}
+        lead={selectedLead}
+      />
+
       {/* Sub-header */}
       <div className="flex items-center justify-between gap-3 shrink-0">
         <div>
@@ -305,14 +337,45 @@ export default function MyLeadsPage() {
                           </span>
                         </td>
                         <td className="py-2.5 px-3">
-                          <div className="flex items-center justify-center gap-1.5">
+                          <div className="flex items-center justify-center gap-1">
+                            {/* Call Button */}
                             <button
-                              onClick={() => triggerToast(`Dialing ${lead.name}...`)}
+                              onClick={() => {
+                                setSelectedLead({
+                                  id: lead.id,
+                                  name: lead.name,
+                                  phone: lead.phone,
+                                  email: lead.email || "",
+                                  course: lead.course || "",
+                                  status: lead.status || "",
+                                });
+                                setIsCallModalOpen(true);
+                              }}
                               title="Call Lead"
                               className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 transition-colors cursor-pointer"
                             >
                               <Phone className="w-3.5 h-3.5 fill-emerald-600/10" />
                             </button>
+
+                            {/* WhatsApp Action Button */}
+                            <button
+                              onClick={() => handleWhatsAppOpen(lead)}
+                              title="Open WhatsApp Template"
+                              className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 transition-colors cursor-pointer"
+                            >
+                              <FaWhatsapp className="w-3.5 h-3.5" />
+                            </button>
+
+                            {/* Internal Messages Action Button */}
+                            <button
+                              onClick={() => router.push(`/telecaller/messages?leadId=${lead.id}`)}
+                              title="Lead Communication Notes"
+                              className="p-1.5 rounded-lg text-indigo-600 hover:bg-indigo-50 transition-colors cursor-pointer"
+                            >
+                              <MessageSquare className="w-3.5 h-3.5" />
+                            </button>
+
+                            {/* Follow-up callback Button */}
                             {(lead.status !== "Follow up" && lead.status !== "Contacted") && (
                               <button
                                 onClick={() => handleMoveToFollowUp(lead.id, lead.name, lead.phone, lead.course, lead.source, lead.email)}
@@ -329,7 +392,7 @@ export default function MyLeadsPage() {
                     ))
                   ) : (
                     <tr>
-                      <td colSpan={5} className="py-8 text-center text-slate-400 font-bold">
+                      <td colSpan={5} className="py-8 text-center text-slate-450 font-bold">
                         No leads found matching selected filters.
                       </td>
                     </tr>

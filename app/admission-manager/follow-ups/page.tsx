@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import PageHeader from "@/components/ui/PageHeader";
 import EduSelect from "@/components/ui/EduSelect";
@@ -38,47 +38,57 @@ import {
   Trash2,
   AlertCircle,
   Info,
-  MoreHorizontal
+  MoreHorizontal,
+  PhoneCall,
+  ArrowLeft,
+  RefreshCw
 } from "lucide-react";
 import { PieChart, Pie, Cell, ResponsiveContainer } from "recharts";
+import {
+  getAdmissionManagerFollowUps,
+  getFollowUpDetailsForAdmissionManager,
+  updateFollowUpForAdmissionManager,
+} from "@/app/admission-manager/actions";
 
+// Canonical FollowUp shape used throughout this page
 interface FollowUp {
   id: string;
   lead_id?: number | null;
-  name: string;
-  email: string;
-  phone: string;
-  type: "Phone Call" | "Email" | "WhatsApp" | "SMS";
+  assigned_to?: string | null;
+  telecallerName: string;
+  // lead fields
+  leadName: string;
+  leadPhone: string;
+  leadEmail: string;
+  leadCourse: string;
+  leadSource: string;
+  leadStatus: string;
+  // follow-up fields
+  type: string;
+  status: string;
+  scheduled_at?: string | null;
+  scheduledDate: string;
+  scheduledTime: string;
+  remarks: string;
+  created_at?: string;
+  // computed display helpers
+  name: string;    // alias of leadName for backward compat
+  email: string;   // alias of leadEmail
+  phone: string;   // alias of leadPhone
+  course: string;  // alias of leadCourse
+  date: string;    // alias of scheduledDate
+  time: string;    // alias of scheduledTime
   relatedTo: string;
-  course: string;
-  date: string;
-  time: string;
-  status: "Completed" | "Pending" | "Overdue" | "Upcoming";
-  assignedTo: string;
+  assignedTo: string; // alias of telecallerName
   avatar: string;
   staffAvatar: string;
-  remarks?: string;
 }
+
+interface TelecallerOption { id: string; name: string; email: string; status: string; }
 
 import { supabase } from "@/lib/supabaseClient";
 
-interface FollowUp {
-  id: string;
-  lead_id?: number | null;
-  name: string;
-  email: string;
-  phone: string;
-  type: "Phone Call" | "Email" | "WhatsApp" | "SMS";
-  relatedTo: string;
-  course: string;
-  date: string;
-  time: string;
-  status: "Completed" | "Pending" | "Overdue" | "Upcoming";
-  assignedTo: string;
-  avatar: string;
-  staffAvatar: string;
-  remarks?: string;
-}
+// (FollowUp interface is defined above — no duplicate needed)
 
 export default function FollowUpsPage() {
   const router = useRouter();
@@ -90,6 +100,19 @@ export default function FollowUpsPage() {
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState<"list" | "add">("list");
   const [isImportOpen, setIsImportOpen] = useState(false);
+
+  // Live KPI data from server actions
+  const [kpis, setKpis] = useState({ total: 0, pending: 0, pendingToday: 0, upcoming: 0, completed: 0, overdue: 0 });
+  const [kpisLoading, setKpisLoading] = useState(true);
+  // Dynamic telecallers from public.users
+  const [telecallers, setTelecallers] = useState<TelecallerOption[]>([]);
+  // Date range from sessionStorage
+  const [dateRange, setDateRange] = useState<{ from: string; to: string } | undefined>(undefined);
+  // Detail panel state
+  const [detailItem, setDetailItem] = useState<any>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  // Edit state
+  const [editSaving, setEditSaving] = useState(false);
 
   const followUpFields: FieldDefinition[] = [
     { key: "name", label: "Prospect Name", required: true },
@@ -104,92 +127,47 @@ export default function FollowUpsPage() {
     { key: "assignedTo", label: "Assigned Counsellor", defaultValue: "Neha Sharma" }
   ];
 
-  const fetchFollowUps = async () => {
+  // Server-action-driven data loader
+  const loadFollowUps = useCallback(async (dr?: { from: string; to: string }) => {
+    setLoading(true);
+    setKpisLoading(true);
     try {
-      setLoading(true);
-      const { data, error } = await supabase
-        .from("follow_ups")
-        .select(`
-          *,
-          leads (
-            id,
-            name,
-            email,
-            phone,
-            course,
-            source,
-            status,
-            counsellor
-          )
-        `)
-        .order("created_at", { ascending: false });
-
-      if (error) {
-        console.warn("Primary query notice, falling back to flat query:", error);
-        const { data: flatData } = await supabase.from("follow_ups").select("*").order("created_at", { ascending: false });
-        if (flatData) {
-          const mappedFlat: FollowUp[] = flatData.map((row: any) => ({
-            id: row.id,
-            lead_id: row.lead_id,
-            name: row.name || "Student Lead",
-            email: row.email || "-",
-            phone: row.phone || "-",
-            type: row.type || "Phone Call",
-            relatedTo: row.related_to || `ADM-${row.id.toString().substring(0, 8)}`,
-            course: row.course || "B.Tech (CSE)",
-            date: row.date || "Today",
-            time: row.time || "10:00 AM",
-            status: row.status || "Pending",
-            assignedTo: row.assigned_to || "Neha Sharma",
-            avatar: row.name ? row.name[0].toUpperCase() : "S",
-            staffAvatar: row.assigned_to ? row.assigned_to.split(" ").map((n: string) => n[0]).join("").toUpperCase() : "NS",
-            remarks: row.remarks || ""
-          }));
-          setFollowUps(mappedFlat);
-          return;
-        }
-      }
-
-      if (data) {
-        const mapped: FollowUp[] = data.map((row: any) => {
-          const leadObj = Array.isArray(row.leads) ? row.leads[0] : row.leads;
-          const studentName = row.name || leadObj?.name || (row.lead_id ? `Lead #${row.lead_id}` : "Student Lead");
-          const studentEmail = row.email || leadObj?.email || "-";
-          const studentPhone = row.phone || leadObj?.phone || "-";
-          const course = row.course || leadObj?.course || "B.Tech (CSE)";
-          const relatedTo = row.related_to || (row.lead_id ? `ADM-2026-00${row.lead_id}` : `FU-${row.id.toString().substring(0, 8)}`);
-          const assignedTo = row.assigned_to || leadObj?.counsellor || "Neha Sharma";
-
-          const schedDate = row.scheduled_at ? new Date(row.scheduled_at) : (row.date ? new Date(row.date) : new Date(row.created_at));
-          const dateStr = isNaN(schedDate.getTime()) ? (row.date || "Today") : schedDate.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
-          const timeStr = isNaN(schedDate.getTime()) ? (row.time || "10:00 AM") : schedDate.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
-
-          return {
-            id: row.id,
-            lead_id: row.lead_id,
-            name: studentName,
-            email: studentEmail,
-            phone: studentPhone,
-            type: (row.type === "WhatsApp" || row.type === "Email" || row.type === "SMS") ? row.type : "Phone Call",
-            relatedTo: relatedTo,
-            course: course,
-            date: dateStr,
-            time: timeStr,
-            status: row.status || "Pending",
-            assignedTo: assignedTo,
-            avatar: studentName ? studentName[0].toUpperCase() : "S",
-            staffAvatar: assignedTo.split(" ").map((n: string) => n[0]).join("").toUpperCase(),
-            remarks: row.remarks || ""
-          };
-        });
+      const result = await getAdmissionManagerFollowUps({
+        dateRange: dr,
+        // status/channel/telecaller filters are applied client-side after load for instant UX
+      });
+      if (result.success && result.followUps) {
+        // Map server response shape to FollowUp display shape
+        const mapped: FollowUp[] = result.followUps.map((fu: any) => ({
+          ...fu,
+          name: fu.leadName,
+          email: fu.leadEmail,
+          phone: fu.leadPhone,
+          course: fu.leadCourse,
+          date: fu.scheduledDate,
+          time: fu.scheduledTime,
+          relatedTo: fu.lead_id ? `ADM-${fu.lead_id}` : fu.id,
+          assignedTo: fu.telecallerName,
+          avatar: fu.leadName ? fu.leadName[0].toUpperCase() : "S",
+          staffAvatar: fu.telecallerName
+            ? fu.telecallerName.split(" ").map((n: string) => n[0]).join("").toUpperCase()
+            : "TC",
+        }));
         setFollowUps(mapped);
+        setKpis(result.kpis);
+        if (result.telecallers?.length) {
+          setTelecallers(result.telecallers);
+        }
+      } else if (!result.success) {
+        console.warn("[FollowUpsPage] Server action error:", result.error);
       }
     } catch (err: any) {
-      console.error("Error fetching follow-ups:", err.message);
+      console.error("Error loading follow-ups:", err.message);
     } finally {
       setLoading(false);
+      setKpisLoading(false);
     }
-  };
+  }, []);
 
   const handleImportFollowUps = async (data: any[]) => {
     const newFollowUps = data.map((item, idx) => ({
@@ -366,10 +344,11 @@ export default function FollowUpsPage() {
   // Table Filters
   const [statusFilter, setStatusFilter] = useState("All");
   const [typeFilter, setTypeFilter] = useState("All");
+  // Telecaller filter stores telecaller UUID (assigned_to)
   const [assignedFilter, setAssignedFilter] = useState("All");
 
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(5); // Default 5 items per page — 5 visible rows
+  const [pageSize, setPageSize] = useState(10);
   const [isMounted, setIsMounted] = useState(false);
   const [showFilterPanel, setShowFilterPanel] = useState(false);
 
@@ -388,13 +367,9 @@ export default function FollowUpsPage() {
   const handleTableSearchChange = (val: string) => {
     setTableSearch(val);
     setCurrentPage(1);
-    
     const params = new URLSearchParams(window.location.search);
-    if (val) {
-      params.set("search", val);
-    } else {
-      params.delete("search");
-    }
+    if (val) params.set("search", val);
+    else params.delete("search");
     router.replace(`${pathname}?${params.toString()}`);
   };
 
@@ -404,30 +379,61 @@ export default function FollowUpsPage() {
     setToast({ id: Date.now(), message, type });
   };
 
+  // Load detail panel for a follow-up
+  const loadDetail = useCallback(async (fuId: string) => {
+    setDetailLoading(true);
+    try {
+      const result = await getFollowUpDetailsForAdmissionManager(fuId);
+      if (result.success) {
+        setDetailItem(result);
+      } else {
+        addToast(result.error || "Failed to load details", "error");
+      }
+    } catch (err: any) {
+      addToast("Failed to load details", "error");
+    } finally {
+      setDetailLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     setIsMounted(true);
-    fetchFollowUps();
 
+    // Read initial date range from sessionStorage
+    const readDateRange = () => {
+      try {
+        const f = sessionStorage.getItem("role_layout_start_date");
+        const t = sessionStorage.getItem("role_layout_end_date");
+        if (f && t && f !== "" && t !== "") return { from: f, to: t };
+      } catch {}
+      return undefined;
+    };
+    const initialRange = readDateRange();
+    setDateRange(initialRange);
+    loadFollowUps(initialRange);
+
+    // Poll sessionStorage for date range changes every 2s
+    const drInterval = setInterval(() => {
+      const newRange = readDateRange();
+      setDateRange(prev => {
+        if (JSON.stringify(prev) !== JSON.stringify(newRange)) {
+          loadFollowUps(newRange);
+          return newRange;
+        }
+        return prev;
+      });
+    }, 2000);
+
+    // Realtime subscriptions
     const channel = supabase
       .channel("realtime-admission-followups")
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "follow_ups" },
-        () => {
-          fetchFollowUps();
-        }
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "leads" },
-        () => {
-          fetchFollowUps();
-        }
-      )
+      .on("postgres_changes", { event: "*", schema: "public", table: "follow_ups" }, () => loadFollowUps(readDateRange()))
+      .on("postgres_changes", { event: "*", schema: "public", table: "leads" }, () => loadFollowUps(readDateRange()))
       .subscribe();
 
     return () => {
       supabase.removeChannel(channel);
+      clearInterval(drInterval);
     };
   }, []);
 
@@ -653,16 +659,9 @@ export default function FollowUpsPage() {
   //   seteditcard(false);
   // };
 
-  // KPI calculations
-  const stats = useMemo(() => {
-    const total = followUps.length;
-    const completed = followUps.filter(f => f.status === "Completed").length;
-    const pending = followUps.filter(f => f.status === "Pending").length;
-    const overdue = followUps.filter(f => f.status === "Overdue").length;
-    const upcoming = followUps.filter(f => f.status === "Upcoming").length;
-
-    return { total, completed, pending, overdue, upcoming };
-  }, [followUps]);
+  // KPI data comes from server action (kpis state)
+  // Keep stats as an alias for backward compat with the pie chart
+  const stats = useMemo(() => kpis, [kpis]);
 
   // Dynamic Follow Ups by Type
   const typeCounts = useMemo(() => {
@@ -685,29 +684,27 @@ export default function FollowUpsPage() {
     return list.slice(0, 3);
   }, [followUps]);
 
-  // Filter application
+  // Client-side filter: status, type, telecaller UUID, search
   const filteredFollowUps = useMemo(() => {
     return followUps.filter((item) => {
-      // Status
       if (statusFilter !== "All" && item.status !== statusFilter) return false;
-      // Type
       if (typeFilter !== "All" && item.type !== typeFilter) return false;
-      // Assigned To
-      if (assignedFilter !== "All" && item.assignedTo !== assignedFilter) return false;
-      // Search Query
-      if (searchQuery) {
-        const q = searchQuery.toLowerCase();
-        const matchesSearch =
-          item.name.toLowerCase().includes(q) ||
-          item.email.toLowerCase().includes(q) ||
-          item.phone.includes(q) ||
-          item.id.toLowerCase().includes(q) ||
-          item.course.toLowerCase().includes(q);
-        if (!matchesSearch) return false;
+      // Use assigned_to UUID for telecaller filter (authoritative)
+      if (assignedFilter !== "All" && item.assigned_to !== assignedFilter) return false;
+      // Local search
+      const q = (tableSearch || searchQuery || "").toLowerCase();
+      if (q) {
+        const match =
+          item.leadName.toLowerCase().includes(q) ||
+          item.leadEmail.toLowerCase().includes(q) ||
+          item.leadPhone.includes(q) ||
+          item.leadCourse.toLowerCase().includes(q) ||
+          item.telecallerName.toLowerCase().includes(q);
+        if (!match) return false;
       }
       return true;
     });
-  }, [followUps, searchQuery, statusFilter, typeFilter, assignedFilter]);
+  }, [followUps, searchQuery, tableSearch, statusFilter, typeFilter, assignedFilter]);
 
   // Pagination
   const totalPages = Math.max(1, Math.ceil(filteredFollowUps.length / pageSize));
@@ -841,72 +838,30 @@ export default function FollowUpsPage() {
             className="py-3 mb-2"
           />
 
-          {/* KPI Summary Row (Horizontal Style with custom colored border hovers) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 flex-shrink-0">
-            {/* KPI 1: Total Follow Ups */}
-            <div 
-              className="bg-white border border-slate-200/60 rounded-2xl p-3.5 flex items-center justify-start gap-3 shadow-sm relative overflow-hidden transition-colors duration-200 hover:border-violet-400 min-h-[96px]"
-            >
-              <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 shadow-xs flex-shrink-0">
-                <Users className="w-5 h-5" />
+          {/* KPI Summary Row — database-driven from server actions */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 flex-shrink-0">
+            {[
+              { label: "Total", value: kpis.total, color: "violet", icon: <Users className="w-4.5 h-4.5" /> },
+              { label: "Pending Today", value: kpis.pendingToday, color: "orange", icon: <Calendar className="w-4.5 h-4.5" /> },
+              { label: "Pending", value: kpis.pending, color: "amber", icon: <Clock className="w-4.5 h-4.5" /> },
+              { label: "Upcoming", value: kpis.upcoming, color: "blue", icon: <TrendingUp className="w-4.5 h-4.5" /> },
+              { label: "Completed", value: kpis.completed, color: "emerald", icon: <UserCheck className="w-4.5 h-4.5" /> },
+              { label: "Overdue", value: kpis.overdue, color: "rose", icon: <AlertCircle className="w-4.5 h-4.5" /> },
+            ].map(({ label, value, color, icon }) => (
+              <div key={label} className={`bg-white border border-slate-200/60 rounded-2xl p-3.5 flex items-center gap-3 shadow-sm transition-colors hover:border-${color}-400 min-h-[80px]`}>
+                <div className={`w-9 h-9 rounded-xl bg-${color}-50 text-${color}-600 flex items-center justify-center border border-${color}-100/60 shadow-xs flex-shrink-0`}>
+                  {icon}
+                </div>
+                <div className="space-y-0.5">
+                  {kpisLoading ? (
+                    <span className="block w-10 h-4 bg-slate-100 animate-pulse rounded" />
+                  ) : (
+                    <span className="text-[18px] font-bold text-slate-800 block leading-tight">{value.toLocaleString()}</span>
+                  )}
+                  <span className="text-[11px] font-semibold text-slate-500 block">{label}</span>
+                </div>
               </div>
-              <div className="space-y-0.5">
-                <span className="text-[16px] font-semibold text-slate-800 block leading-tight">{stats.total.toLocaleString()}</span>
-                <span className="text-[13px] font-semibold text-slate-500 block">Total Follow Ups</span>
-              </div>
-            </div>
-
-            {/* KPI 2: Completed */}
-            <div 
-              className="bg-white border border-slate-200/60 rounded-2xl p-3.5 flex items-center justify-start gap-3 shadow-sm relative overflow-hidden transition-colors duration-200 hover:border-emerald-400 min-h-[96px]"
-            >
-              <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 shadow-xs flex-shrink-0">
-                <UserCheck className="w-5 h-5" />
-              </div>
-              <div className="space-y-0.5">
-                <span className="text-[16px] font-semibold text-slate-800 block leading-tight">{stats.completed.toLocaleString()}</span>
-                <span className="text-[13px] font-semibold text-slate-500 block">Completed</span>
-              </div>
-            </div>
-
-            {/* KPI 3: Pending */}
-            <div 
-              className="bg-white border border-slate-200/60 rounded-2xl p-3.5 flex items-center justify-start gap-3 shadow-sm relative overflow-hidden transition-colors duration-200 hover:border-amber-400 min-h-[96px]"
-            >
-              <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100/60 shadow-xs flex-shrink-0">
-                <Calendar className="w-5 h-5" />
-              </div>
-              <div className="space-y-0.5">
-                <span className="text-[16px] font-semibold text-slate-800 block leading-tight">{stats.pending.toLocaleString()}</span>
-                <span className="text-[13px] font-semibold text-slate-500 block">Pending</span>
-              </div>
-            </div>
-
-            {/* KPI 4: Overdue */}
-            <div 
-              className="bg-white border border-slate-200/60 rounded-2xl p-3.5 flex items-center justify-start gap-3 shadow-sm relative overflow-hidden transition-colors duration-200 hover:border-rose-400 min-h-[96px]"
-            >
-              <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center border border-rose-100/60 shadow-xs flex-shrink-0">
-                <AlertCircle className="w-5 h-5" />
-              </div>
-              <div className="space-y-0.5">
-                <span className="text-[16px] font-semibold text-slate-800 block leading-tight">{stats.overdue.toLocaleString()}</span>
-                <span className="text-[13px] font-semibold text-slate-500 block">Overdue</span>
-              </div>
-            </div>
-
-            {/* KPI 5: Upcoming */}
-            <div 
-              className="bg-white border border-slate-200/60 rounded-2xl p-3.5 flex items-center justify-start gap-3 shadow-sm relative overflow-hidden transition-colors duration-200 hover:border-blue-400 min-h-[96px]"
-            >
-              <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 shadow-xs flex-shrink-0">
-                <TrendingUp className="w-5 h-5" />
-              </div>
-              <div className="space-y-0.5">
-                <span className="text-[16px] font-semibold text-slate-800 block leading-tight">{stats.upcoming.toLocaleString()}</span>
-                <span className="text-[13px] font-semibold text-slate-500 block">Upcoming</span>
-              </div>
-            </div>
+            ))}
           </div>
 
           {/* FULL-WIDTH CONTENT PANEL */}
@@ -968,19 +923,16 @@ export default function FollowUpsPage() {
                     className="w-[150px] flex-shrink-0"
                   />
 
-                  {/* Assigned To Filter */}
+                  {/* Telecaller Filter — dynamic from public.users, filters by assigned_to UUID */}
                   <EduSelect
                     value={assignedFilter}
                     onChange={(val) => { setAssignedFilter(val); setCurrentPage(1); }}
                     options={[
-                      { value: "All", label: "All Staff" },
-                      { value: "Neha Sharma", label: "Neha Sharma" },
-                      { value: "Rahul Verma", label: "Rahul Verma" },
-                      { value: "Pooja Mehta", label: "Pooja Mehta" },
-                      { value: "Vikram Patel", label: "Vikram Patel" }
+                      { value: "All", label: "All Telecallers" },
+                      ...telecallers.map((tc) => ({ value: tc.id, label: tc.name || tc.email }))
                     ]}
-                    placeholder="All Staff"
-                    className="w-[160px] flex-shrink-0"
+                    placeholder="All Telecallers"
+                    className="w-[180px] flex-shrink-0"
                   />
 
                   {/* Result Count (shrink-0) */}
@@ -1015,8 +967,9 @@ export default function FollowUpsPage() {
                         </tr>
                       ) : (
                         paginatedFollowUps.map((item) => (
-                          <tr 
-                            key={item.id} 
+                          <tr
+                            key={item.id}
+                            onClick={() => { setViewPopupItem(item); loadDetail(item.id); }}
                             className="hover:bg-[#F8FAFC] text-slate-655 transition-colors duration-150 text-[13px] cursor-pointer">
                             <td className="py-3.5 px-5 font-semibold text-slate-800">
                               {item.id}
@@ -1095,8 +1048,8 @@ export default function FollowUpsPage() {
                                           try {
                                             const { error } = await supabase.from("follow_ups").delete().eq("id", item.id);
                                             if (error) throw error;
-                                            setFollowUps((prev) => prev.filter((f) => f.id !== item.id));
                                             addToast("Follow up deleted!", "success");
+                                            await loadFollowUps(dateRange);
                                           } catch (err: any) {
                                             addToast(`Error deleting follow up: ${err.message}`, "error");
                                           }
@@ -1696,12 +1649,70 @@ export default function FollowUpsPage() {
                   {viewPopupItem.remarks || "No conversation summary notes added yet."}
                 </p>
               </div>
+
+              {/* Activity Timeline from server action */}
+              {detailLoading ? (
+                <div className="flex items-center justify-center py-8">
+                  <RefreshCw className="w-5 h-5 text-[#613AF5] animate-spin" />
+                  <span className="ml-2 text-[12px] text-slate-500 font-semibold">Loading history...</span>
+                </div>
+              ) : detailItem?.timeline && detailItem.timeline.length > 0 ? (
+                <div className="bg-slate-50/30 p-4 rounded-xl border border-slate-100 space-y-3">
+                  <h5 className="text-[11px] font-extrabold text-[#613AF5] uppercase tracking-wider">Activity History</h5>
+                  <div className="space-y-2 max-h-[180px] overflow-y-auto">
+                    {detailItem.timeline.map((act: any) => (
+                      <div key={act.id} className="flex gap-3 p-2.5 bg-white rounded-lg border border-slate-100">
+                        <div className={`w-7 h-7 rounded-full flex-shrink-0 flex items-center justify-center text-[10px] font-bold ${
+                          act.kind === "call" ? "bg-blue-50 text-blue-600 border border-blue-100" :
+                          act.kind === "comm" ? "bg-emerald-50 text-emerald-600 border border-emerald-100" :
+                          "bg-violet-50 text-violet-600 border border-violet-100"
+                        }`}>
+                          {act.kind === "call" ? <Phone className="w-3 h-3" /> : act.kind === "comm" ? <MessageSquare className="w-3 h-3" /> : <Calendar className="w-3 h-3" />}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-[11px] font-bold text-slate-700 capitalize">{act.kind === "call" ? "Call" : act.kind === "comm" ? "Message" : "Follow Up"}</span>
+                            <span className="text-[10px] font-semibold text-slate-400">{act.type}</span>
+                            <span className="text-[10px] text-slate-400 ml-auto">{new Date(act.time).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</span>
+                          </div>
+                          {act.remarks && <p className="text-[11px] text-slate-500 mt-0.5 truncate">{act.remarks}</p>}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
             </div>
             {/* Footer */}
-            <div className="bg-slate-50 border-t border-slate-100 px-6 py-4 flex justify-end flex-shrink-0">
-              <button onClick={() => setViewPopupItem(null)} className="h-10 px-5 bg-slate-200 hover:bg-slate-300 text-slate-700 font-semibold rounded-xl cursor-pointer transition-colors text-[13px] active:scale-95">
-                Close
+            <div className="bg-slate-50 border-t border-slate-100 px-6 py-4 flex items-center justify-between flex-shrink-0">
+              <button
+                onClick={async () => {
+                  const result = await updateFollowUpForAdmissionManager(viewPopupItem.id, { status: "Completed" });
+                  if (result.success) {
+                    addToast("Marked as Completed", "success");
+                    await loadFollowUps(dateRange);
+                    setViewPopupItem(null);
+                    setDetailItem(null);
+                  } else {
+                    addToast(result.error || "Failed", "error");
+                  }
+                }}
+                disabled={viewPopupItem.status === "Completed"}
+                className="h-10 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl cursor-pointer transition-colors text-[12px] active:scale-95 flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <Check className="w-3.5 h-3.5" /> Mark Complete
               </button>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => { setEditPopupItem({ ...viewPopupItem }); setViewPopupItem(null); }}
+                  className="h-10 px-4 border border-[#613AF5]/30 bg-violet-50 hover:bg-violet-100 text-[#613AF5] font-semibold rounded-xl cursor-pointer transition-colors text-[12px] active:scale-95"
+                >
+                  Edit
+                </button>
+                <button onClick={() => { setViewPopupItem(null); setDetailItem(null); }} className="h-10 px-5 bg-slate-200 hover:bg-slate-300 text-slate-700 font-semibold rounded-xl cursor-pointer transition-colors text-[13px] active:scale-95">
+                  Close
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -1724,83 +1735,41 @@ export default function FollowUpsPage() {
             {/* Content (Scrollable form) */}
             <form onSubmit={async (e) => {
               e.preventDefault();
+              if (editSaving) return;
+              setEditSaving(true);
               try {
-                // Determine lead ID
-                let leadId = editPopupItem.lead_id;
-                if (!leadId) {
-                  // Search lead
-                  const { data: existingLeads } = await supabase
-                    .from("leads")
-                    .select("id")
-                    .or(`email.eq.${editPopupItem.email.trim()},phone.eq.${editPopupItem.phone.trim()}`)
-                    .limit(1);
-
-                  if (existingLeads && existingLeads.length > 0) {
-                    leadId = existingLeads[0].id;
-                  } else {
-                    const { data: newLead } = await supabase
-                      .from("leads")
-                      .insert({
-                        name: editPopupItem.name.trim(),
-                        email: editPopupItem.email.trim(),
-                        phone: editPopupItem.phone.trim(),
-                        course: editPopupItem.course,
-                        counsellor: editPopupItem.assignedTo,
-                        status: "Follow up"
-                      })
-                      .select("id")
-                      .single();
-
-                    if (newLead) leadId = newLead.id;
-                  }
+                // Build scheduled_at from date + time fields
+                let scheduledAt: string | undefined;
+                const rawDate = editPopupItem.date;
+                const rawTime = editPopupItem.time;
+                // Try to parse display strings back to ISO
+                if (editPopupItem.scheduled_at) {
+                  // Use original if user hasn't changed date/time fields
+                  scheduledAt = editPopupItem.scheduled_at;
                 }
-
-                // Update lead details
-                if (leadId) {
-                  await supabase
-                    .from("leads")
-                    .update({
-                      name: editPopupItem.name.trim(),
-                      email: editPopupItem.email.trim(),
-                      phone: editPopupItem.phone.trim(),
-                      course: editPopupItem.course,
-                      counsellor: editPopupItem.assignedTo
-                    })
-                    .eq("id", leadId);
-                }
-
-                // Combine date & time into scheduled_at timestamptz
-                let finalScheduledAt = new Date().toISOString();
-                const combined = `${editPopupItem.date} ${editPopupItem.time}`;
-                const parsedDateObj = new Date(combined);
+                // If user has typed into date/time fields, attempt to re-parse
+                const combinedStr = `${rawDate} ${rawTime}`;
+                const parsedDateObj = new Date(combinedStr);
                 if (!isNaN(parsedDateObj.getTime())) {
-                  finalScheduledAt = parsedDateObj.toISOString();
-                } else {
-                  const parsedOnlyDate = new Date(editPopupItem.date);
-                  if (!isNaN(parsedOnlyDate.getTime())) {
-                    finalScheduledAt = parsedOnlyDate.toISOString();
-                  }
+                  scheduledAt = parsedDateObj.toISOString();
                 }
 
-                // Update follow_up record
-                const { error: followUpErr } = await supabase
-                  .from("follow_ups")
-                  .update({
-                    lead_id: leadId,
-                    type: editPopupItem.type,
-                    status: editPopupItem.status,
-                    scheduled_at: finalScheduledAt,
-                    remarks: (editPopupItem.remarks || "").trim()
-                  })
-                  .eq("id", editPopupItem.id);
+                const result = await updateFollowUpForAdmissionManager(editPopupItem.id, {
+                  status: editPopupItem.status,
+                  type: editPopupItem.type,
+                  scheduled_at: scheduledAt,
+                  remarks: editPopupItem.remarks || "",
+                });
 
-                if (followUpErr) throw followUpErr;
-                addToast(`Follow Up details updated successfully!`, "success");
-                fetchFollowUps(); // Refresh table
+                if (!result.success) throw new Error(result.error || "Update failed");
+                addToast("Follow Up updated successfully!", "success");
+                await loadFollowUps(dateRange);
               } catch (err: any) {
-                addToast(`Error updating follow up: ${err.message}`, "error");
+                addToast(`Error: ${err.message}`, "error");
+              } finally {
+                setEditSaving(false);
+                setEditPopupItem(null);
               }
-              setEditPopupItem(null);
             }} className="p-6 space-y-6 overflow-y-auto max-h-[calc(85vh-120px)] text-[13px]">
               
               {/* Form Section 1: Lead Details */}
@@ -1952,8 +1921,8 @@ export default function FollowUpsPage() {
                 <button type="button" onClick={() => setEditPopupItem(null)} className="h-10 px-5 border border-slate-200 hover:bg-slate-150 text-slate-700 font-semibold rounded-xl cursor-pointer text-[13px] active:scale-95 bg-white transition-all">
                   Cancel
                 </button>
-                <button type="submit" className="h-10 px-6 bg-[#613AF5] hover:bg-[#4f2de8] text-white font-semibold rounded-xl cursor-pointer text-[13px] hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center justify-center">
-                  Save Changes
+                <button type="submit" disabled={editSaving} className="h-10 px-6 bg-[#613AF5] hover:bg-[#4f2de8] text-white font-semibold rounded-xl cursor-pointer text-[13px] hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center justify-center disabled:opacity-60 disabled:cursor-not-allowed gap-1.5">
+                  {editSaving ? <><RefreshCw className="w-3.5 h-3.5 animate-spin" /> Saving...</> : "Save Changes"}
                 </button>
               </div>
             </form>

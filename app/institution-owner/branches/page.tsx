@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import {
   Building,
@@ -9,33 +10,23 @@ import {
   IndianRupee,
   BarChart3,
   BookOpen,
-  FileUp,
   Download,
   Search,
-  SlidersHorizontal,
   Eye,
   Edit2,
-  MoreHorizontal,
+  MoreVertical,
   ChevronDown,
   Trash2,
   Building2,
   MapPin,
-  User,
-  Phone,
-  Mail,
-  Calendar,
   ChevronLeft,
   ChevronRight,
-  TrendingUp,
   X,
-  FileSpreadsheet,
-  CheckCircle,
-  HelpCircle
+  Save
 } from "lucide-react";
-import { detailedBranchesData, DetailedBranchItem } from "@/components/dashboard/mockData";
+import { DetailedBranchItem } from "@/components/dashboard/mockData";
 import { formatINR } from "@/lib/utils/formatCurrency";
 import { cn } from "@/lib/utils/cn";
-import BranchAnalytics from "@/modules/branches/components/BranchAnalytics";
 import { supabase } from "@/lib/supabase";
 
 export default function BranchesPage() {
@@ -105,6 +96,7 @@ export default function BranchesPage() {
   const [currentEditingBranch, setCurrentEditingBranch] = useState<DetailedBranchItem | null>(null);
   const [currentDeletingBranch, setCurrentDeletingBranch] = useState<DetailedBranchItem | null>(null);
   const [activeDropdownId, setActiveDropdownId] = useState<string | null>(null);
+  const [dropdownCoords, setDropdownCoords] = useState<{ top: number; left: number; openUpward: boolean } | null>(null);
 
   // Form states
   const [formData, setFormData] = useState({
@@ -120,13 +112,6 @@ export default function BranchesPage() {
     staff: 0,
     coursesCount: 0
   });
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  // Collect unique cities/locations for filters
-  const uniqueCities = Array.from(new Set(branches.map((b) => b.location)));
 
   // Filter logic
   const filteredBranches = branches.filter((b) => {
@@ -158,27 +143,17 @@ export default function BranchesPage() {
 
   // Paginated branches
   const totalItems = sortedBranches.length;
-  const totalPages = Math.ceil(totalItems / pageSize);
+  const totalPages = Math.ceil(totalItems / pageSize) || 1;
   const paginatedBranches = sortedBranches.slice(
     (currentPage - 1) * pageSize,
     currentPage * pageSize
   );
 
-  // Stats summaries (re-calculated dynamically)
+  // Stats summaries
   const totalBranches = branches.length;
-  const activeCount = branches.filter((b) => b.status === "Active").length;
   const totalStudents = branches.reduce((sum, b) => sum + b.students, 0);
   const totalAdmissions = branches.reduce((sum, b) => sum + b.admissions, 0);
   const totalRevenueSum = branches.reduce((sum, b) => sum + b.revenue, 0);
-  const totalStaffCount = branches.reduce((sum, b) => sum + b.staff, 0);
-
-  // Distribution chart data
-  const regionsCount = { North: 0, West: 0, South: 0, East: 0, Central: 0 };
-  branches.forEach((b) => {
-    if (regionsCount[b.region] !== undefined) {
-      regionsCount[b.region]++;
-    }
-  });
 
   const handleDownload = (data: any, fileName: string) => {
     const jsonString = `data:text/json;charset=utf-8,${encodeURIComponent(
@@ -251,375 +226,364 @@ export default function BranchesPage() {
     setCurrentDeletingBranch(null);
   };
 
+  const handleToggleActions = (e: React.MouseEvent<HTMLButtonElement>, branch: DetailedBranchItem) => {
+    e.stopPropagation();
+    if (activeDropdownId === branch.id) {
+      setActiveDropdownId(null);
+      setDropdownCoords(null);
+    } else {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const popoverHeight = 160; // Estimated popup height
+      const popoverWidth = 120;  // 7.5rem is 120px
+      const spaceBelow = window.innerHeight - rect.bottom - 12;
+      const spaceAbove = rect.top - 12;
+      const openUpward = spaceBelow < popoverHeight && spaceAbove > spaceBelow;
+      const top = openUpward ? rect.top - popoverHeight - 6 : rect.bottom + 6;
+      let left = rect.right - popoverWidth;
+      if (left < 12) left = 12;
+      if (left + popoverWidth > window.innerWidth - 12) left = window.innerWidth - popoverWidth - 12;
+      setDropdownCoords({ top, left, openUpward });
+      setActiveDropdownId(branch.id);
+    }
+  };
+
+  useEffect(() => {
+    if (activeDropdownId !== null) {
+      const handleClose = () => { setActiveDropdownId(null); setDropdownCoords(null); };
+      const handleKeyDown = (e: KeyboardEvent) => { if (e.key === "Escape") handleClose(); };
+      window.addEventListener("scroll", handleClose, true);
+      window.addEventListener("resize", handleClose);
+      window.addEventListener("keydown", handleKeyDown);
+      return () => {
+        window.removeEventListener("scroll", handleClose, true);
+        window.removeEventListener("resize", handleClose);
+        window.removeEventListener("keydown", handleKeyDown);
+      };
+    }
+  }, [activeDropdownId]);
+
+  const handlePageChange = (page: number) => {
+    if (page >= 1 && page <= totalPages) {
+      setCurrentPage(page);
+      setActiveDropdownId(null);
+      setDropdownCoords(null);
+    }
+  };
+
+  const renderPaginationLinks = () => {
+    const links: React.ReactNode[] = [];
+    if (totalPages <= 5) {
+      for (let i = 1; i <= totalPages; i++) {
+        links.push(
+          <button
+            key={i}
+            onClick={() => handlePageChange(i)}
+            className={`w-7 h-7 rounded-lg text-[11px] font-extrabold flex items-center justify-center cursor-pointer transition-colors ${
+              currentPage === i
+                ? "bg-violet-600 text-white shadow-md shadow-violet-100"
+                : "text-slate-500 hover:bg-slate-100"
+            }`}
+          >
+            {i}
+          </button>
+        );
+      }
+    } else {
+      for (let i = 1; i <= 3; i++) {
+        links.push(
+          <button
+            key={i}
+            onClick={() => handlePageChange(i)}
+            className={`w-7 h-7 rounded-lg text-[11px] font-extrabold flex items-center justify-center cursor-pointer transition-colors ${
+              currentPage === i
+                ? "bg-violet-600 text-white shadow-md shadow-violet-100"
+                : "text-slate-500 hover:bg-slate-100"
+            }`}
+          >
+            {i}
+          </button>
+        );
+      }
+      if (currentPage > 3 && currentPage < totalPages) {
+        links.push(<span key="ell1" className="text-slate-400 text-[10px] font-bold px-0.5">...</span>);
+        links.push(
+          <button
+            key={currentPage}
+            onClick={() => handlePageChange(currentPage)}
+            className="w-7 h-7 rounded-lg text-[11px] font-extrabold flex items-center justify-center bg-violet-600 text-white shadow-md shadow-violet-100 cursor-pointer"
+          >
+            {currentPage}
+          </button>
+        );
+      } else {
+        links.push(<span key="ell1" className="text-slate-400 text-[10px] font-bold px-0.5">...</span>);
+      }
+      links.push(
+        <button
+          key={totalPages}
+          onClick={() => handlePageChange(totalPages)}
+          className={`w-7 h-7 rounded-lg text-[11px] font-extrabold flex items-center justify-center cursor-pointer transition-colors ${
+            currentPage === totalPages
+              ? "bg-violet-600 text-white shadow-md shadow-violet-100"
+              : "text-slate-500 hover:bg-slate-100"
+          }`}
+        >
+          {totalPages}
+        </button>
+      );
+    }
+    return links;
+  };
+
+  if (!mounted) return null;
+
   return (
-    <div className="flex-1 flex flex-col gap-4 min-h-0 w-full font-sans">
+    <div className="flex-grow flex flex-col bg-slate-50/40 relative font-sans">
+      <div className="flex-grow p-4 flex flex-col space-y-4 w-full">
 
-      {/* 3-Column Layout Workspace */}
-      <div className="flex-1 flex flex-col lg:flex-row gap-4 min-h-0 w-full overflow-y-auto lg:overflow-hidden">
+        {/* Page Header */}
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 py-3 mb-2 text-left">
+          <div className="flex-1 min-w-0">
+            <nav aria-label="Breadcrumb" className="flex items-center gap-1 mb-1.5 flex-wrap">
+              <div className="flex items-center text-[10px] font-bold">
+                <Link href="/institution-owner/dashboard" className="text-[#613AF5] hover:text-[#4f2de8] transition-colors">Dashboard</Link>
+              </div>
+              <ChevronRight className="w-3 h-3 text-[#94A3B8] mx-0.5" />
+              <span className="text-[10px] font-bold text-[#64748B]">Branches</span>
+            </nav>
+            <h1 className="text-[20px] font-black text-[#07104d] tracking-tight leading-none">
+              Branches
+            </h1>
+            <p className="text-[12px] font-semibold text-[#64748B] mt-1.5">
+              Manage and monitor all your institute branches from one place.
+            </p>
+          </div>
+        </div>
 
-        {/* CENTER COLUMN: Central Dynamic Workspace */}
-        <div className="flex-1 flex flex-col min-h-0 min-w-0 gap-4">
-
-          {/* Dashboard Header */}
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shrink-0 bg-white p-4 rounded-2xl border border-slate-100 shadow-xs">
-            <div className="text-left">
-              <h2 className="text-[20px] font-bold text-slate-900 tracking-tight leading-tight">Branches</h2>
-              <p className="text-[12px] text-slate-500 mt-1 font-medium">
-                Manage and monitor all your institute branches from one place.
-              </p>
+        {/* 6 KPI Cards Row */}
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 flex-shrink-0">
+          {/* Card 1: Total Branches */}
+          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md">
+            <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 flex-shrink-0">
+              <Building className="w-4.5 h-4.5" />
+            </div>
+            <div>
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{totalBranches}</span>
+              <span className="text-[12px] font-semibold text-slate-500 block">Total Branches</span>
             </div>
           </div>
 
-          {/* KPI Summary Grid */}
-          <div className="grid grid-cols-6 gap-2.5 shrink-0 w-full">
-            {/* KPI 1 */}
-            <div className="bg-white rounded-xl border border-slate-100 shadow-3xs p-2.5 flex items-center gap-2 hover:shadow-2xs transition-all duration-200 min-w-0 overflow-hidden h-[74px]">
-              <div className="w-9 h-9 rounded-xl bg-blue-50 flex items-center justify-center text-blue-600 shrink-0 shadow-3xs">
-                <Building className="w-4.5 h-4.5" />
-              </div>
-              <div className="flex flex-col min-w-0 text-left gap-0.5 leading-none">
-                <span className="text-[11px] font-bold text-slate-400 truncate" title="Total Branches">Total Branches</span>
-                <span className="text-[15px] font-black text-slate-800 leading-tight">{totalBranches}</span>
-                <span className="text-[9.5px] text-slate-400 font-semibold truncate">of 15 branches</span>
-              </div>
+          {/* Card 2: Total Students */}
+          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-blue-300 hover:shadow-md">
+            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 flex-shrink-0">
+              <Users className="w-4.5 h-4.5" />
             </div>
-
-            {/* KPI 2 */}
-            <div className="bg-white rounded-xl border border-slate-100 shadow-3xs p-2.5 flex items-center gap-2 hover:shadow-2xs transition-all duration-200 min-w-0 overflow-hidden h-[74px]">
-              <div className="w-9 h-9 rounded-xl bg-emerald-50 flex items-center justify-center text-emerald-600 shrink-0 shadow-3xs">
-                <Users className="w-4.5 h-4.5" />
-              </div>
-              <div className="flex flex-col min-w-0 text-left gap-0.5 leading-none">
-                <span className="text-[11px] font-bold text-slate-400 truncate" title="Total Students">Total Students</span>
-                <span className="text-[15px] font-black text-slate-800 leading-tight">{totalStudents.toLocaleString()}</span>
-                <span className="text-[9.5px] text-[#22C55E] font-bold truncate">▲ 12.5%</span>
-              </div>
-            </div>
-
-            {/* KPI 3 */}
-            <div className="bg-white rounded-xl border border-slate-100 shadow-3xs p-2.5 flex items-center gap-2 hover:shadow-2xs transition-all duration-200 min-w-0 overflow-hidden h-[74px]">
-              <div className="w-9 h-9 rounded-xl bg-orange-50 flex items-center justify-center text-orange-600 shrink-0 shadow-3xs">
-                <Target className="w-4.5 h-4.5" />
-              </div>
-              <div className="flex flex-col min-w-0 text-left gap-0.5 leading-none">
-                <span className="text-[11px] font-bold text-slate-400 truncate" title="Total Admissions">Total Admissions</span>
-                <span className="text-[15px] font-black text-slate-800 leading-tight">{totalAdmissions.toLocaleString()}</span>
-                <span className="text-[9.5px] text-[#22C55E] font-bold truncate">▲ 15.8%</span>
-              </div>
-            </div>
-
-            {/* KPI 4 */}
-            <div className="bg-white rounded-xl border border-slate-100 shadow-3xs p-2.5 flex items-center gap-2 hover:shadow-2xs transition-all duration-200 min-w-0 overflow-hidden h-[74px]">
-              <div className="w-9 h-9 rounded-xl bg-blue-50 flex items-center justify-center text-blue-600 shrink-0 shadow-3xs">
-                <IndianRupee className="w-4.5 h-4.5" />
-              </div>
-              <div className="flex flex-col min-w-0 text-left gap-0.5 leading-none">
-                <span className="text-[11px] font-bold text-slate-400 truncate" title="Total Revenue">Total Revenue</span>
-                <span className="text-[15px] font-black text-slate-800 leading-tight">{formatINR(totalRevenueSum)}</span>
-                <span className="text-[9.5px] text-[#22C55E] font-bold truncate">▲ 18.6%</span>
-              </div>
-            </div>
-
-            {/* KPI 5 */}
-            <div className="bg-white rounded-xl border border-slate-100 shadow-3xs p-2.5 flex items-center gap-2 hover:shadow-2xs transition-all duration-200 min-w-0 overflow-hidden h-[74px]">
-              <div className="w-9 h-9 rounded-xl bg-pink-50 flex items-center justify-center text-pink-600 shrink-0 shadow-3xs">
-                <BarChart3 className="w-4.5 h-4.5" />
-              </div>
-              <div className="flex flex-col min-w-0 text-left gap-0.5 leading-none">
-                <span className="text-[11px] font-bold text-slate-400 truncate" title="Avg. Collection">Avg. Collection</span>
-                <div className="flex items-center gap-1 mt-0.5">
-                  <span className="text-[15px] font-black text-slate-800 leading-none">{`78%`}</span>
-                  <div className="w-6 bg-slate-150 rounded-full h-1 overflow-hidden shrink-0">
-                    <div className="bg-pink-500 h-1 rounded-full" style={{ width: "78%" }} />
-                  </div>
-                </div>
-                <span className="text-[9.5px] text-[#22C55E] font-bold truncate">▲ 8.3%</span>
-              </div>
-            </div>
-
-            {/* KPI 6 */}
-            <div className="bg-white rounded-xl border border-slate-100 shadow-3xs p-2.5 flex items-center gap-2 hover:shadow-2xs transition-all duration-200 min-w-0 overflow-hidden h-[74px]">
-              <div className="w-9 h-9 rounded-xl bg-violet-50 flex items-center justify-center text-violet-600 shrink-0 shadow-3xs">
-                <BookOpen className="w-4.5 h-4.5" />
-              </div>
-              <div className="flex flex-col min-w-0 text-left gap-0.5 leading-none">
-                <span className="text-[11px] font-bold text-slate-400 truncate" title="Total Courses">Total Courses</span>
-                <span className="text-[15px] font-black text-slate-800 leading-tight">24</span>
-                <span className="text-[9.5px] text-slate-400 font-semibold truncate">All courses</span>
-              </div>
+            <div>
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{totalStudents.toLocaleString()}</span>
+              <span className="text-[12px] font-semibold text-slate-500 block">Total Students</span>
             </div>
           </div>
 
-          {/* Data Table Container */}
-          <div className="h-[695px] bg-white border border-slate-100 rounded-2xl shadow-xs overflow-hidden flex flex-col justify-between">
-            <div className="flex items-center justify-between p-3 border-b border-slate-100 bg-white shrink-0">
-              <div className="flex items-center gap-3">
-                <span className="text-[14px] font-bold text-slate-800">Branch List</span>
-                {/* Inline search bar */}
-                <div className="relative w-80 h-10 bg-slate-50 border border-slate-200 rounded-xl flex items-center px-3 gap-2 hover:border-slate-300 transition-colors">
-                  <Search className="w-4 h-4 text-slate-400" />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => {
-                      setSearchQuery(e.target.value);
-                      setCurrentPage(1);
-                    }}
-                    placeholder="Search branches..."
-                    className="w-full h-full text-[13px] font-semibold text-slate-700 focus:outline-none placeholder:text-slate-400 bg-transparent text-left font-sans"
-                  />
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <button 
-                  onClick={() => handleDownload(branches, "branches")}
-                  className="flex items-center justify-center gap-1.5 px-3 h-9 rounded-xl border border-slate-200 bg-white text-[13px] font-semibold text-slate-600 hover:bg-slate-50 hover:text-slate-800 transition-colors cursor-pointer select-none"
-                >
-                  <Download className="w-4 h-4 text-slate-400" />
-                  <span>Export Branches</span>
-                </button>
-              </div>
+          {/* Card 3: Total Admissions */}
+          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md">
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0">
+              <Target className="w-4.5 h-4.5" />
             </div>
-            <div className="flex-1 overflow-auto">
-              <table className="min-w-full divide-y divide-slate-100 table-fixed font-sans">
-                <thead className="bg-slate-50/75 sticky top-0 z-10">
-                  <tr>
-                    <th scope="col" className="w-[22%] px-4 py-1.5 text-left text-[11.5px] font-bold text-slate-400 uppercase tracking-wider">
-                      Branch Name
-                    </th>
-                    <th scope="col" className="w-[12%] px-3 py-1.5 text-left text-[11.5px] font-bold text-slate-400 uppercase tracking-wider">
-                      Branch Code
-                    </th>
-                    <th scope="col" className="w-[12%] px-3 py-1.5 text-left text-[11.5px] font-bold text-slate-400 uppercase tracking-wider">
-                      Location
-                    </th>
-                    <th scope="col" className="w-[10%] px-3 py-1.5 text-left text-[11.5px] font-bold text-slate-400 uppercase tracking-wider">
-                      Region
-                    </th>
-                    <th scope="col" className="w-[10%] px-3 py-1.5 text-right text-[11.5px] font-bold text-slate-400 uppercase tracking-wider">
-                      Students
-                    </th>
-                    <th scope="col" className="w-[10%] px-3 py-1.5 text-right text-[11.5px] font-bold text-slate-400 uppercase tracking-wider">
-                      Admissions
-                    </th>
-                    <th scope="col" className="w-[12%] px-3 py-1.5 text-right text-[11.5px] font-bold text-slate-400 uppercase tracking-wider">
-                      Revenue
-                    </th>
-                    <th scope="col" className="w-[12%] px-4 py-1.5 text-center text-[11.5px] font-bold text-slate-400 uppercase tracking-wider">
-                      Status
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 bg-white">
-                  {paginatedBranches.length > 0 ? (
-                    paginatedBranches.map((branch) => {
-                      const isActive = branch.status === "Active";
-                      return (
-                        <tr
-                          key={branch.id}
-                          className="h-[47px] hover:bg-slate-50/50 transition-colors duration-150 group"
-                        >
-                          {/* Branch Name with thumbnail */}
-                          <td className="px-4 py-1.5 text-left truncate">
-                            <div className="flex items-center gap-3">
-                              <img
-                                src={branch.image || "https://images.unsplash.com/photo-1577495508048-b635879837f1?q=80&w=100&h=100&fit=crop"}
-                                alt="Branch Thumbnail"
-                                className="w-7 h-7 rounded-lg object-cover ring-2 ring-slate-100 shrink-0"
-                              />
-                              <div className="flex flex-col min-w-0">
-                                <Link
-                                  href={`/institution-owner/branches/${branch.id}`}
-                                  className="text-[13px] font-bold text-slate-800 hover:text-indigo-600 truncate transition-colors leading-tight"
-                                >
-                                  {branch.name}
-                                </Link>
-                                <span className="text-[10.5px] text-slate-400 truncate mt-0.5">
-                                  Head: {branch.headName}
-                                </span>
-                              </div>
-                            </div>
-                          </td>
-
-                          {/* Code */}
-                          <td className="px-3 py-1.5 text-left text-[13px] font-mono font-semibold text-slate-600">
-                            {branch.code}
-                          </td>
-
-                          {/* Location */}
-                          <td className="px-3 py-1.5 text-left text-[13px] text-slate-600 font-medium truncate">
-                            <div className="flex items-center gap-1">
-                              <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                              <span>{branch.location}</span>
-                            </div>
-                          </td>
-
-                          {/* Region */}
-                          <td className="px-3 py-1.5 text-left text-[13px] text-slate-600 font-medium">
-                            {branch.region}
-                          </td>
-
-                          {/* Students */}
-                          <td className="px-3 py-1.5 text-right text-[13px] text-slate-700 font-semibold font-mono">
-                            {branch.students.toLocaleString()}
-                          </td>
-
-                          {/* Admissions */}
-                          <td className="px-3 py-1.5 text-right text-[13px] text-slate-500 font-medium font-mono">
-                            {branch.admissions.toLocaleString()}
-                          </td>
-
-                          {/* Revenue */}
-                          <td className="px-3 py-1.5 text-right text-[13px] text-slate-800 font-bold font-mono">
-                            {formatINR(branch.revenue)}
-                          </td>
-
-                          {/* Status Badge */}
-                          <td className="px-4 py-1.5 text-center">
-                            <span
-                              className={cn(
-                                "inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold tracking-wide",
-                                isActive
-                                  ? "bg-emerald-50 text-emerald-700 border border-emerald-100"
-                                  : "bg-rose-50 text-rose-700 border border-rose-100"
-                              )}
-                            >
-                              {branch.status}
-                            </span>
-                          </td>
-
-                          {/* Actions */}
-                          <td className="px-4 py-1.5 text-center relative">
-                            <div className="flex items-center justify-center">
-                              <button
-                                onClick={() => setActiveDropdownId(activeDropdownId === branch.id ? null : branch.id)}
-                                className="p-1 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-slate-50 transition-all cursor-pointer focus:outline-none"
-                                title="Actions"
-                              >
-                                <MoreHorizontal className="w-4 h-4" />
-                              </button>
-
-                              {activeDropdownId === branch.id && (
-                                <>
-                                  {/* Overlay for clicking outside to close */}
-                                  <div
-                                    className="fixed inset-0 z-20"
-                                    onClick={() => setActiveDropdownId(null)}
-                                  />
-                                  {/* Dropdown Menu */}
-                                  <div className="absolute right-4 top-full mt-1 w-32 rounded-xl bg-white border border-slate-200 shadow-xl py-1.5 z-30 text-left animate-in fade-in slide-in-from-top-1 duration-100">
-                                    <Link
-                                      href={`/institution-owner/branches/${branch.id}`}
-                                      className="flex items-center gap-2 px-3 py-1.5 text-[12.5px] font-semibold text-slate-600 hover:text-indigo-600 hover:bg-slate-50 transition-colors"
-                                      onClick={() => setActiveDropdownId(null)}
-                                    >
-                                      <Eye className="w-3.5 h-3.5 text-slate-400" />
-                                      <span>View</span>
-                                    </Link>
-                                    <button
-                                      onClick={() => {
-                                        handleOpenEditModal(branch);
-                                        setActiveDropdownId(null);
-                                      }}
-                                      className="w-full flex items-center gap-2 px-3 py-1.5 text-[12.5px] font-semibold text-slate-600 hover:text-amber-600 hover:bg-slate-50 transition-colors text-left"
-                                    >
-                                      <Edit2 className="w-3.5 h-3.5 text-slate-400" />
-                                      <span>Edit</span>
-                                    </button>
-                                    <button
-                                      onClick={() => {
-                                        handleOpenDeleteModal(branch);
-                                        setActiveDropdownId(null);
-                                      }}
-                                      className="w-full flex items-center gap-2 px-3 py-1.5 text-[12.5px] font-semibold text-rose-600 hover:bg-rose-50 transition-colors text-left border-t border-slate-100 mt-1 pt-1.5"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5 text-rose-400" />
-                                      <span>Delete</span>
-                                    </button>
-                                    <button
-                                      onClick={() => {
-                                        handleDownload(branch, `branch_${branch.code}`);
-                                        setActiveDropdownId(null);
-                                      }}
-                                      className="w-full flex items-center gap-2 px-3 py-1.5 text-[12.5px] font-semibold text-slate-600 hover:text-indigo-600 hover:bg-slate-50 transition-colors text-left border-t border-slate-100 mt-1 pt-1.5"
-                                    >
-                                      <Download className="w-3.5 h-3.5 text-slate-400" />
-                                      <span>Download</span>
-                                    </button>
-                                  </div>
-                                </>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  ) : (
-                    <tr>
-                      <td colSpan={9} className="px-4 py-10 text-center text-slate-400 text-sm font-medium">
-                        No branches match your filters. Try adjusting them or clear filters.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
+            <div>
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{totalAdmissions.toLocaleString()}</span>
+              <span className="text-[12px] font-semibold text-slate-500 block">Total Admissions</span>
             </div>
+          </div>
 
-            {/* Pagination Footer */}
-            <div className="flex items-center justify-between px-4 py-3 border-t border-slate-100 bg-slate-50/50 shrink-0 font-sans">
-              <div className="text-left">
-                <span className="text-[12px] text-slate-400 font-semibold">
-                  Showing {totalItems > 0 ? (currentPage - 1) * pageSize + 1 : 0} to{" "}
-                  {Math.min(currentPage * pageSize, totalItems)} of {totalItems} branches
-                </span>
-              </div>
+          {/* Card 4: Total Revenue */}
+          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md">
+            <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center border border-indigo-100/60 flex-shrink-0">
+              <IndianRupee className="w-4.5 h-4.5" />
+            </div>
+            <div>
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{formatINR(totalRevenueSum)}</span>
+              <span className="text-[12px] font-semibold text-slate-500 block">Total Revenue</span>
+            </div>
+          </div>
 
-              {/* Block pagination */}
-              <div className="flex items-center gap-1.5 justify-end">
-                <button
-                  disabled={currentPage === 1}
-                  onClick={() => setCurrentPage(currentPage - 1)}
-                  className="p-1 border border-slate-200 rounded-lg hover:bg-slate-100 transition-colors disabled:opacity-40 disabled:hover:bg-transparent cursor-pointer"
-                >
-                  <ChevronLeft className="w-4 h-4 text-slate-600" />
-                </button>
-                {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-                  <button
-                    key={page}
-                    onClick={() => setCurrentPage(page)}
-                    className={cn(
-                      "w-7.5 h-7.5 rounded-lg text-[13px] font-bold border transition-all cursor-pointer",
-                      currentPage === page
-                        ? "bg-[#4F46E5] border-[#4F46E5] text-white shadow-sm shadow-indigo-600/10"
-                        : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
-                    )}
-                  >
-                    {page}
-                  </button>
-                ))}
-                <button
-                  disabled={currentPage === totalPages || totalPages === 0}
-                  onClick={() => setCurrentPage(currentPage + 1)}
-                  className="p-1 border border-slate-200 rounded-lg hover:bg-slate-100 transition-colors disabled:opacity-40 disabled:hover:bg-transparent cursor-pointer"
-                >
-                  <ChevronRight className="w-4 h-4 text-slate-600" />
-                </button>
-              </div>
+          {/* Card 5: Avg. Collection */}
+          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-orange-300 hover:shadow-md">
+            <div className="w-10 h-10 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center border border-orange-100/60 flex-shrink-0">
+              <BarChart3 className="w-4.5 h-4.5" />
+            </div>
+            <div>
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">78%</span>
+              <span className="text-[12px] font-semibold text-slate-500 block">Avg. Collection</span>
+            </div>
+          </div>
+
+          {/* Card 6: Total Courses */}
+          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-pink-300 hover:shadow-md">
+            <div className="w-10 h-10 rounded-xl bg-pink-50 text-pink-600 flex items-center justify-center border border-pink-100/60 flex-shrink-0">
+              <BookOpen className="w-4.5 h-4.5" />
+            </div>
+            <div>
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">24</span>
+              <span className="text-[12px] font-semibold text-slate-500 block">Total Courses</span>
             </div>
           </div>
         </div>
 
-        <BranchAnalytics
-          branches={branches}
-          mounted={mounted}
-        />
+        {/* Search Toolbar */}
+        <div className="bg-white border border-slate-200/85 rounded-2xl p-4 flex items-center gap-3 shadow-sm flex-shrink-0 relative">
+          <div className="relative flex-1 min-w-[200px]">
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
+            <input
+              type="text"
+              placeholder="Search branches..."
+              value={searchQuery}
+              onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }}
+              className="w-full h-9 bg-white border border-slate-200 rounded-lg pl-10 pr-3 text-[13px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] transition-colors text-left"
+            />
+          </div>
+
+          <button
+            onClick={() => handleDownload(branches, "branches")}
+            className="h-9 px-3 border border-slate-200 bg-white hover:bg-slate-50 text-[#613AF5] rounded-lg text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
+          >
+            <Download className="w-3.5 h-3.5 text-[#613AF5]" /> Export Branches
+          </button>
+
+          <div className="flex-shrink-0 bg-violet-50 text-[#613AF5] border border-[#613AF5]/20 rounded-lg px-3 h-9 flex items-center justify-center font-semibold text-[12px]">
+            {filteredBranches.length} Branches
+          </div>
+        </div>
+
+        {/* Table Container Card */}
+        <div className="bg-white border border-slate-200/80 rounded-2xl flex flex-col shadow-sm overflow-hidden">
+          <div className="overflow-x-auto w-full">
+            <table className="w-full text-left border-collapse min-w-[1100px]">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500 uppercase text-[11px] font-semibold tracking-wide bg-[#F8FAFC]">
+                  <th className="py-2.5 px-4 w-12 text-center rounded-tl-2xl">#</th>
+                  <th className="py-2.5 px-3 min-w-[200px]">Branch Name</th>
+                  <th className="py-2.5 px-3 w-[120px]">Branch Code</th>
+                  <th className="py-2.5 px-3 min-w-[140px]">Location</th>
+                  <th className="py-2.5 px-3 w-[100px]">Region</th>
+                  <th className="py-2.5 px-3 w-[110px] text-right">Students</th>
+                  <th className="py-2.5 px-3 w-[110px] text-right">Admissions</th>
+                  <th className="py-2.5 px-3 w-[120px] text-right">Revenue</th>
+                  <th className="py-2.5 px-3 w-[100px] text-center">Status</th>
+                  <th className="py-2.5 px-3 w-[80px] text-center rounded-tr-2xl">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {paginatedBranches.length > 0 ? (
+                  paginatedBranches.map((branch, index) => {
+                    const absoluteIndex = (currentPage - 1) * pageSize + index + 1;
+                    const isActive = branch.status === "Active";
+                    return (
+                      <tr key={branch.id} className="hover:bg-[#F8FAFC] transition-colors duration-150 text-[12px] h-[47px] align-middle">
+                        <td className="py-3 px-4 text-center text-slate-400 font-semibold">{absoluteIndex}</td>
+                        <td className="py-3 px-3 font-semibold text-slate-800">
+                          <div className="flex items-center gap-3">
+                            <img
+                              src={branch.image || "https://images.unsplash.com/photo-1577495508048-b635879837f1?q=80&w=100&h=100&fit=crop"}
+                              alt="Branch Thumbnail"
+                              className="w-9 h-9 rounded-lg object-cover border border-slate-200 shadow-sm shrink-0"
+                            />
+                            <div className="flex flex-col min-w-0">
+                              <Link
+                                href={`/institution-owner/branches/${branch.id}`}
+                                className="text-[13px] font-extrabold text-slate-800 hover:text-[#613AF5] truncate transition-colors leading-none"
+                              >
+                                {branch.name}
+                              </Link>
+                              <span className="text-[11px] font-semibold text-slate-400 mt-1 leading-none">
+                                Head: {branch.headName}
+                              </span>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 font-semibold text-slate-500 font-mono truncate max-w-[110px]" title={branch.code}>
+                          {branch.code}
+                        </td>
+                        <td className="py-3 px-3 font-semibold text-slate-655 truncate max-w-[130px]" title={branch.location}>
+                          <div className="flex items-center gap-1 leading-none">
+                            <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            <span>{branch.location}</span>
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 font-semibold text-slate-500">{branch.region}</td>
+                        <td className="py-3 px-3 font-semibold text-slate-700 text-right font-mono pr-2">
+                          {branch.students.toLocaleString()}
+                        </td>
+                        <td className="py-3 px-3 font-semibold text-slate-500 text-right pr-2">
+                          {branch.admissions.toLocaleString()}
+                        </td>
+                        <td className="py-3 px-3 font-extrabold text-slate-800 text-right font-mono pr-2">
+                          {formatINR(branch.revenue)}
+                        </td>
+                        <td className="py-3 px-3 text-center">
+                          <span
+                            className={cn(
+                              "inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold border",
+                              isActive
+                                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                : "bg-rose-50 text-rose-700 border-rose-200"
+                            )}
+                          >
+                            {branch.status}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 text-center" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            onClick={(e) => handleToggleActions(e, branch)}
+                            className={cn(
+                              "p-1 border rounded-lg cursor-pointer bg-white transition-all",
+                              activeDropdownId === branch.id
+                                ? "border-[#613AF5] text-[#613AF5] bg-violet-50/50"
+                                : "border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-700"
+                            )}
+                          >
+                            <MoreVertical className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
+                ) : (
+                  <tr>
+                    <td colSpan={10} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
+                      No branches match your filters. Try adjusting them or clear filters.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Pagination Footer */}
+          <div className="flex items-center justify-between px-4 py-2.5 border-t border-slate-100 bg-[#F8FAFC] rounded-b-2xl flex-shrink-0">
+            <span className="text-[12px] font-semibold text-slate-500">
+              Showing {totalItems > 0 ? (currentPage - 1) * pageSize + 1 : 0}–{Math.min(currentPage * pageSize, totalItems)} of {totalItems} branches
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                onClick={() => handlePageChange(currentPage - 1)}
+                disabled={currentPage === 1}
+                className="p-2 border border-slate-200 bg-white rounded-xl hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors shadow-xs"
+              >
+                <ChevronLeft className="w-4 h-4 text-slate-600" />
+              </button>
+              <div className="flex items-center gap-1">{renderPaginationLinks()}</div>
+              <button
+                onClick={() => handlePageChange(currentPage + 1)}
+                disabled={currentPage === totalPages || totalPages === 0}
+                className="p-2 border border-slate-200 bg-white rounded-xl hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors shadow-xs"
+              >
+                <ChevronRight className="w-4 h-4 text-slate-600" />
+              </button>
+            </div>
+          </div>
+        </div>
 
       </div>
-
-      {/* Global Footer element */}
-      <footer className="w-full text-center py-1 text-[11px] font-semibold text-slate-400 tracking-wide mt-1.5 shrink-0 border-t border-slate-100 pt-1.5">
-        <span>© 2025 EduCRM AI. All rights reserved.</span>
-      </footer>
 
       {/* ================= EDIT BRANCH MODAL ================= */}
       {isEditModalOpen && (
@@ -638,7 +602,7 @@ export default function BranchesPage() {
               </div>
               <button
                 onClick={() => setIsEditModalOpen(false)}
-                className="w-7 h-7 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition-colors flex items-center justify-center"
+                className="w-7 h-7 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition-colors flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -648,50 +612,50 @@ export default function BranchesPage() {
             <form onSubmit={handleEditSubmit} className="flex-1 overflow-y-auto p-4 space-y-3.5 text-left">
               <div className="grid grid-cols-2 gap-3.5">
                 <div>
-                  <label className="block text-[11.5px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">Branch Name</label>
+                  <label className="block text-[10.5px] font-bold text-slate-500 uppercase tracking-wider mb-1">Branch Name *</label>
                   <input
                     type="text"
                     required
                     value={formData.name}
                     onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    className="w-full px-3 py-1.5 border border-slate-200 rounded-xl text-[13px] focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-[#4F46E5] text-slate-700 bg-slate-50/10"
+                    className="w-full px-3 py-1.5 border border-slate-200 rounded-xl text-[12px] focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-[#5B21FF] text-slate-700 bg-slate-50/10"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11.5px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">Branch Code</label>
+                  <label className="block text-[10.5px] font-bold text-slate-500 uppercase tracking-wider mb-1">Branch Code *</label>
                   <input
                     type="text"
                     required
                     value={formData.code}
                     onChange={(e) => setFormData({ ...formData, code: e.target.value })}
-                    className="w-full px-3 py-1.5 border border-slate-200 rounded-xl text-[13px] focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-[#4F46E5] text-slate-700 bg-slate-50/10 uppercase font-semibold"
+                    className="w-full px-3 py-1.5 border border-slate-200 rounded-xl text-[12px] focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-[#5B21FF] text-slate-700 bg-slate-50/10 uppercase font-semibold"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3.5">
                 <div>
-                  <label className="block text-[11.5px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">City / Location</label>
+                  <label className="block text-[10.5px] font-bold text-slate-500 uppercase tracking-wider mb-1">City / Location *</label>
                   <input
                     type="text"
                     required
                     value={formData.location}
                     onChange={(e) => setFormData({ ...formData, location: e.target.value })}
-                    className="w-full px-3 py-1.5 border border-slate-200 rounded-xl text-[13px] focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-[#4F46E5] text-slate-700 bg-slate-50/10"
+                    className="w-full px-3 py-1.5 border border-slate-200 rounded-xl text-[12px] focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-[#5B21FF] text-slate-700 bg-slate-50/10"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11.5px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">Region</label>
+                  <label className="block text-[10.5px] font-bold text-slate-500 uppercase tracking-wider mb-1">Region *</label>
                   <div className="relative">
                     <select
                       value={formData.region}
                       onChange={(e) => setFormData({ ...formData, region: e.target.value as DetailedBranchItem["region"] })}
-                      className="w-full pl-3 pr-8 py-1.5 border border-slate-200 bg-white rounded-xl text-[13px] font-semibold text-slate-600 focus:outline-none hover:bg-slate-50 cursor-pointer appearance-none"
+                      className="w-full pl-3 pr-8 py-1.5 border border-slate-200 bg-white rounded-xl text-[12px] font-semibold text-slate-600 focus:outline-none hover:bg-slate-50 cursor-pointer appearance-none"
                     >
                       <option value="North">North</option>
                       <option value="West">West</option>
                       <option value="South">South</option>
-                      <option value="East">East</option>
+                      <option value="East">Central</option>
                       <option value="Central">Central</option>
                     </select>
                     <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
@@ -701,22 +665,22 @@ export default function BranchesPage() {
 
               <div className="grid grid-cols-2 gap-3.5">
                 <div>
-                  <label className="block text-[11.5px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">Branch Head Name</label>
+                  <label className="block text-[10.5px] font-bold text-slate-500 uppercase tracking-wider mb-1">Branch Head Name *</label>
                   <input
                     type="text"
                     required
                     value={formData.headName}
                     onChange={(e) => setFormData({ ...formData, headName: e.target.value })}
-                    className="w-full px-3 py-1.5 border border-slate-200 rounded-xl text-[13px] focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-[#4F46E5] text-slate-700 bg-slate-50/10"
+                    className="w-full px-3 py-1.5 border border-slate-200 rounded-xl text-[12px] focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-[#5B21FF] text-slate-700 bg-slate-50/10"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11.5px] font-bold text-slate-500 uppercase tracking-wider mb-1.5">Status</label>
+                  <label className="block text-[10.5px] font-bold text-slate-500 uppercase tracking-wider mb-1">Status *</label>
                   <div className="relative">
                     <select
                       value={formData.status}
                       onChange={(e) => setFormData({ ...formData, status: e.target.value as DetailedBranchItem["status"] })}
-                      className="w-full pl-3 pr-8 py-1.5 border border-slate-200 bg-white rounded-xl text-[13px] font-semibold text-slate-600 focus:outline-none hover:bg-slate-50 cursor-pointer appearance-none"
+                      className="w-full pl-3 pr-8 py-1.5 border border-slate-200 bg-white rounded-xl text-[12px] font-semibold text-slate-600 focus:outline-none hover:bg-slate-50 cursor-pointer appearance-none"
                     >
                       <option value="Active">Active</option>
                       <option value="Inactive">Inactive</option>
@@ -727,7 +691,7 @@ export default function BranchesPage() {
               </div>
 
               <div className="border-t border-slate-100 pt-3">
-                <span className="block text-[11px] font-bold text-indigo-600 uppercase tracking-wider mb-3">Metrics & Resource Counters</span>
+                <span className="block text-[11px] font-bold text-indigo-650 uppercase tracking-wider mb-3">Metrics & Resource Counters</span>
                 <div className="grid grid-cols-3 gap-2.5">
                   <div>
                     <label className="block text-[10.5px] font-bold text-slate-400 uppercase tracking-wider mb-1">Students</label>
@@ -736,7 +700,7 @@ export default function BranchesPage() {
                       required
                       value={formData.students}
                       onChange={(e) => setFormData({ ...formData, students: Number(e.target.value) })}
-                      className="w-full px-2.5 py-1 border border-slate-200 rounded-xl text-[12.5px] focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-[#4F46E5] text-slate-700 bg-slate-50/10 font-semibold"
+                      className="w-full px-2.5 py-1.5 border border-slate-200 rounded-xl text-[12px] focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-[#5B21FF] text-slate-700 bg-slate-50/10 font-semibold"
                     />
                   </div>
                   <div>
@@ -746,7 +710,7 @@ export default function BranchesPage() {
                       required
                       value={formData.admissions}
                       onChange={(e) => setFormData({ ...formData, admissions: Number(e.target.value) })}
-                      className="w-full px-2.5 py-1 border border-slate-200 rounded-xl text-[12.5px] focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-[#4F46E5] text-slate-700 bg-slate-50/10 font-semibold"
+                      className="w-full px-2.5 py-1.5 border border-slate-200 rounded-xl text-[12px] focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-[#5B21FF] text-slate-700 bg-slate-50/10 font-semibold"
                     />
                   </div>
                   <div>
@@ -756,7 +720,7 @@ export default function BranchesPage() {
                       required
                       value={formData.staff}
                       onChange={(e) => setFormData({ ...formData, staff: Number(e.target.value) })}
-                      className="w-full px-2.5 py-1 border border-slate-200 rounded-xl text-[12.5px] focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-[#4F46E5] text-slate-700 bg-slate-50/10 font-semibold"
+                      className="w-full px-2.5 py-1.5 border border-slate-200 rounded-xl text-[12px] focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-[#5B21FF] text-slate-700 bg-slate-50/10 font-semibold"
                     />
                   </div>
                 </div>
@@ -768,7 +732,7 @@ export default function BranchesPage() {
                       required
                       value={formData.revenue}
                       onChange={(e) => setFormData({ ...formData, revenue: Number(e.target.value) })}
-                      className="w-full px-2.5 py-1 border border-slate-200 rounded-xl text-[12.5px] focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-[#4F46E5] text-slate-700 bg-slate-50/10 font-semibold"
+                      className="w-full px-2.5 py-1.5 border border-slate-200 rounded-xl text-[12px] focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-[#5B21FF] text-slate-700 bg-slate-50/10 font-semibold"
                     />
                   </div>
                   <div>
@@ -778,7 +742,7 @@ export default function BranchesPage() {
                       required
                       value={formData.coursesCount}
                       onChange={(e) => setFormData({ ...formData, coursesCount: Number(e.target.value) })}
-                      className="w-full px-2.5 py-1 border border-slate-200 rounded-xl text-[12.5px] focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-[#4F46E5] text-slate-700 bg-slate-50/10 font-semibold"
+                      className="w-full px-2.5 py-1.5 border border-slate-200 rounded-xl text-[12px] focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-[#5B21FF] text-slate-700 bg-slate-50/10 font-semibold"
                     />
                   </div>
                 </div>
@@ -789,15 +753,16 @@ export default function BranchesPage() {
                 <button
                   type="button"
                   onClick={() => setIsEditModalOpen(false)}
-                  className="px-4 h-9.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-[13px] font-semibold text-slate-600 transition-colors cursor-pointer"
+                  className="px-4 h-9.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-[12px] font-semibold text-slate-500 transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 h-9.5 rounded-xl bg-[#4F46E5] hover:bg-[#4338CA] text-[13px] font-semibold text-white shadow-sm transition-all active:scale-98 cursor-pointer"
+                  className="flex items-center justify-center gap-1.5 px-5 h-9.5 rounded-xl bg-violet-600 hover:bg-violet-750 text-[12px] font-semibold text-white shadow-sm transition-all cursor-pointer"
                 >
-                  Save Changes
+                  <Save className="w-4 h-4 text-white" />
+                  <span>Save Changes</span>
                 </button>
               </div>
             </form>
@@ -810,11 +775,11 @@ export default function BranchesPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs">
           <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md mx-4 overflow-hidden animate-in fade-in zoom-in-95 duration-200 flex flex-col">
             <div className="p-5 text-center flex-1">
-              <div className="w-12 h-12 rounded-full bg-red-50 text-red-600 flex items-center justify-center mx-auto mb-3.5">
+              <div className="w-12 h-12 rounded-full bg-red-50 text-red-650 flex items-center justify-center mx-auto mb-3.5">
                 <Trash2 className="w-6 h-6" />
               </div>
               <h3 className="text-[16px] font-bold text-slate-800">Delete Branch</h3>
-              <p className="text-[13px] text-slate-500 mt-2 font-medium">
+              <p className="text-[13px] text-slate-500 mt-2 font-semibold">
                 Are you sure you want to delete <strong>{currentDeletingBranch?.name}</strong>? This action will remove all registration records and cannot be undone.
               </p>
             </div>
@@ -823,14 +788,14 @@ export default function BranchesPage() {
               <button
                 type="button"
                 onClick={() => setIsDeleteModalOpen(false)}
-                className="px-4 h-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-[12.5px] font-semibold text-slate-600 transition-colors cursor-pointer"
+                className="px-4 h-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-[12px] font-semibold text-slate-600 transition-colors cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={handleDeleteSubmit}
-                className="px-4 h-9 rounded-xl bg-red-600 hover:bg-red-700 text-[12.5px] font-semibold text-white shadow-xs transition-colors cursor-pointer"
+                className="px-4 h-9 rounded-xl bg-rose-650 hover:bg-rose-700 text-[12px] font-semibold text-white shadow-xs transition-colors cursor-pointer"
               >
                 Delete Permanent
               </button>
@@ -839,24 +804,72 @@ export default function BranchesPage() {
         </div>
       )}
 
-    </div>
-  );
-}
+      {/* ================= PORTAL ACTION MENU ================= */}
+      {activeDropdownId !== null && dropdownCoords && mounted && typeof document !== "undefined" && createPortal(
+        <>
+          <div
+            className="fixed inset-0 z-[9998] bg-transparent"
+            onClick={(e) => { e.stopPropagation(); setActiveDropdownId(null); setDropdownCoords(null); }}
+          />
+          <div
+            style={{ position: "fixed", top: dropdownCoords.top, left: dropdownCoords.left, width: "7.5rem" }}
+            className="bg-white border border-slate-150 rounded-xl shadow-lg p-1.5 z-[9999] text-left space-y-0.5 animate-in fade-in slide-in-from-top-2 duration-150"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {(() => {
+              const branch = branches.find((b) => b.id === activeDropdownId);
+              if (!branch) return null;
+              return (
+                <>
+                  <Link
+                    href={`/institution-owner/branches/${branch.id}`}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+                    onClick={() => {
+                      setActiveDropdownId(null);
+                      setDropdownCoords(null);
+                    }}
+                  >
+                    <Eye className="w-4 h-4 text-slate-400" /><span>View</span>
+                  </Link>
+                  <button
+                    onClick={() => {
+                      handleOpenEditModal(branch);
+                      setActiveDropdownId(null);
+                      setDropdownCoords(null);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+                  >
+                    <Edit2 className="w-4 h-4 text-slate-400" /><span>Edit</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      handleDownload(branch, `branch_${branch.code}`);
+                      setActiveDropdownId(null);
+                      setDropdownCoords(null);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+                  >
+                    <Download className="w-4 h-4 text-slate-400" /><span>Download</span>
+                  </button>
+                  <div className="border-t border-slate-100 my-1" />
+                  <button
+                    onClick={() => {
+                      handleOpenDeleteModal(branch);
+                      setActiveDropdownId(null);
+                      setDropdownCoords(null);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+                  >
+                    <Trash2 className="w-4 h-4 text-rose-500" /><span>Delete</span>
+                  </button>
+                </>
+              );
+            })()}
+          </div>
+        </>,
+        document.body
+      )}
 
-function PlusCircleIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={className}
-    >
-      <circle cx="12" cy="12" r="10" />
-      <path d="M12 8v8M8 12h8" />
-    </svg>
+    </div>
   );
 }

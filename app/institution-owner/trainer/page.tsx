@@ -1,8 +1,8 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-
-
+import { createPortal } from "react-dom";
+import Link from "next/link";
 import {
   Users,
   UserCheck,
@@ -10,31 +10,21 @@ import {
   Shield,
   Calendar,
   Search,
-  Filter,
   Eye,
   Edit2,
-  MoreHorizontal,
+  MoreVertical,
   Download,
   ChevronLeft,
   ChevronRight,
-  Upload,
-  ChevronDown,
-  Laptop,
-  Settings,
-  BookOpen,
-  UserPlus,
-  Building,
-  DollarSign,
-  Briefcase,
-  FileText,
-  Clock,
-  Contact,
+  ChevronRight as ChevronRightIcon,
   X,
   Trash2,
-  FileSpreadsheet,
-  BarChart3
+  Building,
+  Briefcase,
+  Mail,
+  MapPin,
+  Phone
 } from "lucide-react";
-import { PieChart, Pie, Cell, ResponsiveContainer } from "recharts";
 import { cn } from "@/lib/utils/cn";
 import { supabase } from "@/lib/supabase";
 
@@ -162,13 +152,6 @@ const mockStaffMembers = [
   }
 ];
 
-// Recharts Donut data
-const donutData = [
-  { name: "Teaching Trainers", value: 36, color: "#10B981" },      // Green
-  { name: "Non-Teaching Trainers", value: 17, color: "#3B82F6" },  // Blue
-  { name: "On Leave", value: 5, color: "#F97316" }              // Orange
-];
-
 export default function TrainerPage() {
   const [mounted, setMounted] = useState(false);
   const [staff, setStaff] = useState(mockStaffMembers);
@@ -178,10 +161,11 @@ export default function TrainerPage() {
   const [selectedDesg, setSelectedDesg] = useState("All");
   const [selectedStatus, setSelectedStatus] = useState("All");
   const [selectedBranch, setSelectedBranch] = useState("All");
-  const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [activeDropdownId, setActiveDropdownId] = useState<number | null>(null);
+  const [dropdownCoords, setDropdownCoords] = useState<{ top: number; left: number; openUpward: boolean } | null>(null);
+  const [loading, setLoading] = useState(true);
 
   const handleImportFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -198,7 +182,6 @@ export default function TrainerPage() {
           const parsed = JSON.parse(text);
           importedList = Array.isArray(parsed) ? parsed : [parsed];
         } else {
-          // Simple CSV Parser
           const lines = text.split("\n").map(line => line.trim()).filter(line => line.length > 0);
           if (lines.length <= 1) {
             alert("CSV file seems to be empty or lacks data rows.");
@@ -272,8 +255,6 @@ export default function TrainerPage() {
     downloadAnchor.remove();
   };
 
-  const [loading, setLoading] = useState(true);
-
   const fetchTrainers = async () => {
     try {
       setLoading(true);
@@ -334,545 +315,436 @@ export default function TrainerPage() {
 
   // Paginated Data
   const totalItems = filteredStaff.length;
-  const totalPages = Math.ceil(totalItems / pageSize);
+  const totalPages = Math.ceil(totalItems / pageSize) || 1;
   const paginatedStaff = filteredStaff.slice(
     (currentPage - 1) * pageSize,
     currentPage * pageSize
   );
 
-  const handleSelectAll = (checked: boolean) => {
-    if (checked) {
-      setSelectedIds(paginatedStaff.map((s) => s.id));
+  const handleToggleActions = (e: React.MouseEvent<HTMLButtonElement>, item: any) => {
+    e.stopPropagation();
+    if (activeDropdownId === item.id) {
+      setActiveDropdownId(null);
+      setDropdownCoords(null);
     } else {
-      setSelectedIds([]);
+      const rect = e.currentTarget.getBoundingClientRect();
+      const popoverHeight = 160; // Estimated popup height
+      const popoverWidth = 120;  // 7.5rem is 120px
+      const spaceBelow = window.innerHeight - rect.bottom - 12;
+      const spaceAbove = rect.top - 12;
+      const openUpward = spaceBelow < popoverHeight && spaceAbove > spaceBelow;
+      const top = openUpward ? rect.top - popoverHeight - 6 : rect.bottom + 6;
+      let left = rect.right - popoverWidth;
+      if (left < 12) left = 12;
+      if (left + popoverWidth > window.innerWidth - 12) left = window.innerWidth - popoverWidth - 12;
+      setDropdownCoords({ top, left, openUpward });
+      setActiveDropdownId(item.id);
     }
   };
 
-  const handleSelectRow = (checked: boolean, id: number) => {
-    if (checked) {
-      setSelectedIds([...selectedIds, id]);
-    } else {
-      setSelectedIds(selectedIds.filter((rowId) => rowId !== id));
+  useEffect(() => {
+    if (activeDropdownId !== null) {
+      const handleClose = () => { setActiveDropdownId(null); setDropdownCoords(null); };
+      const handleKeyDown = (e: KeyboardEvent) => { if (e.key === "Escape") handleClose(); };
+      window.addEventListener("scroll", handleClose, true);
+      window.addEventListener("resize", handleClose);
+      window.addEventListener("keydown", handleKeyDown);
+      return () => {
+        window.removeEventListener("scroll", handleClose, true);
+        window.removeEventListener("resize", handleClose);
+        window.removeEventListener("keydown", handleKeyDown);
+      };
     }
+  }, [activeDropdownId]);
+
+  const handlePageChange = (page: number) => {
+    if (page >= 1 && page <= totalPages) {
+      setCurrentPage(page);
+      setActiveDropdownId(null);
+      setDropdownCoords(null);
+    }
+  };
+
+  const renderPaginationLinks = () => {
+    const links: React.ReactNode[] = [];
+    if (totalPages <= 5) {
+      for (let i = 1; i <= totalPages; i++) {
+        links.push(
+          <button
+            key={i}
+            onClick={() => handlePageChange(i)}
+            className={`w-7 h-7 rounded-lg text-[11px] font-extrabold flex items-center justify-center cursor-pointer transition-colors ${
+              currentPage === i
+                ? "bg-violet-600 text-white shadow-md shadow-violet-100"
+                : "text-slate-500 hover:bg-slate-100"
+            }`}
+          >
+            {i}
+          </button>
+        );
+      }
+    } else {
+      for (let i = 1; i <= 3; i++) {
+        links.push(
+          <button
+            key={i}
+            onClick={() => handlePageChange(i)}
+            className={`w-7 h-7 rounded-lg text-[11px] font-extrabold flex items-center justify-center cursor-pointer transition-colors ${
+              currentPage === i
+                ? "bg-violet-600 text-white shadow-md shadow-violet-100"
+                : "text-slate-500 hover:bg-slate-100"
+            }`}
+          >
+            {i}
+          </button>
+        );
+      }
+      if (currentPage > 3 && currentPage < totalPages) {
+        links.push(<span key="ell1" className="text-slate-400 text-[10px] font-bold px-0.5">...</span>);
+        links.push(
+          <button
+            key={currentPage}
+            onClick={() => handlePageChange(currentPage)}
+            className="w-7 h-7 rounded-lg text-[11px] font-extrabold flex items-center justify-center bg-violet-600 text-white shadow-md shadow-violet-100 cursor-pointer"
+          >
+            {currentPage}
+          </button>
+        );
+      } else {
+        links.push(<span key="ell1" className="text-slate-400 text-[10px] font-bold px-0.5">...</span>);
+      }
+      links.push(
+        <button
+          key={totalPages}
+          onClick={() => handlePageChange(totalPages)}
+          className={`w-7 h-7 rounded-lg text-[11px] font-extrabold flex items-center justify-center cursor-pointer transition-colors ${
+            currentPage === totalPages
+              ? "bg-violet-600 text-white shadow-md shadow-violet-100"
+              : "text-slate-500 hover:bg-slate-100"
+          }`}
+        >
+          {totalPages}
+        </button>
+      );
+    }
+    return links;
   };
 
   if (!mounted) return null;
 
   return (
-    <div className="flex-grow flex flex-col gap-3 min-h-0 w-full font-sans select-none bg-[#FAFBFF]">
-      
-      {/* Header Panel */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shrink-0 bg-white p-3 rounded-2xl border border-slate-100 shadow-2xs">
-        <div className="text-left">
-          <h2 className="text-[20px] font-bold text-slate-900 tracking-tight leading-tight">Trainers</h2>
-          <p className="text-[12px] text-slate-500 mt-0.5 font-medium">
-            Manage all trainer members and their information.
-          </p>
-        </div>
-        {/* Hidden input for import */}
-        <input
-          ref={importInputRef}
-          type="file"
-          accept=".csv,.json"
-          onChange={handleImportFileChange}
-          className="hidden"
-        />
-      </div>
+    <div className="flex-grow flex flex-col bg-slate-50/40 relative font-sans">
+      <div className="flex-grow p-4 flex flex-col space-y-4 w-full">
 
-      {/* Metrics Row (5 compact cards) */}
-      <div className="grid grid-cols-5 gap-2.5 shrink-0 w-full select-none text-left">
-        {/* Metric 1: Total Trainers */}
-        <div className="bg-white rounded-xl border border-slate-100 shadow-3xs p-2.5 flex items-center gap-2 hover:shadow-2xs transition-all duration-200 min-w-0 overflow-hidden h-[74px]">
-          <div className="w-9 h-9 rounded-xl bg-violet-50 flex items-center justify-center text-[#5B21FF] shrink-0 shadow-3xs">
-            <Users className="w-4.5 h-4.5" />
-          </div>
-          <div className="flex flex-col min-w-0 text-left gap-0.5 leading-none">
-            <span className="text-[11px] font-bold text-slate-400 truncate" title="Total Trainers">Total Trainers</span>
-            <span className="text-[15px] font-black text-slate-800 leading-tight">58</span>
-            <span className="text-[9.5px] text-slate-400 font-semibold truncate">Across all departments</span>
-          </div>
-        </div>
-
-        {/* Metric 2: Active Trainers */}
-        <div className="bg-white rounded-xl border border-slate-100 shadow-3xs p-2.5 flex items-center gap-2 hover:shadow-2xs transition-all duration-200 min-w-0 overflow-hidden h-[74px]">
-          <div className="w-9 h-9 rounded-xl bg-emerald-50 flex items-center justify-center text-emerald-600 shrink-0 shadow-3xs">
-            <UserCheck className="w-4.5 h-4.5" />
-          </div>
-          <div className="flex flex-col min-w-0 text-left gap-0.5 leading-none">
-            <span className="text-[11px] font-bold text-slate-400 truncate" title="Active Trainers">Active Trainers</span>
-            <span className="text-[15px] font-black text-slate-800 leading-tight">51</span>
-            <span className="text-[9.5px] text-emerald-600 font-bold truncate">▲ 87.9% <span className="text-slate-400 font-semibold">of Total Trainers</span></span>
-          </div>
-        </div>
-
-        {/* Metric 3: Teaching Trainers */}
-        <div className="bg-white rounded-xl border border-slate-100 shadow-3xs p-2.5 flex items-center gap-2 hover:shadow-2xs transition-all duration-200 min-w-0 overflow-hidden h-[74px]">
-          <div className="w-9 h-9 rounded-xl bg-blue-50 flex items-center justify-center text-blue-600 shrink-0 shadow-3xs">
-            <GraduationCap className="w-4.5 h-4.5" />
-          </div>
-          <div className="flex flex-col min-w-0 text-left gap-0.5 leading-none">
-            <span className="text-[11px] font-bold text-slate-400 truncate" title="Teaching Trainers">Teaching Trainers</span>
-            <span className="text-[15px] font-black text-slate-800 leading-tight">36</span>
-            <span className="text-[9.5px] text-blue-600 font-bold truncate">▲ 62.1% <span className="text-slate-400 font-semibold">of Total Trainers</span></span>
-          </div>
-        </div>
-
-        {/* Metric 4: Non-Teaching Trainers */}
-        <div className="bg-white rounded-xl border border-slate-100 shadow-3xs p-2.5 flex items-center gap-2 hover:shadow-2xs transition-all duration-200 min-w-0 overflow-hidden h-[74px]">
-          <div className="w-9 h-9 rounded-xl bg-orange-50 flex items-center justify-center text-orange-500 shrink-0 shadow-3xs">
-            <Shield className="w-4.5 h-4.5" />
-          </div>
-          <div className="flex flex-col min-w-0 text-left gap-0.5 leading-none">
-            <span className="text-[11px] font-bold text-slate-400 truncate" title="Non-Teaching Trainers">Non-Teaching Trainers</span>
-            <span className="text-[15px] font-black text-slate-800 leading-tight">22</span>
-            <span className="text-[9.5px] text-orange-500 font-bold truncate">▲ 37.9% <span className="text-slate-400 font-semibold">of Total Trainers</span></span>
-          </div>
-        </div>
-
-        {/* Metric 5: On Leave */}
-        <div className="bg-white rounded-xl border border-slate-100 shadow-3xs p-2.5 flex items-center gap-2 hover:shadow-2xs transition-all duration-200 min-w-0 overflow-hidden h-[74px]">
-          <div className="w-9 h-9 rounded-xl bg-rose-50 flex items-center justify-center text-rose-500 shrink-0 shadow-3xs">
-            <Calendar className="w-4.5 h-4.5" />
-          </div>
-          <div className="flex flex-col min-w-0 text-left gap-0.5 leading-none">
-            <span className="text-[11px] font-bold text-slate-400 truncate" title="On Leave">On Leave</span>
-            <span className="text-[15px] font-black text-slate-800 leading-tight">5</span>
-            <span className="text-[9.5px] text-rose-500 font-bold truncate">▼ 8.6% <span className="text-slate-400 font-semibold">of Total Trainers</span></span>
-          </div>
-        </div>
-      </div>
-
-      {/* Main Workspace Area (Left: Table & Search, Right: widgets) */}
-      <div className="flex-1 flex flex-col lg:flex-row gap-2.5 min-h-0 w-full overflow-hidden">
-        
-        {/* Left Side Container (Table and Filters) */}
-        <div className="flex-grow flex flex-col gap-2 min-w-0 h-full overflow-hidden">
-          
-          {/* Table Container */}
-          <div className="h-[695px] bg-white border border-slate-100 rounded-2xl shadow-3xs overflow-hidden flex flex-col justify-between">
-            <div className="flex items-center justify-between p-3 border-b border-slate-100 bg-white shrink-0">
-              <div className="flex items-center gap-3">
-                <span className="text-[14px] font-bold text-slate-800">Trainer List</span>
-                {/* Inline search bar */}
-                <div className="relative w-80 h-10 bg-slate-50 border border-slate-200 rounded-xl flex items-center px-3 gap-2 hover:border-slate-300 transition-colors">
-                  <Search className="w-4 h-4 text-slate-400" />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => {
-                      setSearchQuery(e.target.value);
-                      setCurrentPage(1);
-                    }}
-                    placeholder="Search staff..."
-                    className="w-full h-full text-[13px] font-semibold text-slate-700 focus:outline-none placeholder:text-slate-400 bg-transparent text-left font-sans"
-                  />
-                </div>
+        {/* Page Header */}
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 py-3 mb-2 text-left">
+          <div className="flex-1 min-w-0">
+            <nav aria-label="Breadcrumb" className="flex items-center gap-1 mb-1.5 flex-wrap">
+              <div className="flex items-center text-[10px] font-bold">
+                <Link href="/institution-owner/dashboard" className="text-[#613AF5] hover:text-[#4f2de8] transition-colors">Dashboard</Link>
               </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  onClick={() => handleDownload(staff, "trainers")}
-                  className="flex items-center justify-center gap-1.5 px-3 h-8.5 rounded-xl border border-slate-200 bg-white text-[12.5px] font-bold text-slate-600 hover:bg-slate-50 hover:text-slate-800 transition-colors cursor-pointer select-none"
-                >
-                  <Download className="w-4 h-4 text-slate-400" />
-                  <span>Export Trainers</span>
-                </button>
+              <ChevronRight className="w-3 h-3 text-[#94A3B8] mx-0.5" />
+              <span className="text-[10px] font-bold text-[#64748B]">Trainer</span>
+            </nav>
+            <h1 className="text-[20px] font-black text-[#07104d] tracking-tight leading-none">
+              Trainers
+            </h1>
+            <p className="text-[12px] font-semibold text-[#64748B] mt-1.5">
+              Manage all trainer members and their information.
+            </p>
+          </div>
+          {/* Hidden input for import */}
+          <input
+            ref={importInputRef}
+            type="file"
+            accept=".csv,.json"
+            onChange={handleImportFileChange}
+            className="hidden"
+          />
+        </div>
 
-              </div>
+        {/* 5 KPI Cards Row */}
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 flex-shrink-0">
+          {/* Card 1: Total Trainers */}
+          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md">
+            <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 flex-shrink-0">
+              <Users className="w-4.5 h-4.5" />
             </div>
-            
-            <div className="flex-1 overflow-y-auto">
-              <table className="min-w-full divide-y divide-slate-100 table-fixed">
-                <thead className="bg-slate-50/75 sticky top-0 z-10">
-                  <tr>
-                    <th scope="col" className="w-[4%] px-3 py-3 text-center">
-                      <input
-                        type="checkbox"
-                        checked={paginatedStaff.length > 0 && selectedIds.length === paginatedStaff.length}
-                        onChange={(e) => handleSelectAll(e.target.checked)}
-                        className="w-3.5 h-3.5 rounded text-[#5B21FF] focus:ring-indigo-500 border-slate-200 cursor-pointer"
-                      />
-                    </th>
-                    <th scope="col" className="w-[26%] px-3 py-3 text-left text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                      Trainer Details
-                    </th>
-                    <th scope="col" className="w-[11%] px-2.5 py-3 text-left text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                      Employee ID
-                    </th>
-                    <th scope="col" className="w-[15%] px-2.5 py-3 text-left text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                      Department
-                    </th>
-                    <th scope="col" className="w-[15%] px-2.5 py-3 text-left text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                      Designation
-                    </th>
-                    <th scope="col" className="w-[14%] px-2.5 py-3 text-left text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                      Branch
-                    </th>
-                    <th scope="col" className="w-[12%] px-2.5 py-3 text-left text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                      Contact
-                    </th>
-                    <th scope="col" className="w-[11%] px-3 py-3 text-center text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                      Status
-                    </th>
-                    <th scope="col" className="w-[10%] px-3 py-3 text-center text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                      Actions
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 bg-white">
-                  {paginatedStaff.length > 0 ? (
-                    paginatedStaff.map((item) => {
-                      const isSelected = selectedIds.includes(item.id);
-                      return (
-                        <tr
-                          key={item.id}
-                          className={cn(
-                            "h-[47px] hover:bg-slate-50/40 transition-colors duration-150 group",
-                            isSelected && "bg-indigo-50/15"
-                          )}
-                        >
-                          <td className="px-3 py-3 text-center">
-                            <input
-                              type="checkbox"
-                              checked={isSelected}
-                              onChange={(e) => handleSelectRow(e.target.checked, item.id)}
-                              className="w-3.5 h-3.5 rounded text-[#5B21FF] focus:ring-indigo-500 border-slate-200 cursor-pointer"
+            <div className="text-left">
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">58</span>
+              <span className="text-[12px] font-semibold text-slate-500 block">Total Trainers</span>
+            </div>
+          </div>
+
+          {/* Card 2: Active Trainers */}
+          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md">
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0">
+              <UserCheck className="w-4.5 h-4.5" />
+            </div>
+            <div className="text-left">
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">51</span>
+              <span className="text-[12px] font-semibold text-slate-500 block">Active Trainers</span>
+              <span className="text-[9.5px] text-emerald-600 font-bold block mt-0.5">
+                ▲ 87.9% <span className="text-slate-400 font-semibold">of Total</span>
+              </span>
+            </div>
+          </div>
+
+          {/* Card 3: Teaching Trainers */}
+          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-blue-300 hover:shadow-md">
+            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 flex-shrink-0">
+              <GraduationCap className="w-4.5 h-4.5" />
+            </div>
+            <div className="text-left">
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">36</span>
+              <span className="text-[12px] font-semibold text-slate-500 block">Teaching Trainers</span>
+              <span className="text-[9.5px] text-blue-600 font-bold block mt-0.5">
+                ▲ 62.1% <span className="text-slate-400 font-semibold">of Total</span>
+              </span>
+            </div>
+          </div>
+
+          {/* Card 4: Non-Teaching Trainers */}
+          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md">
+            <div className="w-10 h-10 rounded-xl bg-orange-50 text-orange-500 flex items-center justify-center border border-orange-100/60 flex-shrink-0">
+              <Shield className="w-4.5 h-4.5" />
+            </div>
+            <div className="text-left">
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">22</span>
+              <span className="text-[12px] font-semibold text-slate-500 block">Non-Teaching Trainers</span>
+              <span className="text-[9.5px] text-orange-500 font-bold block mt-0.5">
+                ▲ 37.9% <span className="text-slate-400 font-semibold">of Total</span>
+              </span>
+            </div>
+          </div>
+
+          {/* Card 5: On Leave */}
+          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-orange-300 hover:shadow-md">
+            <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-500 flex items-center justify-center border border-rose-100/60 flex-shrink-0">
+              <Calendar className="w-4.5 h-4.5" />
+            </div>
+            <div className="text-left">
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">5</span>
+              <span className="text-[12px] font-semibold text-slate-500 block">On Leave</span>
+              <span className="text-[9.5px] text-rose-500 font-bold block mt-0.5">
+                ▼ 8.6% <span className="text-slate-400 font-semibold">of Total</span>
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Search Toolbar */}
+        <div className="bg-white border border-slate-200/85 rounded-2xl p-4 flex items-center gap-3 shadow-sm flex-shrink-0 relative">
+          <div className="relative flex-1 min-w-[200px]">
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
+            <input
+              type="text"
+              placeholder="Search staff..."
+              value={searchQuery}
+              onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }}
+              className="w-full h-9 bg-white border border-slate-200 rounded-lg pl-10 pr-3 text-[13px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] transition-colors text-left"
+            />
+          </div>
+
+          <button
+            onClick={() => handleDownload(staff, "trainers")}
+            className="h-9 px-3 border border-slate-200 bg-white hover:bg-slate-50 text-[#613AF5] rounded-lg text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
+          >
+            <Download className="w-3.5 h-3.5 text-[#613AF5]" /> Export Trainers
+          </button>
+
+          <div className="flex-shrink-0 bg-violet-50 text-[#613AF5] border border-[#613AF5]/20 rounded-lg px-3 h-9 flex items-center justify-center font-semibold text-[12px]">
+            {filteredStaff.length} Trainers
+          </div>
+        </div>
+
+        {/* Table Container Card */}
+        <div className="bg-white border border-slate-200/80 rounded-2xl flex flex-col shadow-sm overflow-hidden">
+          <div className="overflow-x-auto w-full">
+            <table className="w-full text-left border-collapse min-w-[1000px]">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500 uppercase text-[11px] font-semibold tracking-wide bg-[#F8FAFC]">
+                  <th className="py-2.5 px-4 w-12 text-center rounded-tl-2xl">#</th>
+                  <th className="py-2.5 px-3 min-w-[200px]">Trainer Details</th>
+                  <th className="py-2.5 px-3 w-[120px]">Employee ID</th>
+                  <th className="py-2.5 px-3 min-w-[140px]">Department</th>
+                  <th className="py-2.5 px-3 min-w-[140px]">Designation</th>
+                  <th className="py-2.5 px-3 min-w-[140px]">Branch</th>
+                  <th className="py-2.5 px-3 min-w-[120px]">Contact</th>
+                  <th className="py-2.5 px-3 w-[100px] text-center">Status</th>
+                  <th className="py-2.5 px-3 w-[80px] text-center rounded-tr-2xl">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 bg-white">
+                {paginatedStaff.length > 0 ? (
+                  paginatedStaff.map((item, index) => {
+                    const absoluteIndex = (currentPage - 1) * pageSize + index + 1;
+                    return (
+                      <tr key={item.id} className="hover:bg-[#F8FAFC] transition-colors duration-150 text-[12px] h-[47px] align-middle">
+                        <td className="py-3 px-4 text-center text-slate-400 font-semibold">{absoluteIndex}</td>
+                        <td className="py-3 px-3">
+                          <div className="flex items-center gap-3">
+                            <img
+                              src={item.avatar}
+                              alt={item.name}
+                              className="w-8 h-8 rounded-full object-cover border border-slate-200 shrink-0"
                             />
-                          </td>
-                          <td className="px-3 py-3 text-left truncate">
-                            <div className="flex items-center gap-1.5">
-                              <img
-                                src={item.avatar}
-                                alt={item.name}
-                                className="w-4 h-4 rounded-full object-cover shrink-0 ring-1 ring-slate-100"
-                              />
-                              <div className="flex flex-col min-w-0 text-left leading-none gap-0.5">
-                                <span className="text-[11.5px] font-bold text-slate-800 truncate">
-                                  {item.name}
-                                </span>
-                                <span className="text-[9px] text-slate-400 truncate font-medium">
-                                  {item.email}
-                                </span>
-                              </div>
+                            <div className="flex flex-col text-left truncate">
+                              <span className="text-[12px] font-bold text-slate-800 leading-none truncate">
+                                {item.name}
+                              </span>
+                              <span className="text-[11px] font-medium text-slate-500 mt-1 leading-none truncate">
+                                {item.email}
+                              </span>
                             </div>
-                          </td>
-                          <td className="px-2.5 py-3 text-left text-[11.5px] font-bold font-mono text-slate-600 truncate">
-                            {item.employeeId}
-                          </td>
-                          <td className="px-2.5 py-3 text-left text-[11.5px] text-slate-600 font-bold truncate">
-                            {item.department}
-                          </td>
-                          <td className="px-2.5 py-3 text-left text-[11.5px] text-slate-600 font-semibold truncate">
-                            {item.designation}
-                          </td>
-                          <td className="px-2.5 py-3 text-left text-[11.5px] text-slate-500 font-semibold truncate">
-                            {item.branch}
-                          </td>
-                          <td className="px-2.5 py-3 text-left text-[11.5px] text-slate-600 font-bold font-mono truncate">
-                            {item.contact}
-                          </td>
-                          <td className="px-3 py-3 text-center">
-                            <span
-                              className={cn(
-                                "inline-flex items-center px-2 py-0.5 rounded-full text-[9.5px] font-bold tracking-wide uppercase",
-                                item.status === "Active"
-                                  ? "bg-emerald-50 text-emerald-700 border border-emerald-100"
-                                  : "bg-amber-50 text-amber-700 border border-amber-100"
-                              )}
-                            >
-                              {item.status}
-                            </span>
-                          </td>
-                          {/* Actions */}
-                          <td className="px-3 py-3 text-center relative">
-                            <div className="flex items-center justify-center">
-                              <button
-                                onClick={() => setActiveDropdownId(activeDropdownId === item.id ? null : item.id)}
-                                className="p-1 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-slate-50 transition-all cursor-pointer focus:outline-none"
-                                title="Actions"
-                              >
-                                <MoreHorizontal className="w-4 h-4" />
-                              </button>
-
-                              {activeDropdownId === item.id && (
-                                <>
-                                  {/* Overlay for clicking outside to close */}
-                                  <div 
-                                    className="fixed inset-0 z-20" 
-                                    onClick={() => setActiveDropdownId(null)}
-                                  />
-                                  {/* Dropdown Menu */}
-                                  <div className="absolute right-4 top-full mt-1 w-32 rounded-xl bg-white border border-slate-200 shadow-xl py-1.5 z-30 text-left animate-in fade-in slide-in-from-top-1 duration-100">
-                                    <button
-                                      onClick={() => {
-                                        alert(`View Trainer Details: ${item.name}`);
-                                        setActiveDropdownId(null);
-                                      }}
-                                      className="w-full flex items-center gap-2 px-3 py-1.5 text-[12px] font-semibold text-slate-600 hover:text-indigo-600 hover:bg-slate-50 transition-colors text-left"
-                                    >
-                                      <Eye className="w-3.5 h-3.5 text-slate-400" />
-                                      <span>View</span>
-                                    </button>
-                                    <button
-                                      onClick={() => {
-                                        alert(`Edit trainer: ${item.name}`);
-                                        setActiveDropdownId(null);
-                                      }}
-                                      className="w-full flex items-center gap-2 px-3 py-1.5 text-[12px] font-semibold text-slate-600 hover:text-amber-600 hover:bg-slate-50 transition-colors text-left"
-                                    >
-                                      <Edit2 className="w-3.5 h-3.5 text-slate-400" />
-                                      <span>Edit</span>
-                                    </button>
-                                    <button
-                                      onClick={() => {
-                                        handleDeleteStaff(item.id);
-                                        setActiveDropdownId(null);
-                                      }}
-                                      className="w-full flex items-center gap-2 px-3 py-1.5 text-[12px] font-semibold text-rose-600 hover:bg-rose-50 transition-colors text-left border-t border-slate-100 mt-1 pt-1.5"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5 text-rose-400" />
-                                      <span>Delete</span>
-                                    </button>
-                                    <button
-                                      onClick={() => {
-                                        handleDownload(item, `trainer_${item.employeeId}`);
-                                        setActiveDropdownId(null);
-                                      }}
-                                      className="w-full flex items-center gap-2 px-3 py-1.5 text-[12px] font-semibold text-slate-600 hover:text-indigo-650 hover:bg-slate-50 transition-colors text-left border-t border-slate-100 mt-1 pt-1.5"
-                                    >
-                                      <Download className="w-3.5 h-3.5 text-slate-400" />
-                                      <span>Download</span>
-                                    </button>
-                                  </div>
-                                </>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  ) : (
-                    <tr>
-                      <td colSpan={9} className="px-4 py-8 text-center text-slate-400 text-[12.5px] font-semibold">
-                        No trainer members found matching the active filters.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Pagination Footer */}
-            <div className="flex items-center justify-between px-3 py-2 border-t border-slate-100 bg-slate-50/50 shrink-0 font-sans">
-              <div className="text-left">
-                <span className="text-[11.5px] text-slate-400 font-bold">
-                  Showing {totalItems > 0 ? (currentPage - 1) * pageSize + 1 : 0} to{" "}
-                  {Math.min(currentPage * pageSize, totalItems)} of {totalItems} staff members
-                </span>
-              </div>
-
-              {/* Block pagination */}
-              <div className="flex items-center gap-1 justify-end">
-                <button
-                  disabled={currentPage === 1}
-                  onClick={() => setCurrentPage(currentPage - 1)}
-                  className="p-1.5 border border-slate-200 rounded-lg hover:bg-slate-100 transition-colors disabled:opacity-40 disabled:hover:bg-transparent cursor-pointer flex items-center justify-center"
-                >
-                  <ChevronLeft className="w-3.5 h-3.5 text-slate-600" />
-                </button>
-                {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-                  <button
-                    key={page}
-                    onClick={() => setCurrentPage(page)}
-                    className={cn(
-                      "w-7 h-7 rounded-lg text-[12.5px] font-extrabold border transition-all cursor-pointer",
-                      currentPage === page
-                        ? "bg-[#5B21FF] border-[#5B21FF] text-white shadow-sm shadow-indigo-600/10"
-                        : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
-                    )}
-                  >
-                    {page}
-                  </button>
-                ))}
-                <button
-                  disabled={currentPage === totalPages || totalPages === 0}
-                  onClick={() => setCurrentPage(currentPage + 1)}
-                  className="p-1.5 border border-slate-200 rounded-lg hover:bg-slate-100 transition-colors disabled:opacity-40 disabled:hover:bg-transparent cursor-pointer flex items-center justify-center"
-                >
-                  <ChevronRight className="w-3.5 h-3.5 text-slate-600" />
-                </button>
-              </div>
-            </div>
-
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 text-[12px] font-semibold text-slate-700 font-mono truncate max-w-[160px]" title={item.employeeId}>
+                          {item.employeeId}
+                        </td>
+                        <td className="py-3 px-3 text-[12px] font-semibold text-[#64748B] text-left truncate">
+                          {item.department}
+                        </td>
+                        <td className="py-3 px-3 text-[12px] font-semibold text-slate-655 text-left truncate">
+                          {item.designation}
+                        </td>
+                        <td className="py-3 px-3 text-[12px] font-semibold text-slate-500 text-left truncate">
+                          {item.branch}
+                        </td>
+                        <td className="py-3 px-3 text-[12px] font-semibold text-slate-700 font-mono">
+                          {item.contact}
+                        </td>
+                        <td className="py-3 px-3 text-center">
+                          <span
+                            className={cn(
+                              "inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold border leading-none uppercase tracking-wide",
+                              item.status === "Active" && "bg-emerald-50 text-emerald-700 border-emerald-200",
+                              item.status === "Inactive" && "bg-rose-50 text-rose-700 border-rose-200",
+                              item.status !== "Active" && item.status !== "Inactive" && "bg-amber-50 text-amber-700 border-amber-200"
+                            )}
+                          >
+                            {item.status}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 text-center" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            onClick={(e) => handleToggleActions(e, item)}
+                            className={cn(
+                              "p-1 border rounded-lg cursor-pointer bg-white transition-all",
+                              activeDropdownId === item.id
+                                ? "border-[#613AF5] text-[#613AF5] bg-violet-50/50"
+                                : "border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-700"
+                            )}
+                          >
+                            <MoreVertical className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
+                ) : (
+                  <tr>
+                    <td colSpan={9} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
+                      No trainers found matching current filters.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
           </div>
 
-        </div>
-
-        {/* Right Sidebar Area (Total width 320px) */}
-        <div className="w-full lg:w-[320px] lg:shrink-0 flex flex-col gap-2.5 overflow-hidden font-sans">
-          
-          {/* Widget 1: Trainer Overview Donut Chart */}
-          <div className="bg-white rounded-2xl border border-slate-100 p-3 flex flex-col gap-2 shadow-3xs text-left shrink-0 h-[215px]">
-            <h3 className="text-[13px] font-bold text-slate-800 border-b border-slate-50 pb-1.5">Trainer Overview</h3>
-            
-            <div className="grid grid-cols-[150px_1fr] gap-3 items-center">
-              {/* Donut Chart Display */}
-              <div className="relative h-[140px] w-[140px] mx-auto flex items-center justify-center shrink-0">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={donutData}
-                      cx="50%"
-                      cy="50%"
-                      innerRadius={46}
-                      outerRadius={54}
-                      paddingAngle={2}
-                      dataKey="value"
-                    >
-                      {donutData.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={entry.color} />
-                      ))}
-                    </Pie>
-                  </PieChart>
-                </ResponsiveContainer>
-                {/* Center Text */}
-                <div className="absolute inset-0 flex flex-col items-center justify-center leading-none">
-                  <UserCheck className="w-4 h-4 text-emerald-500 mb-0.5 shrink-0" />
-                  <span className="text-[14px] font-extrabold text-slate-900">58</span>
-                  <span className="text-[7.5px] font-bold text-slate-400 uppercase mt-0.5 tracking-wider">Total Trainers</span>
-                </div>
-              </div>
-
-              {/* Legend List */}
-              <div className="flex flex-col gap-2 text-[11px] font-bold text-slate-500">
-                <div className="flex items-center justify-between border-b border-slate-50/50 pb-1">
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#10B981]" />
-                    <span>Teaching Trainers</span>
-                  </div>
-                  <span className="text-slate-800">36 <span className="text-[9.5px] text-slate-400 font-medium">(62.1%)</span></span>
-                </div>
-
-                <div className="flex items-center justify-between border-b border-slate-50/50 pb-1">
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#3B82F6]" />
-                    <span>Non-Teaching</span>
-                  </div>
-                  <span className="text-slate-800">22 <span className="text-[9.5px] text-slate-400 font-medium">(37.9%)</span></span>
-                </div>
-
-                <div className="flex items-center justify-between pb-0.5">
-                  <div className="flex items-center gap-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#F97316]" />
-                    <span>On Leave</span>
-                  </div>
-                  <span className="text-slate-800">5 <span className="text-[9.5px] text-slate-400 font-medium">(8.6%)</span></span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Widget 2: Trainer by Department */}
-          <div className="bg-white rounded-2xl border border-slate-100 p-3 flex flex-col gap-2 shadow-3xs text-left shrink-0 h-[335px]">
-            <div className="flex items-center justify-between border-b border-slate-50 pb-1.5">
-              <h3 className="text-[13px] font-bold text-slate-800">Trainer by Department</h3>
-              <button className="text-[10px] font-extrabold text-[#5B21FF] hover:underline cursor-pointer">
-                View All
+          {/* Pagination Footer */}
+          <div className="flex items-center justify-between px-4 py-2.5 border-t border-slate-100 bg-[#F8FAFC] rounded-b-2xl flex-shrink-0">
+            <span className="text-[12px] font-semibold text-slate-500">
+              Showing {totalItems > 0 ? (currentPage - 1) * pageSize + 1 : 0}–{Math.min(currentPage * pageSize, totalItems)} of {totalItems} trainers
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                onClick={() => handlePageChange(currentPage - 1)}
+                disabled={currentPage === 1}
+                className="p-2 border border-slate-200 bg-white rounded-xl hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors shadow-xs"
+              >
+                <ChevronLeft className="w-4 h-4 text-slate-600" />
+              </button>
+              <div className="flex items-center gap-1">{renderPaginationLinks()}</div>
+              <button
+                onClick={() => handlePageChange(currentPage + 1)}
+                disabled={currentPage === totalPages || totalPages === 0}
+                className="p-2 border border-slate-200 bg-white rounded-xl hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors shadow-xs"
+              >
+                <ChevronRight className="w-4 h-4 text-slate-600" />
               </button>
             </div>
-
-            <div className="flex flex-col gap-1 text-[11.5px] font-bold text-slate-500 h-[270px] overflow-y-auto pr-0.5">
-              
-              {/* CS */}
-              <div className="flex items-center justify-between py-1.5 px-1 hover:bg-slate-50 rounded-lg transition-colors">
-                <div className="flex items-center gap-2">
-                  <div className="w-6.5 h-6.5 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-                    <Laptop className="w-3.5 h-3.5" />
-                  </div>
-                  <span className="text-slate-700 truncate max-w-[170px]">Computer Science</span>
-                </div>
-                <span className="text-slate-900 font-black">12</span>
-              </div>
-
-              {/* Mech */}
-              <div className="flex items-center justify-between py-1.5 px-1 hover:bg-slate-50 rounded-lg transition-colors">
-                <div className="flex items-center gap-2">
-                  <div className="w-6.5 h-6.5 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
-                    <Settings className="w-3.5 h-3.5" />
-                  </div>
-                  <span className="text-slate-700 truncate max-w-[170px]">Mechanical Engg.</span>
-                </div>
-                <span className="text-slate-900 font-black">8</span>
-              </div>
-
-              {/* MBA */}
-              <div className="flex items-center justify-between py-1.5 px-1 hover:bg-slate-50 rounded-lg transition-colors">
-                <div className="flex items-center gap-2">
-                  <div className="w-6.5 h-6.5 rounded-lg bg-rose-50 text-rose-500 flex items-center justify-center shrink-0">
-                    <GraduationCap className="w-3.5 h-3.5" />
-                  </div>
-                  <span className="text-slate-700 truncate max-w-[170px]">MBA</span>
-                </div>
-                <span className="text-slate-900 font-black">6</span>
-              </div>
-
-              {/* Training */}
-              <div className="flex items-center justify-between py-1.5 px-1 hover:bg-slate-50 rounded-lg transition-colors">
-                <div className="flex items-center gap-2">
-                  <div className="w-6.5 h-6.5 rounded-lg bg-orange-50 text-orange-600 flex items-center justify-center shrink-0">
-                    <UserPlus className="w-3.5 h-3.5" />
-                  </div>
-                  <span className="text-slate-700 truncate max-w-[170px]">Training & Placement</span>
-                </div>
-                <span className="text-slate-900 font-black">5</span>
-              </div>
-
-              {/* Admin */}
-              <div className="flex items-center justify-between py-1.5 px-1 hover:bg-slate-50 rounded-lg transition-colors">
-                <div className="flex items-center gap-2">
-                  <div className="w-6.5 h-6.5 rounded-lg bg-violet-50 text-violet-600 flex items-center justify-center shrink-0">
-                    <Building className="w-3.5 h-3.5" />
-                  </div>
-                  <span className="text-slate-700 truncate max-w-[170px]">Administration</span>
-                </div>
-                <span className="text-slate-900 font-black">4</span>
-              </div>
-
-              {/* Accounts */}
-              <div className="flex items-center justify-between py-1.5 px-1 hover:bg-slate-50 rounded-lg transition-colors">
-                <div className="flex items-center gap-2">
-                  <div className="w-6.5 h-6.5 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
-                    <DollarSign className="w-3.5 h-3.5" />
-                  </div>
-                  <span className="text-slate-700 truncate max-w-[170px]">Accounts</span>
-                </div>
-                <span className="text-slate-900 font-black">3</span>
-              </div>
-
-              {/* Others */}
-              <div className="flex items-center justify-between py-1.5 px-1 hover:bg-slate-50 rounded-lg transition-colors">
-                <div className="flex items-center gap-2">
-                  <div className="w-6.5 h-6.5 rounded-lg bg-slate-100 text-slate-500 flex items-center justify-center shrink-0">
-                    <Briefcase className="w-3.5 h-3.5" />
-                  </div>
-                  <span className="text-slate-700 truncate max-w-[170px]">Others</span>
-                </div>
-                <span className="text-slate-900 font-black">20</span>
-              </div>
-
-            </div>
           </div>
-
-
-
         </div>
 
       </div>
 
-      {/* Footer copyright */}
-      <footer className="h-[14px] flex justify-between items-center text-[11px] text-slate-400 font-bold shrink-0 px-1 select-none font-sans mt-0.5">
-        <span>© 2025 EduCRM AI. All rights reserved.</span>
-        <span>Version 2.5.1</span>
-      </footer>
+      {/* ================= PORTAL ACTION MENU ================= */}
+      {activeDropdownId !== null && dropdownCoords && mounted && typeof document !== "undefined" && createPortal(
+        <>
+          <div
+            className="fixed inset-0 z-[9998] bg-transparent"
+            onClick={(e) => { e.stopPropagation(); setActiveDropdownId(null); setDropdownCoords(null); }}
+          />
+          <div
+            style={{ position: "fixed", top: dropdownCoords.top, left: dropdownCoords.left, width: "7.5rem" }}
+            className="bg-white border border-slate-150 rounded-xl shadow-lg p-1.5 z-[9999] text-left space-y-0.5 animate-in fade-in slide-in-from-top-2 duration-150"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {(() => {
+              const item = staff.find((s) => s.id === activeDropdownId);
+              if (!item) return null;
+              return (
+                <>
+                  <button
+                    onClick={() => {
+                      alert(`View Trainer Details: ${item.name}`);
+                      setActiveDropdownId(null);
+                      setDropdownCoords(null);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors text-left"
+                  >
+                    <Eye className="w-4 h-4 text-slate-400" /><span>View</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      alert(`Edit trainer: ${item.name}`);
+                      setActiveDropdownId(null);
+                      setDropdownCoords(null);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors text-left"
+                  >
+                    <Edit2 className="w-4 h-4 text-slate-400" /><span>Edit</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      handleDownload(item, `trainer_${item.employeeId}`);
+                      setActiveDropdownId(null);
+                      setDropdownCoords(null);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors text-left"
+                  >
+                    <Download className="w-4 h-4 text-slate-400" /><span>Download</span>
+                  </button>
+                  <div className="border-t border-slate-100 my-1" />
+                  <button
+                    onClick={() => {
+                      handleDeleteStaff(item.id);
+                      setActiveDropdownId(null);
+                      setDropdownCoords(null);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors text-left"
+                  >
+                    <Trash2 className="w-4 h-4 text-rose-500" /><span>Delete</span>
+                  </button>
+                </>
+              );
+            })()}
+          </div>
+        </>,
+        document.body
+      )}
 
     </div>
   );

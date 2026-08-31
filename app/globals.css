@@ -81,9 +81,11 @@
 }
 
 
-/* Force Inter font for the whole admission manager portal */
+/* Force Inter font for the whole admission manager and institution owner portals */
 .admission-manager-portal,
-.admission-manager-portal * {
+.admission-manager-portal *,
+.institution-owner-portal,
+.institution-owner-portal * {
   font-family: 'Inter', sans-serif !important;
 }
 

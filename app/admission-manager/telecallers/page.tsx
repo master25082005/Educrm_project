@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useEffect, useRef } from "react";
+import React, { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { cn } from "@/lib/utils/cn";
@@ -10,6 +10,8 @@ import { supabase } from "@/lib/supabaseClient";
 import { Download, Upload } from "lucide-react";
 import { jsPDF } from "jspdf";
 import EduSelect from "@/components/ui/EduSelect";
+import TelecallerMonitoringDrawer from "@/components/admission-manager/TelecallerMonitoringDrawer";
+import { getAdmissionManagerTelecallers } from "@/app/admission-manager/actions";
 import {
   Search,
   Plus,
@@ -117,6 +119,23 @@ function TelecallersContent() {
   const [kpiTotalCalls, setKpiTotalCalls] = useState(0);
   const [kpiConnectedCalls, setKpiConnectedCalls] = useState(0);
   const [kpiLeads, setKpiLeads] = useState(0);
+
+  // Live data from server actions (real, scoped by date range)
+  const [liveData, setLiveData] = useState<{
+    telecallers: any[];
+    kpis: {
+      totalTelecallers: number;
+      activeTelecallers: number;
+      totalAssignedLeads: number;
+      callsToday: number;
+      pendingFollowUps: number;
+      totalConversions: number;
+    };
+  } | null>(null);
+  const [liveDataLoading, setLiveDataLoading] = useState(true);
+  const [dateRange, setDateRange] = useState<{ from: string; to: string } | undefined>(undefined);
+  // Separate state for the live drawer (replaces old viewDetails modal for monitoring)
+  const [monitoringTarget, setMonitoringTarget] = useState<any>(null);
 
   const telecallerFields: FieldDefinition[] = [
     { key: "name", label: "Telecaller Name", required: true },
@@ -279,16 +298,79 @@ function TelecallersContent() {
     }
   };
 
+  // Live data loader from server actions
+  const loadLiveData = useCallback(async (dr?: { from: string; to: string }) => {
+    setLiveDataLoading(true);
+    try {
+      const result = await getAdmissionManagerTelecallers(dr);
+      if (result.success && result.telecallers && result.kpis) {
+        setLiveData({ telecallers: result.telecallers, kpis: result.kpis });
+        // Also sync legacy KPI states
+        setKpiTotalCalls(result.kpis.callsToday ?? 0);
+        setKpiConnectedCalls(result.telecallers.reduce((s: number, t: any) => s + (t.connectedCalls || 0), 0));
+        setKpiLeads(result.kpis.totalAssignedLeads ?? 0);
+      }
+    } catch (err: any) {
+      console.warn("[TelecallersPage] Failed to load live data:", err.message);
+    } finally {
+      setLiveDataLoading(false);
+    }
+  }, []);
+
+  // Poll sessionStorage for date range (matches dashboard pattern)
+  useEffect(() => {
+    const readDateRange = () => {
+      try {
+        const fromVal = sessionStorage.getItem("role_layout_start_date");
+        const toVal = sessionStorage.getItem("role_layout_end_date");
+        if (fromVal && toVal && fromVal !== "" && toVal !== "") {
+          const newRange = { from: fromVal, to: toVal };
+          setDateRange(newRange);
+          return newRange;
+        }
+      } catch {}
+      return undefined;
+    };
+
+    const initialRange = readDateRange();
+    loadLiveData(initialRange);
+
+    const interval = setInterval(() => {
+      const newRange = readDateRange();
+      setDateRange(prev => {
+        const prevStr = JSON.stringify(prev);
+        const newStr = JSON.stringify(newRange);
+        if (prevStr !== newStr) {
+          loadLiveData(newRange);
+          return newRange;
+        }
+        return prev;
+      });
+    }, 2000);
+    return () => clearInterval(interval);
+  }, [loadLiveData]);
+
   useEffect(() => {
     fetchTelecallers();
     fetchKPIMetrics();
+
+    const readDateRange = () => {
+      try {
+        const fromVal = sessionStorage.getItem("role_layout_start_date");
+        const toVal = sessionStorage.getItem("role_layout_end_date");
+        if (fromVal && toVal && fromVal !== "") {
+          return { from: fromVal, to: toVal };
+        }
+      } catch {}
+      return undefined;
+    };
 
     const telecallersCh = supabase
       .channel("telecallers-channel")
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "telecallers" },
-        () => fetchTelecallers()
+        () => { fetchTelecallers(); loadLiveData(readDateRange()); }
       )
       .subscribe();
 
@@ -297,7 +379,7 @@ function TelecallersContent() {
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "calls" },
-        () => fetchKPIMetrics()
+        () => { fetchKPIMetrics(); loadLiveData(readDateRange()); }
       )
       .subscribe();
 
@@ -306,7 +388,7 @@ function TelecallersContent() {
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "leads" },
-        () => fetchKPIMetrics()
+        () => { fetchKPIMetrics(); loadLiveData(readDateRange()); }
       )
       .subscribe();
 
@@ -986,60 +1068,83 @@ function TelecallersContent() {
             </div>
           </div>
 
-          {/* KPI Summary Row */}
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 flex-shrink-0">
+          {/* KPI Summary Row - sourced from server actions (live, scoped by date) */}
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 flex-shrink-0">
             {/* Total Telecallers */}
             <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md">
               <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 flex-shrink-0">
                 <Users className="w-4.5 h-4.5" />
               </div>
               <div>
-                <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.total}</span>
+                <span className="text-[22px] font-bold text-slate-800 block leading-tight">
+                  {liveDataLoading ? <span className="block w-8 h-5 bg-slate-100 animate-pulse rounded" /> : (liveData?.kpis.totalTelecallers ?? stats.total)}
+                </span>
                 <span className="text-[12px] font-semibold text-slate-500 block">Total Telecallers</span>
               </div>
             </div>
 
-            {/* Total Calls */}
+            {/* Active Telecallers */}
             <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md">
               <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0">
-                <Phone className="w-4.5 h-4.5" />
-              </div>
-              <div>
-                <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.totalCalls.toLocaleString()}</span>
-                <span className="text-[12px] font-semibold text-slate-500 block">Total Calls</span>
-              </div>
-            </div>
-
-            {/* Connected Calls */}
-            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-blue-300 hover:shadow-md">
-              <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 flex-shrink-0">
                 <UserCheck className="w-4.5 h-4.5" />
               </div>
               <div>
-                <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.connectedCalls.toLocaleString()}</span>
-                <span className="text-[12px] font-semibold text-slate-500 block">Connected Calls</span>
+                <span className="text-[22px] font-bold text-slate-800 block leading-tight">
+                  {liveDataLoading ? <span className="block w-8 h-5 bg-slate-100 animate-pulse rounded" /> : (liveData?.kpis.activeTelecallers ?? 0)}
+                </span>
+                <span className="text-[12px] font-semibold text-slate-500 block">Active</span>
               </div>
             </div>
 
-            {/* Leads Generated */}
-            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-amber-300 hover:shadow-md">
-              <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100/60 flex-shrink-0">
+            {/* Total Assigned Leads */}
+            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-blue-300 hover:shadow-md">
+              <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 flex-shrink-0">
                 <TrendingUp className="w-4.5 h-4.5" />
               </div>
               <div>
-                <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.leads.toLocaleString()}</span>
-                <span className="text-[12px] font-semibold text-slate-500 block">Leads Generated</span>
+                <span className="text-[22px] font-bold text-slate-800 block leading-tight">
+                  {liveDataLoading ? <span className="block w-8 h-5 bg-slate-100 animate-pulse rounded" /> : (liveData?.kpis.totalAssignedLeads ?? stats.leads).toLocaleString()}
+                </span>
+                <span className="text-[12px] font-semibold text-slate-500 block">Assigned Leads</span>
               </div>
             </div>
 
-            {/* Conversion Rate */}
-            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-rose-300 hover:shadow-md">
-              <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center border border-rose-100/60 flex-shrink-0">
-                <Percent className="w-4.5 h-4.5" />
+            {/* Calls Today */}
+            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-amber-300 hover:shadow-md">
+              <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100/60 flex-shrink-0">
+                <Phone className="w-4.5 h-4.5" />
               </div>
               <div>
-                <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.avgConversion}</span>
-                <span className="text-[12px] font-semibold text-slate-500 block">Conversion Rate</span>
+                <span className="text-[22px] font-bold text-slate-800 block leading-tight">
+                  {liveDataLoading ? <span className="block w-8 h-5 bg-slate-100 animate-pulse rounded" /> : (liveData?.kpis.callsToday ?? 0)}
+                </span>
+                <span className="text-[12px] font-semibold text-slate-500 block">Calls Today</span>
+              </div>
+            </div>
+
+            {/* Pending Follow-ups */}
+            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-rose-300 hover:shadow-md">
+              <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center border border-rose-100/60 flex-shrink-0">
+                <Clock className="w-4.5 h-4.5" />
+              </div>
+              <div>
+                <span className="text-[22px] font-bold text-slate-800 block leading-tight">
+                  {liveDataLoading ? <span className="block w-8 h-5 bg-slate-100 animate-pulse rounded" /> : (liveData?.kpis.pendingFollowUps ?? 0)}
+                </span>
+                <span className="text-[12px] font-semibold text-slate-500 block">Pending Follow-ups</span>
+              </div>
+            </div>
+
+            {/* Total Conversions */}
+            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-indigo-300 hover:shadow-md">
+              <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center border border-indigo-100/60 flex-shrink-0">
+                <Award className="w-4.5 h-4.5" />
+              </div>
+              <div>
+                <span className="text-[22px] font-bold text-slate-800 block leading-tight">
+                  {liveDataLoading ? <span className="block w-8 h-5 bg-slate-100 animate-pulse rounded" /> : (liveData?.kpis.totalConversions ?? 0)}
+                </span>
+                <span className="text-[12px] font-semibold text-slate-500 block">Conversions</span>
               </div>
             </div>
           </div>
@@ -1110,7 +1215,39 @@ function TelecallersContent() {
                     paginatedTelecallers.map((item) => (
                       <tr 
                         key={item.id}
-                        onClick={() => setViewDetails(item)}
+                        onClick={() => {
+                          // Resolve live telecaller entry for monitoring drawer
+                          const liveEntry = liveData?.telecallers?.find((t: any) => t.email?.toLowerCase() === item.email?.toLowerCase());
+                          if (liveEntry) {
+                            setMonitoringTarget(liveEntry);
+                          } else {
+                            // Fallback: convert old telecaller record shape to live shape
+                            setMonitoringTarget({
+                              id: item.email,
+                              name: item.name,
+                              email: item.email,
+                              avatar: item.avatar,
+                              status: item.status,
+                              zone: item.zone,
+                              team: item.team,
+                              designation: item.designation || "Telecaller",
+                              employee_id: item.employee_id || "-",
+                              reporting_manager: item.reporting_manager || "-",
+                              work_location: item.work_location || "-",
+                              doj: item.doj || "-",
+                              dob: item.dob || "-",
+                              gender: item.gender || "-",
+                              notes: item.notes || "",
+                              assignedLeads: item.leads || 0,
+                              calls: item.callsThisWeek || 0,
+                              connectedCalls: item.connectedCalls || 0,
+                              pendingFollowUps: 0,
+                              conversions: 0,
+                              conversionRate: item.conversionRate || 0,
+                              workload: (item.leads || 0) > 15 ? "High" : (item.leads || 0) > 5 ? "Medium" : "Low",
+                            });
+                          }
+                        }}
                         className="hover:bg-[#F8FAFC] text-slate-655 transition-colors duration-150 text-[12px] cursor-pointer"
                       >
                         <td className="py-3 px-4">
@@ -1189,10 +1326,38 @@ function TelecallersContent() {
                                 <div className="fixed inset-0 z-10" onClick={() => setActiveDropdownId(null)}></div>
                                 <div className="absolute right-3 top-10 bg-white border border-slate-150 rounded-xl shadow-lg p-1.5 z-20 w-40 text-left space-y-0.5 animate-in fade-in slide-in-from-top-2 duration-150">
                                   <button 
-                                    onClick={() => {
-                                      setViewDetails(item);
-                                      setActiveDropdownId(null);
-                                    }}
+                                     onClick={() => {
+                                       const liveEntry = liveData?.telecallers?.find((t: any) => t.email?.toLowerCase() === item.email?.toLowerCase());
+                                       if (liveEntry) {
+                                         setMonitoringTarget(liveEntry);
+                                       } else {
+                                         setMonitoringTarget({
+                                           id: item.email,
+                                           name: item.name,
+                                           email: item.email,
+                                           avatar: item.avatar,
+                                           status: item.status,
+                                           zone: item.zone,
+                                           team: item.team,
+                                           designation: item.designation || "Telecaller",
+                                           employee_id: item.employee_id || "-",
+                                           reporting_manager: item.reporting_manager || "-",
+                                           work_location: item.work_location || "-",
+                                           doj: item.doj || "-",
+                                           dob: item.dob || "-",
+                                           gender: item.gender || "-",
+                                           notes: item.notes || "",
+                                           assignedLeads: item.leads || 0,
+                                           calls: item.callsThisWeek || 0,
+                                           connectedCalls: item.connectedCalls || 0,
+                                           pendingFollowUps: 0,
+                                           conversions: 0,
+                                           conversionRate: item.conversionRate || 0,
+                                           workload: (item.leads || 0) > 15 ? "High" : (item.leads || 0) > 5 ? "Medium" : "Low",
+                                         });
+                                       }
+                                       setActiveDropdownId(null);
+                                     }}
                                     className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
                                   >
                                     <Eye className="w-4 h-4 text-slate-400" /> View Details
@@ -2363,154 +2528,16 @@ function TelecallersContent() {
         onImport={handleImportTelecallers}
       />
 
-      {/* View Telecaller Details Modal */}
-      {viewDetails && (
-        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
-          <div 
-            className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm"
-            onClick={() => setViewDetails(null)}
-          />
-          
-          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-lg shadow-xl flex flex-col font-sans z-10 animate-scale-in max-h-[90vh] overflow-hidden">
-            {/* Modal Header */}
-            <div className="flex items-center justify-between px-4 py-3 bg-slate-50/80 border-b border-[#e2e8f0] flex-shrink-0 rounded-t-2xl">
-              <span className="font-bold text-[14px] text-slate-800">Telecaller Profile Details</span>
-              <button 
-                type="button"
-                onClick={() => setViewDetails(null)}
-                className="p-1 text-slate-400 hover:text-slate-655 hover:bg-slate-100 rounded-lg cursor-pointer transition-colors"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Modal Body */}
-            <div className="p-6 space-y-6 overflow-y-auto flex-grow no-scrollbar text-left">
-              {/* Profile summary */}
-              <div className="flex items-center gap-4 pb-4 border-b border-slate-100">
-                <div className="relative w-16 h-16 rounded-full overflow-hidden bg-slate-100 border border-slate-200 flex items-center justify-center flex-shrink-0">
-                  {viewDetails.avatar && !viewDetails.avatar.startsWith("PWD:") ? (
-                    <img src={viewDetails.avatar} alt={viewDetails.name} className="w-full h-full object-cover rounded-full" />
-                  ) : (
-                    <div className={`w-full h-full rounded-full border ${getAvatarStyle(viewDetails.name)} flex items-center justify-center text-[22px] font-bold shadow-sm`}>
-                      {viewDetails.name ? viewDetails.name.charAt(0) : "T"}
-                    </div>
-                  )}
-                </div>
-                <div>
-                  <h3 className="text-[16px] font-bold text-slate-800 leading-tight">{viewDetails.name}</h3>
-                  <span className="text-[12px] font-semibold text-slate-400 block mt-1 uppercase tracking-wider">
-                    {viewDetails.designation || "Telecaller"} — {viewDetails.team || "No Team"}
-                  </span>
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border inline-block mt-2 ${
-                    viewDetails.status === "Active"
-                      ? "bg-emerald-50 text-emerald-700 border-emerald-250"
-                      : "bg-rose-50 text-rose-700 border-rose-250"
-                  }`}>
-                    {viewDetails.status || "Active"}
-                  </span>
-                </div>
-              </div>
-
-              {/* Info Grid */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4 text-[13px]">
-                {/* ── SECTION 1: Personal Information ── */}
-                <div className="md:col-span-2">
-                  <h4 className="text-[11px] font-bold text-[#613AF5] uppercase tracking-wider mb-2 border-b border-slate-50 pb-1">Personal Details</h4>
-                </div>
-                <div>
-                  <span className="text-slate-400 font-semibold block">Date of Birth</span>
-                  <span className="text-slate-800 font-medium">{viewDetails.dob || "—"}</span>
-                </div>
-                <div>
-                  <span className="text-slate-400 font-semibold block">Gender</span>
-                  <span className="text-slate-800 font-medium">{viewDetails.gender || "—"}</span>
-                </div>
-                <div>
-                  <span className="text-slate-400 font-semibold block">Employee ID</span>
-                  <span className="text-slate-800 font-medium">{viewDetails.employee_id || "—"}</span>
-                </div>
-
-                {/* ── SECTION 2: Contact Information ── */}
-                <div className="md:col-span-2 pt-2">
-                  <h4 className="text-[11px] font-bold text-[#613AF5] uppercase tracking-wider mb-2 border-b border-slate-50 pb-1">Contact & Address</h4>
-                </div>
-                <div>
-                  <span className="text-slate-400 font-semibold block">Phone Number</span>
-                  <span className="text-slate-800 font-medium">{viewDetails.phone || "—"}</span>
-                </div>
-                <div>
-                  <span className="text-slate-400 font-semibold block">Email Address</span>
-                  <span className="text-slate-800 font-medium">{viewDetails.email || "—"}</span>
-                </div>
-                <div className="md:col-span-2">
-                  <span className="text-slate-400 font-semibold block">Address</span>
-                  <span className="text-slate-800 font-medium block whitespace-pre-wrap">{viewDetails.address || "—"}</span>
-                </div>
-
-                {/* ── SECTION 3: Employment Information ── */}
-                <div className="md:col-span-2 pt-2">
-                  <h4 className="text-[11px] font-bold text-[#613AF5] uppercase tracking-wider mb-2 border-b border-slate-50 pb-1">Work & Assignment</h4>
-                </div>
-                <div>
-                  <span className="text-slate-400 font-semibold block">Work Location</span>
-                  <span className="text-slate-800 font-medium">{viewDetails.work_location || "—"}</span>
-                </div>
-                <div>
-                  <span className="text-slate-400 font-semibold block">Reporting Manager</span>
-                  <span className="text-slate-800 font-medium">{viewDetails.reporting_manager || "—"}</span>
-                </div>
-                <div>
-                  <span className="text-slate-400 font-semibold block">Date of Joining</span>
-                  <span className="text-slate-800 font-medium">{viewDetails.doj || "—"}</span>
-                </div>
-                <div>
-                  <span className="text-slate-400 font-semibold block">Zone / Region</span>
-                  <span className="text-slate-800 font-medium">{viewDetails.zone || "North Zone"}</span>
-                </div>
-
-                {/* ── SECTION 4: Targets & Performance ── */}
-                <div className="md:col-span-2 pt-2">
-                  <h4 className="text-[11px] font-bold text-[#613AF5] uppercase tracking-wider mb-2 border-b border-slate-50 pb-1">Performance Metrics</h4>
-                </div>
-                <div>
-                  <span className="text-slate-400 font-semibold block">Calls (This Week)</span>
-                  <span className="text-slate-800 font-bold text-[14px]">{viewDetails.callsThisWeek || 0}</span>
-                </div>
-                <div>
-                  <span className="text-slate-400 font-semibold block">Connected Calls</span>
-                  <span className="text-slate-800 font-bold text-[14px]">{viewDetails.connectedCalls || 0}</span>
-                </div>
-                <div>
-                  <span className="text-slate-400 font-semibold block">Leads Generated</span>
-                  <span className="text-slate-800 font-bold text-[14px]">{viewDetails.leads || 0}</span>
-                </div>
-                <div>
-                  <span className="text-slate-400 font-semibold block">Conversion Rate</span>
-                  <span className="text-slate-800 font-bold text-[14px]">{viewDetails.conversionRate ? `${viewDetails.conversionRate}%` : "0.00%"}</span>
-                </div>
-
-                {viewDetails.notes && (
-                  <div className="md:col-span-2 pt-2">
-                    <span className="text-slate-400 font-semibold block">Notes / Remarks</span>
-                    <span className="text-slate-800 font-medium block whitespace-pre-wrap">{viewDetails.notes}</span>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Modal Footer */}
-            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-100 flex justify-end flex-shrink-0 rounded-b-2xl">
-              <button
-                type="button"
-                onClick={() => setViewDetails(null)}
-                className="h-9 px-5 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold rounded-xl text-[13px] shadow-xs transition-colors cursor-pointer"
-              >
-                Close Profile
-              </button>
-            </div>
-          </div>
-        </div>
+      {/* Monitoring Drawer - replaces old basic viewDetails modal */}
+      {monitoringTarget && (
+        <TelecallerMonitoringDrawer
+          telecaller={monitoringTarget}
+          allTelecallers={(liveData?.telecallers || []).map((t: any) => ({ id: t.id, name: t.name }))}
+          dateRange={dateRange}
+          onClose={() => setMonitoringTarget(null)}
+          onToast={addToast}
+          onReassigned={() => loadLiveData(dateRange)}
+        />
       )}
 
     </div>

@@ -1,30 +1,21 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-
-
+import { createPortal } from "react-dom";
+import Link from "next/link";
 import {
   BookOpen,
   GraduationCap,
-  TrendingUp,
   DollarSign,
-  Building,
-  Upload,
   Download,
   Search,
-  SlidersHorizontal,
   ChevronLeft,
   ChevronRight,
-  MoreHorizontal,
+  MoreVertical,
   Eye,
   Edit2,
   Trash2,
-  FileSpreadsheet,
-  BarChart3,
-  UserCheck,
   Users,
-  Layers,
-  ChevronDown,
   X,
   Save
 } from "lucide-react";
@@ -56,20 +47,6 @@ export interface CourseItem {
   displayOrder?: number;
 }
 
-const initialCourses: CourseItem[] = [
-  { id: 1, name: "B.Tech CSE - Sem 2", code: "BTECH-CSE-S2", department: "Computer Science", level: "Undergraduate", duration: "4 Years", fee: 120000, enrollments: 2145, status: "Active", category: "Engineering" },
-  { id: 2, name: "B.Tech CSE - Sem 4", code: "BTECH-CSE-S4", department: "Computer Science", level: "Undergraduate", duration: "4 Years", fee: 120000, enrollments: 1256, status: "Active", category: "Engineering" },
-  { id: 3, name: "B.Tech CSE - Sem 6", code: "BTECH-CSE-S6", department: "Computer Science", level: "Undergraduate", duration: "4 Years", fee: 120000, enrollments: 1876, status: "Active", category: "Engineering" },
-  { id: 4, name: "B.Des Graphic Design", code: "B.DES-GD", department: "Design", level: "Undergraduate", duration: "4 Years", fee: 110000, enrollments: 890, status: "Active", category: "Design" },
-  { id: 5, name: "B.Sc Data Science", code: "BSC-DS", department: "Computer Science", level: "Undergraduate", duration: "3 Years", fee: 90000, enrollments: 1780, status: "Active", category: "Science" },
-  { id: 6, name: "B.Tech Mechanical Engineering", code: "BTECH-ME", department: "Engineering", level: "Undergraduate", duration: "4 Years", fee: 120000, enrollments: 987, status: "Active", category: "Engineering" },
-  { id: 7, name: "Bachelor of Law (LL.B)", code: "LLB", department: "Law", level: "Undergraduate", duration: "3 Years", fee: 75000, enrollments: 654, status: "Inactive", category: "Law" },
-  { id: 8, name: "B.A. Psychology", code: "BA-PSY", department: "Arts", level: "Undergraduate", duration: "3 Years", fee: 50000, enrollments: 1098, status: "Active", category: "Arts" },
-  { id: 9, name: "B.Sc Information Technology", code: "BSC-IT", department: "Computer Science", level: "Undergraduate", duration: "3 Years", fee: 85000, enrollments: 412, status: "Active", category: "Science" },
-  { id: 10, name: "M.Tech Software Engineering", code: "MTECH-SE", department: "Computer Science", level: "Postgraduate", duration: "2 Years", fee: 140000, enrollments: 156, status: "Active", category: "Engineering" },
-];
-
-
 export default function CoursesPage() {
   const [mounted, setMounted] = useState(false);
   const [courses, setCourses] = useState<CourseItem[]>([]);
@@ -80,6 +57,7 @@ export default function CoursesPage() {
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [currentPage, setCurrentPage] = useState(1);
   const [activeDropdownId, setActiveDropdownId] = useState<number | null>(null);
+  const [dropdownCoords, setDropdownCoords] = useState<{ top: number; left: number; openUpward: boolean } | null>(null);
   const [loading, setLoading] = useState(true);
 
   // Modal States
@@ -259,18 +237,6 @@ export default function CoursesPage() {
   const totalEnrollments = courses.reduce((sum, c) => sum + c.enrollments, 0);
   const totalRevenue = courses.reduce((sum, c) => sum + c.fee * c.enrollments, 0);
   const avgFee = totalCount ? Math.round(courses.reduce((sum, c) => sum + c.fee, 0) / totalCount) : 0;
-  const uniqueDepts = Array.from(new Set(courses.map((c) => c.department))).length;
-
-  // Sidebar dynamic category calculations
-  const categoryCounts: Record<string, number> = {};
-  courses.forEach((c) => {
-    categoryCounts[c.category] = (categoryCounts[c.category] || 0) + 1;
-  });
-
-  // Top Enrolled
-  const topEnrolledCourses = [...courses]
-    .sort((a, b) => b.enrollments - a.enrollments)
-    .slice(0, 5);
 
   const handleDownload = (data: any, fileName: string) => {
     const jsonString = `data:text/json;charset=utf-8,${encodeURIComponent(
@@ -284,258 +250,313 @@ export default function CoursesPage() {
     downloadAnchor.remove();
   };
 
+  const handleToggleActions = (e: React.MouseEvent<HTMLButtonElement>, course: CourseItem) => {
+    e.stopPropagation();
+    if (activeDropdownId === course.id) {
+      setActiveDropdownId(null);
+      setDropdownCoords(null);
+    } else {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const popoverHeight = 160; // Estimated popup height
+      const popoverWidth = 120;  // 7.5rem is 120px
+      const spaceBelow = window.innerHeight - rect.bottom - 12;
+      const spaceAbove = rect.top - 12;
+      const openUpward = spaceBelow < popoverHeight && spaceAbove > spaceBelow;
+      const top = openUpward ? rect.top - popoverHeight - 6 : rect.bottom + 6;
+      let left = rect.right - popoverWidth;
+      if (left < 12) left = 12;
+      if (left + popoverWidth > window.innerWidth - 12) left = window.innerWidth - popoverWidth - 12;
+      setDropdownCoords({ top, left, openUpward });
+      setActiveDropdownId(course.id);
+    }
+  };
+
+  useEffect(() => {
+    if (activeDropdownId !== null) {
+      const handleClose = () => { setActiveDropdownId(null); setDropdownCoords(null); };
+      const handleKeyDown = (e: KeyboardEvent) => { if (e.key === "Escape") handleClose(); };
+      window.addEventListener("scroll", handleClose, true);
+      window.addEventListener("resize", handleClose);
+      window.addEventListener("keydown", handleKeyDown);
+      return () => {
+        window.removeEventListener("scroll", handleClose, true);
+        window.removeEventListener("resize", handleClose);
+        window.removeEventListener("keydown", handleKeyDown);
+      };
+    }
+  }, [activeDropdownId]);
+
+  const handlePageChange = (page: number) => {
+    if (page >= 1 && page <= totalPages) {
+      setCurrentPage(page);
+      setActiveDropdownId(null);
+      setDropdownCoords(null);
+    }
+  };
+
+  const renderPaginationLinks = () => {
+    const links: React.ReactNode[] = [];
+    if (totalPages <= 5) {
+      for (let i = 1; i <= totalPages; i++) {
+        links.push(
+          <button
+            key={i}
+            onClick={() => handlePageChange(i)}
+            className={`w-7 h-7 rounded-lg text-[11px] font-extrabold flex items-center justify-center cursor-pointer transition-colors ${
+              currentPage === i
+                ? "bg-violet-600 text-white shadow-md shadow-violet-100"
+                : "text-slate-500 hover:bg-slate-100"
+            }`}
+          >
+            {i}
+          </button>
+        );
+      }
+    } else {
+      for (let i = 1; i <= 3; i++) {
+        links.push(
+          <button
+            key={i}
+            onClick={() => handlePageChange(i)}
+            className={`w-7 h-7 rounded-lg text-[11px] font-extrabold flex items-center justify-center cursor-pointer transition-colors ${
+              currentPage === i
+                ? "bg-violet-600 text-white shadow-md shadow-violet-100"
+                : "text-slate-500 hover:bg-slate-100"
+            }`}
+          >
+            {i}
+          </button>
+        );
+      }
+      if (currentPage > 3 && currentPage < totalPages) {
+        links.push(<span key="ell1" className="text-slate-400 text-[10px] font-bold px-0.5">...</span>);
+        links.push(
+          <button
+            key={currentPage}
+            onClick={() => handlePageChange(currentPage)}
+            className="w-7 h-7 rounded-lg text-[11px] font-extrabold flex items-center justify-center bg-violet-600 text-white shadow-md shadow-violet-100 cursor-pointer"
+          >
+            {currentPage}
+          </button>
+        );
+      } else {
+        links.push(<span key="ell1" className="text-slate-400 text-[10px] font-bold px-0.5">...</span>);
+      }
+      links.push(
+        <button
+          key={totalPages}
+          onClick={() => handlePageChange(totalPages)}
+          className={`w-7 h-7 rounded-lg text-[11px] font-extrabold flex items-center justify-center cursor-pointer transition-colors ${
+            currentPage === totalPages
+              ? "bg-violet-600 text-white shadow-md shadow-violet-100"
+              : "text-slate-500 hover:bg-slate-100"
+          }`}
+        >
+          {totalPages}
+        </button>
+      );
+    }
+    return links;
+  };
+
   if (!mounted) return null;
 
   return (
-    <div className="flex-grow flex flex-col gap-3 min-h-0 w-full font-sans select-none bg-[#FAFBFF]">
+    <div className="flex-grow flex flex-col bg-slate-50/40 relative font-sans">
+      <div className="flex-grow p-4 flex flex-col space-y-4 w-full">
 
-      {/* Header Panel */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shrink-0 bg-white p-3 rounded-2xl border border-slate-100 shadow-2xs">
-        <div className="text-left">
-          <h2 className="text-[20px] font-bold text-slate-900 tracking-tight leading-tight">Courses</h2>
-          <p className="text-[12px] text-slate-500 mt-0.5 font-medium">
-            Manage all courses offered across your institute.
-          </p>
-        </div>
-        {/* Hidden input for import */}
-        <input
-          ref={importInputRef}
-          type="file"
-          accept=".csv,.json"
-          onChange={handleImportFileChange}
-          className="hidden"
-        />
-      </div>
-
-      {/* Metrics Row (6 compact cards) */}
-      <div className="grid grid-cols-6 gap-2.5 shrink-0 w-full">
-        {/* Card 1 */}
-        <div className="bg-white rounded-xl border border-slate-100 shadow-3xs p-2.5 flex items-center gap-2 hover:shadow-2xs transition-all duration-200 min-w-0 overflow-hidden h-[74px] text-left">
-          <div className="w-9 h-9 rounded-xl bg-violet-50 flex items-center justify-center text-violet-600 shrink-0 shadow-3xs">
-            <BookOpen className="w-4.5 h-4.5" />
-          </div>
-          <div className="flex flex-col min-w-0 text-left gap-0.5 leading-none">
-            <span className="text-[11px] font-bold text-slate-400 truncate" title="Total Courses">Total Courses</span>
-            <span className="text-[15px] font-black text-slate-800 leading-tight">{totalCount}</span>
-            <span className="text-[9.5px] text-slate-400 font-semibold truncate">All branches</span>
-          </div>
-        </div>
-
-        {/* Card 2 */}
-        <div className="bg-white rounded-xl border border-slate-100 shadow-3xs p-2.5 flex items-center gap-2 hover:shadow-2xs transition-all duration-200 min-w-0 overflow-hidden h-[74px] text-left">
-          <div className="w-9 h-9 rounded-xl bg-emerald-50 flex items-center justify-center text-emerald-600 shrink-0 shadow-3xs">
-            <GraduationCap className="w-4.5 h-4.5" />
-          </div>
-          <div className="flex flex-col min-w-0 text-left gap-0.5 leading-none">
-            <span className="text-[11px] font-bold text-slate-400 truncate" title="Active Courses">Active Courses</span>
-            <span className="text-[15px] font-black text-slate-800 leading-tight">{activeCount}</span>
-            <span className="text-[9.5px] text-emerald-600 font-bold truncate">▲ {activePercent}%</span>
-          </div>
-        </div>
-
-        {/* Card 3 */}
-        <div className="bg-white rounded-xl border border-slate-100 shadow-3xs p-2.5 flex items-center gap-2 hover:shadow-2xs transition-all duration-200 min-w-0 overflow-hidden h-[74px] text-left">
-          <div className="w-9 h-9 rounded-xl bg-blue-50 flex items-center justify-center text-blue-600 shrink-0 shadow-3xs">
-            <Users className="w-4.5 h-4.5" />
-          </div>
-          <div className="flex flex-col min-w-0 text-left gap-0.5 leading-none">
-            <span className="text-[11px] font-bold text-slate-400 truncate" title="Total Enrollments">Total Enrollments</span>
-            <span className="text-[15px] font-black text-slate-850 leading-tight">{totalEnrollments.toLocaleString()}</span>
-            <span className="text-[9.5px] text-emerald-600 font-bold truncate">▲ 12.4%</span>
-          </div>
-        </div>
-
-        {/* Card 4 */}
-        <div className="bg-white rounded-xl border border-slate-100 shadow-3xs p-2.5 flex items-center gap-2 hover:shadow-2xs transition-all duration-200 min-w-0 overflow-hidden h-[74px] text-left">
-          <div className="w-9 h-9 rounded-xl bg-indigo-50 flex items-center justify-center text-indigo-600 shrink-0 shadow-3xs">
-            <DollarSign className="w-4.5 h-4.5" />
-          </div>
-          <div className="flex flex-col min-w-0 text-left gap-0.5 leading-none">
-            <span className="text-[11px] font-bold text-slate-400 truncate" title="Total Revenue">Total Revenue</span>
-            <span className="text-[15px] font-black text-slate-800 leading-tight">₹{(totalRevenue / 10000000).toFixed(2)}Cr</span>
-            <span className="text-[9.5px] text-emerald-600 font-bold truncate">▲ 18.6%</span>
-          </div>
-        </div>
-
-        {/* Card 5 */}
-        <div className="bg-white rounded-xl border border-slate-100 shadow-3xs p-2.5 flex items-center gap-2 hover:shadow-2xs transition-all duration-200 min-w-0 overflow-hidden h-[74px] text-left">
-          <div className="w-9 h-9 rounded-xl bg-orange-50 flex items-center justify-center text-orange-600 shrink-0 shadow-3xs">
-            <DollarSign className="w-4.5 h-4.5" />
-          </div>
-          <div className="flex flex-col min-w-0 text-left gap-0.5 leading-none">
-            <span className="text-[11px] font-bold text-slate-400 truncate" title="Avg. Course Fee">Avg. Course Fee</span>
-            <span className="text-[15px] font-black text-slate-800 leading-tight">₹{avgFee.toLocaleString()}</span>
-            <span className="text-[9.5px] text-emerald-600 font-bold truncate">▲ 6.3%</span>
-          </div>
-        </div>
-
-        {/* Card 6 */}
-        <div className="bg-white rounded-xl border border-slate-100 shadow-3xs p-2.5 flex items-center gap-2 hover:shadow-2xs transition-all duration-200 min-w-0 overflow-hidden h-[74px] text-left">
-          <div className="w-9 h-9 rounded-xl bg-pink-50 flex items-center justify-center text-pink-600 shrink-0 shadow-3xs">
-            <Building className="w-4.5 h-4.5" />
-          </div>
-          <div className="flex flex-col min-w-0 text-left gap-0.5 leading-none">
-            <span className="text-[11px] font-bold text-slate-400 truncate" title="Departments">Departments</span>
-            <span className="text-[15px] font-black text-slate-800 leading-tight">{uniqueDepts}</span>
-            <span className="text-[9.5px] text-slate-400 font-semibold truncate">All depts</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Main Workspace (Left Column: Table, Right Column: Sidebars) */}
-      <div className="flex-1 flex flex-col lg:flex-row gap-3 min-h-0 w-full overflow-hidden">
-
-        {/* Left Column: Table and local filter */}
-        <div className="h-[695px] flex flex-col gap-3 bg-white border border-slate-100 rounded-2xl p-3 shadow-3xs overflow-hidden">
-
-          {/* Sub header query filter row - REPLACED with Add/Import buttons */}
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 shrink-0 pb-1.5 border-b border-slate-100 bg-white">
-            <div className="flex items-center gap-3">
-              <span className="text-[14px] font-bold text-slate-800">Course List</span>
-              {/* Inline search bar */}
-              <div className="relative w-80 h-10 bg-slate-50 border border-slate-200 rounded-xl flex items-center px-3 gap-2 hover:border-slate-300 transition-colors">
-                <Search className="w-4 h-4 text-slate-400" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => {
-                    setSearchQuery(e.target.value);
-                    setCurrentPage(1);
-                  }}
-                  placeholder="Search courses..."
-                  className="w-full h-full text-[13px] font-semibold text-slate-700 focus:outline-none placeholder:text-slate-400 bg-transparent text-left font-sans"
-                />
+        {/* Page Header */}
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 py-3 mb-2 text-left">
+          <div className="flex-1 min-w-0">
+            <nav aria-label="Breadcrumb" className="flex items-center gap-1 mb-1.5 flex-wrap">
+              <div className="flex items-center text-[10px] font-bold">
+                <Link href="/institution-owner/dashboard" className="text-[#613AF5] hover:text-[#4f2de8] transition-colors">Dashboard</Link>
               </div>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <button
-                onClick={() => handleDownload(courses, "courses")}
-                className="flex items-center justify-center gap-1.5 px-3 h-8.5 rounded-xl border border-slate-200 bg-white text-[12.5px] font-bold text-slate-600 hover:bg-slate-50 hover:text-slate-800 transition-colors cursor-pointer select-none"
-              >
-                <Download className="w-4 h-4 text-slate-400" />
-                <span>Export Courses</span>
-              </button>
+              <ChevronRight className="w-3 h-3 text-[#94A3B8] mx-0.5" />
+              <span className="text-[10px] font-bold text-[#64748B]">Courses</span>
+            </nav>
+            <h1 className="text-[20px] font-black text-[#07104d] tracking-tight leading-none">
+              Courses
+            </h1>
+            <p className="text-[12px] font-semibold text-[#64748B] mt-1.5">
+              Manage all courses offered across your institute.
+            </p>
+          </div>
+          {/* Hidden input for import */}
+          <input
+            ref={importInputRef}
+            type="file"
+            accept=".csv,.json"
+            onChange={handleImportFileChange}
+            className="hidden"
+          />
+        </div>
 
+        {/* 5 KPI Cards Row */}
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 flex-shrink-0">
+          {/* Card 1: Total Courses */}
+          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md">
+            <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 flex-shrink-0">
+              <BookOpen className="w-4.5 h-4.5" />
+            </div>
+            <div>
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{totalCount}</span>
+              <span className="text-[12px] font-semibold text-slate-500 block">Total Courses</span>
             </div>
           </div>
 
-          {/* Table Container (Scrollable) */}
-          <div className="flex-grow min-h-0 border border-slate-100 rounded-xl overflow-y-auto bg-slate-50/10 relative">
-            <table className="w-full text-left border-collapse table-fixed">
-              <thead className="bg-slate-50 sticky top-0 z-10 border-b border-slate-100 select-none">
-                <tr className="h-9 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                  <th className="w-[200px] pl-3 py-2">Course Name</th>
-                  <th className="w-[100px] py-2">Course Code</th>
-                  <th className="w-[125px] py-2">Department</th>
-                  <th className="w-[105px] py-2">Level</th>
-                  <th className="w-[95px] py-2">Duration</th>
-                  <th className="w-[95px] py-2 text-right">Fee (₹)</th>
-                  <th className="w-[105px] py-2 text-right">Enrollments</th>
-                  <th className="w-[90px] text-center">Status</th>
-                  <th className="w-[85px] text-center">Actions</th>
+          {/* Card 2: Active Courses */}
+          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md">
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0">
+              <GraduationCap className="w-4.5 h-4.5" />
+            </div>
+            <div>
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{activeCount}</span>
+              <span className="text-[12px] font-semibold text-slate-500 block">
+                Active Courses <span className="text-emerald-600 font-bold ml-1">▲ {activePercent}%</span>
+              </span>
+            </div>
+          </div>
+
+          {/* Card 3: Total Enrollments */}
+          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-blue-300 hover:shadow-md">
+            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 flex-shrink-0">
+              <Users className="w-4.5 h-4.5" />
+            </div>
+            <div>
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{totalEnrollments.toLocaleString()}</span>
+              <span className="text-[12px] font-semibold text-slate-500 block">Total Enrollments</span>
+            </div>
+          </div>
+
+          {/* Card 4: Total Revenue */}
+          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md">
+            <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center border border-indigo-100/60 flex-shrink-0">
+              <DollarSign className="w-4.5 h-4.5" />
+            </div>
+            <div>
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">₹{(totalRevenue / 10000000).toFixed(2)}Cr</span>
+              <span className="text-[12px] font-semibold text-slate-500 block">Total Revenue</span>
+            </div>
+          </div>
+
+          {/* Card 5: Avg. Course Fee */}
+          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-orange-300 hover:shadow-md">
+            <div className="w-10 h-10 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center border border-orange-100/60 flex-shrink-0">
+              <DollarSign className="w-4.5 h-4.5" />
+            </div>
+            <div>
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">₹{avgFee.toLocaleString()}</span>
+              <span className="text-[12px] font-semibold text-slate-500 block">Avg. Course Fee</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Search Toolbar */}
+        <div className="bg-white border border-slate-200/85 rounded-2xl p-4 flex items-center gap-3 shadow-sm flex-shrink-0 relative">
+          <div className="relative flex-1 min-w-[200px]">
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
+            <input
+              type="text"
+              placeholder="Search courses..."
+              value={searchQuery}
+              onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }}
+              className="w-full h-9 bg-white border border-slate-200 rounded-lg pl-10 pr-3 text-[13px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] transition-colors text-left"
+            />
+          </div>
+
+          <button
+            onClick={() => handleDownload(courses, "courses")}
+            className="h-9 px-3 border border-slate-200 bg-white hover:bg-slate-50 text-[#613AF5] rounded-lg text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
+          >
+            <Download className="w-3.5 h-3.5 text-[#613AF5]" /> Export Courses
+          </button>
+
+          <div className="flex-shrink-0 bg-violet-50 text-[#613AF5] border border-[#613AF5]/20 rounded-lg px-3 h-9 flex items-center justify-center font-semibold text-[12px]">
+            {filteredCourses.length} Courses
+          </div>
+        </div>
+
+        {/* Table Container Card */}
+        <div className="bg-white border border-slate-200/80 rounded-2xl flex flex-col shadow-sm overflow-hidden">
+          <div className="overflow-x-auto w-full">
+            <table className="w-full text-left border-collapse min-w-[1000px]">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500 uppercase text-[11px] font-semibold tracking-wide bg-[#F8FAFC]">
+                  <th className="py-2.5 px-4 w-12 text-center rounded-tl-2xl">#</th>
+                  <th className="py-2.5 px-3 min-w-[200px]">Course Name</th>
+                  <th className="py-2.5 px-3 w-[120px]">Course Code</th>
+                  <th className="py-2.5 px-3 min-w-[140px]">Department</th>
+                  <th className="py-2.5 px-3 w-[120px]">Level</th>
+                  <th className="py-2.5 px-3 w-[100px]">Duration</th>
+                  <th className="py-2.5 px-3 w-[100px] text-right">Fee (₹)</th>
+                  <th className="py-2.5 px-3 w-[110px] text-right">Enrollments</th>
+                  <th className="py-2.5 px-3 w-[90px] text-center">Status</th>
+                  <th className="py-2.5 px-3 w-[80px] text-center rounded-tr-2xl">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 bg-white">
+              <tbody className="divide-y divide-slate-100">
                 {paginatedCourses.length > 0 ? (
-                  paginatedCourses.map((course) => (
-                    <tr key={course.id} className="h-[47px] hover:bg-slate-50/40 transition-colors align-middle text-[12px]">
-                      <td className="pl-3 py-1 font-bold text-slate-800">
-                        <div className="flex items-center gap-2">
-                          <div className="w-6.5 h-6.5 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0 overflow-hidden shadow-3xs">
-                            {course.image ? (
-                              <img src={course.image} alt={course.name} className="w-full h-full object-cover" />
-                            ) : (
-                              <BookOpen className="w-3.5 h-3.5" />
-                            )}
-                          </div>
-                          <span className="truncate leading-tight">{course.name}</span>
-                        </div>
-                      </td>
-                      <td className="font-semibold text-slate-500 font-mono truncate">{course.code}</td>
-                      <td className="font-semibold text-slate-600 truncate">{course.department}</td>
-                      <td className="font-semibold text-slate-500">{course.level}</td>
-                      <td className="font-semibold text-slate-500">{course.duration}</td>
-                      <td className="font-bold text-slate-700 text-right font-mono pr-2">{course.fee.toLocaleString()}</td>
-                      <td className="font-semibold text-slate-600 text-right pr-2">{course.enrollments.toLocaleString()}</td>
-                      <td className="text-center">
-                        <span
-                          className={cn(
-                            "inline-flex items-center justify-center px-2 py-0.5 rounded-full text-[10.5px] font-extrabold leading-none",
-                            course.status === "Active"
-                              ? "bg-emerald-50 text-emerald-700 border border-emerald-100"
-                              : "bg-rose-50 text-rose-700 border border-rose-100"
-                          )}
-                        >
-                          {course.status}
-                        </span>
-                      </td>
-                      <td className="text-center relative">
-                        <button
-                          type="button"
-                          onClick={() => setActiveDropdownId(activeDropdownId === course.id ? null : course.id)}
-                          className="w-7 h-7 rounded-lg border border-slate-100 bg-white flex items-center justify-center text-slate-400 hover:text-slate-600 transition-all cursor-pointer mx-auto shadow-3xs"
-                        >
-                          <MoreHorizontal className="w-3.5 h-3.5" />
-                        </button>
-                        {activeDropdownId === course.id && (
-                          <>
-                            <div className="fixed inset-0 z-20" onClick={() => setActiveDropdownId(null)} />
-                            <div className="absolute right-3.5 mt-1 w-24 bg-white border border-slate-100 rounded-xl shadow-lg z-30 py-1 text-left font-sans">
-                              <button
-                                onClick={() => {
-                                  setSelectedCourse(course);
-                                  setIsViewModalOpen(true);
-                                  setActiveDropdownId(null);
-                                }}
-                                className="w-full px-3 py-1.5 hover:bg-slate-50 text-[11.5px] font-bold text-slate-600 flex items-center gap-1.5 cursor-pointer"
-                              >
-                                <Eye className="w-3.5 h-3.5 text-slate-400" />
-                                <span>View</span>
-                              </button>
-                              <button
-                                onClick={() => {
-                                  setSelectedCourse(course);
-                                  setEditFormData({ ...course });
-                                  setIsEditModalOpen(true);
-                                  setActiveDropdownId(null);
-                                }}
-                                className="w-full px-3 py-1.5 hover:bg-slate-50 text-[11.5px] font-bold text-slate-600 flex items-center gap-1.5 cursor-pointer"
-                              >
-                                <Edit2 className="w-3.5 h-3.5 text-slate-400" />
-                                <span>Edit</span>
-                              </button>
-                              <button
-                                onClick={() => {
-                                  if (confirm(`Are you sure you want to delete course ${course.name}?`)) {
-                                    const updated = courses.filter((c) => c.id !== course.id);
-                                    setCourses(updated);
-                                  }
-                                  setActiveDropdownId(null);
-                                }}
-                                className="w-full px-3 py-1.5 hover:bg-slate-50 text-[11.5px] font-bold text-rose-600 flex items-center gap-1.5 cursor-pointer border-t border-slate-50"
-                              >
-                                <Trash2 className="w-3.5 h-3.5 text-rose-400" />
-                                <span>Delete</span>
-                              </button>
-                              <button
-                                onClick={() => {
-                                  handleDownload(course, `course_${course.code}`);
-                                  setActiveDropdownId(null);
-                                }}
-                                className="w-full px-3 py-1.5 hover:bg-slate-50 text-[11.5px] font-bold text-slate-600 flex items-center gap-1.5 cursor-pointer border-t border-slate-50"
-                              >
-                                <Download className="w-3.5 h-3.5 text-slate-400" />
-                                <span>Download</span>
-                              </button>
+                  paginatedCourses.map((course, index) => {
+                    const absoluteIndex = (currentPage - 1) * pageSize + index + 1;
+                    return (
+                      <tr key={course.id} className="hover:bg-[#F8FAFC] transition-colors duration-150 text-[12px] h-[47px] align-middle">
+                        <td className="py-3 px-4 text-center text-slate-400 font-semibold">{absoluteIndex}</td>
+                        <td className="py-3 px-3 font-semibold text-slate-800">
+                          <div className="flex items-center gap-2">
+                            <div className="w-6.5 h-6.5 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0 overflow-hidden shadow-3xs">
+                              {course.image ? (
+                                <img src={course.image} alt={course.name} className="w-full h-full object-cover" />
+                              ) : (
+                                <BookOpen className="w-3.5 h-3.5 text-indigo-500" />
+                              )}
                             </div>
-                          </>
-                        )}
-                      </td>
-                    </tr>
-                  ))
+                            <span className="truncate max-w-[240px] inline-block" title={course.name}>{course.name}</span>
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 font-semibold text-slate-500 font-mono truncate max-w-[110px]" title={course.code}>
+                          {course.code}
+                        </td>
+                        <td className="py-3 px-3 font-semibold text-slate-655 truncate max-w-[130px]" title={course.department}>
+                          {course.department}
+                        </td>
+                        <td className="py-3 px-3 font-semibold text-slate-500">{course.level}</td>
+                        <td className="py-3 px-3 font-semibold text-slate-500">{course.duration}</td>
+                        <td className="py-3 px-3 font-extrabold text-slate-700 text-right font-mono pr-2">
+                          ₹{course.fee.toLocaleString()}
+                        </td>
+                        <td className="py-3 px-3 font-semibold text-slate-600 text-right pr-2">
+                          {course.enrollments.toLocaleString()}
+                        </td>
+                        <td className="py-3 px-3 text-center">
+                          <span className={cn(
+                            "inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold border",
+                            course.status === "Active"
+                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                              : "bg-rose-50 text-rose-700 border-rose-200"
+                          )}>
+                            {course.status}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 text-center" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            onClick={(e) => handleToggleActions(e, course)}
+                            className={cn(
+                              "p-1 border rounded-lg cursor-pointer bg-white transition-all",
+                              activeDropdownId === course.id
+                                ? "border-[#613AF5] text-[#613AF5] bg-violet-50/50"
+                                : "border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-700"
+                            )}
+                          >
+                            <MoreVertical className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
                 ) : (
                   <tr>
-                    <td colSpan={9} className="text-center py-12 text-[12.5px] font-bold text-slate-400 bg-slate-50/20">
+                    <td colSpan={10} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
                       No courses found matching current filters.
                     </td>
                   </tr>
@@ -544,126 +565,31 @@ export default function CoursesPage() {
             </table>
           </div>
 
-          {/* Table pagination footer */}
-          <div className="h-[36px] flex items-center justify-between shrink-0 px-1 mt-1 font-sans">
-            <div className="text-left">
-              <span className="text-[12px] text-slate-400 font-bold">
-                Showing {totalItems > 0 ? (currentPage - 1) * pageSize + 1 : 0} to {Math.min(currentPage * pageSize, totalItems)} of {totalItems} courses
-              </span>
-            </div>
-
-            {/* Pagination Controls Right-aligned */}
-            <div className="flex items-center gap-1 justify-end">
+          {/* Pagination Footer */}
+          <div className="flex items-center justify-between px-4 py-2.5 border-t border-slate-100 bg-[#F8FAFC] rounded-b-2xl flex-shrink-0">
+            <span className="text-[12px] font-semibold text-slate-500">
+              Showing {totalItems > 0 ? (currentPage - 1) * pageSize + 1 : 0}–{Math.min(currentPage * pageSize, totalItems)} of {totalItems} courses
+            </span>
+            <div className="flex items-center gap-1.5">
               <button
-                onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
-                className="w-7.5 h-7.5 rounded-lg border border-slate-200 flex items-center justify-center text-slate-400 hover:bg-slate-50 disabled:opacity-40 disabled:hover:bg-transparent transition-colors cursor-pointer"
+                onClick={() => handlePageChange(currentPage - 1)}
                 disabled={currentPage === 1}
+                className="p-2 border border-slate-200 bg-white rounded-xl hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors shadow-xs"
               >
-                <ChevronLeft className="w-4 h-4" />
+                <ChevronLeft className="w-4 h-4 text-slate-600" />
               </button>
-              {Array.from({ length: totalPages }).map((_, i) => (
-                <button
-                  key={i}
-                  onClick={() => setCurrentPage(i + 1)}
-                  className={cn(
-                    "w-7.5 h-7.5 rounded-lg text-[12.5px] font-bold border transition-colors cursor-pointer",
-                    currentPage === i + 1
-                      ? "bg-[#5B21FF] border-[#5B21FF] text-white"
-                      : "bg-white border-slate-200 text-slate-500 hover:bg-slate-50"
-                  )}
-                >
-                  {i + 1}
-                </button>
-              ))}
+              <div className="flex items-center gap-1">{renderPaginationLinks()}</div>
               <button
-                onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
-                className="w-7.5 h-7.5 rounded-lg border border-slate-200 flex items-center justify-center text-slate-400 hover:bg-slate-50 disabled:opacity-40 disabled:hover:bg-transparent transition-colors cursor-pointer"
-                disabled={currentPage === totalPages}
+                onClick={() => handlePageChange(currentPage + 1)}
+                disabled={currentPage === totalPages || totalPages === 0}
+                className="p-2 border border-slate-200 bg-white rounded-xl hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors shadow-xs"
               >
-                <ChevronRight className="w-4 h-4" />
+                <ChevronRight className="w-4 h-4 text-slate-600" />
               </button>
             </div>
           </div>
         </div>
 
-        {/* Right Column: Widgets */}
-        <div className="w-full lg:w-[320px] lg:shrink-0 flex flex-col gap-3 overflow-hidden font-sans">
-
-          {/* Widget 1: Course Categories */}
-          <div className="bg-white rounded-2xl border border-slate-100 p-3 flex flex-col gap-2 shadow-3xs text-left shrink-0 h-[230px]">
-            <div className="flex justify-between items-center border-b border-slate-50 pb-1.5">
-              <h3 className="text-[13.5px] font-bold text-slate-800">Course Categories</h3>
-              <button
-                type="button"
-                onClick={() => setSelectedCategory("All")}
-                className={cn(
-                  "text-[10px] font-bold cursor-pointer hover:underline",
-                  selectedCategory === "All" ? "text-[#5B21FF]" : "text-indigo-600"
-                )}
-              >
-                View All
-              </button>
-            </div>
-            <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 pt-0.5">
-              {Object.keys(categoryCounts).map((cat, idx) => (
-                <button
-                  type="button"
-                  key={idx}
-                  onClick={() => setSelectedCategory(selectedCategory === cat ? "All" : cat)}
-                  className={cn(
-                    "flex justify-between items-center text-[12px] font-semibold py-1 px-1.5 rounded-lg transition-colors text-left w-full cursor-pointer hover:bg-slate-50",
-                    selectedCategory === cat ? "bg-indigo-50/50 text-[#5B21FF]" : "text-slate-600"
-                  )}
-                >
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span className={cn(
-                      "w-2 h-2 rounded-full shrink-0",
-                      cat === "Engineering" && "bg-blue-500",
-                      cat === "Management" && "bg-emerald-500",
-                      cat === "Commerce" && "bg-orange-500",
-                      cat === "Design" && "bg-pink-500",
-                      cat === "Science" && "bg-violet-500",
-                      cat === "Law" && "bg-amber-500",
-                      cat === "Arts" && "bg-sky-500"
-                    )} />
-                    <span className="truncate">{cat}</span>
-                  </div>
-                  <span className={cn("font-bold ml-1 shrink-0", selectedCategory === cat ? "text-[#5B21FF]" : "text-slate-400")}>
-                    {categoryCounts[cat]}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Widget 2: Top Enrolled Courses */}
-          <div className="bg-white rounded-2xl border border-slate-100 p-3 flex flex-col gap-2 shadow-3xs text-left shrink-0">
-            <div className="flex justify-between items-center border-b border-slate-50 pb-1.5">
-              <h3 className="text-[13.5px] font-bold text-slate-800">Top Enrolled Courses</h3>
-              <span className="text-[10px] bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full font-bold uppercase leading-none">This Month</span>
-            </div>
-            <div className="flex flex-col gap-2 pt-0.5">
-              {topEnrolledCourses.map((c, index) => (
-                <div key={c.id} className="flex items-center justify-between gap-1.5 py-1 border-b border-slate-50 last:border-b-0 last:pb-0">
-                  <div className="flex items-center gap-2.5 truncate">
-                    <div className="flex flex-col truncate">
-                      <span className="text-[12px] font-bold text-slate-700 truncate leading-tight">{c.name}</span>
-                      <span className="text-[9.5px] text-slate-400 font-mono mt-0.5 leading-none">{c.code}</span>
-                    </div>
-                  </div>
-                  <span className="text-[12px] font-extrabold text-slate-500 shrink-0">{c.enrollments}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-        </div>
-
-      </div>
-
-      {/* Footer Copy */}
-      <div className="text-center py-1 text-[11px] text-slate-400 font-semibold border-t border-slate-100/60 shrink-0">
-        © 2025 EduCRM AI. All rights reserved. Version 2.5.1
       </div>
 
       {/* ================= VIEW COURSE DETAILS MODAL ================= */}
@@ -806,7 +732,7 @@ export default function CoursesPage() {
                   setIsViewModalOpen(false);
                   setSelectedCourse(null);
                 }}
-                className="px-4 py-1.5 border border-slate-200 bg-white hover:bg-slate-50 text-[12.5px] font-bold text-slate-600 rounded-xl transition-colors cursor-pointer"
+                className="px-4 py-1.5 border border-slate-200 bg-white hover:bg-slate-50 text-[12px] font-semibold text-slate-600 rounded-xl transition-colors cursor-pointer"
               >
                 Close Details
               </button>
@@ -1128,13 +1054,13 @@ export default function CoursesPage() {
                     setIsEditModalOpen(false);
                     setSelectedCourse(null);
                   }}
-                  className="px-4 h-9.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-[13px] font-bold text-slate-500 transition-colors cursor-pointer"
+                  className="px-4 h-9.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-[12px] font-semibold text-slate-500 transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="flex items-center justify-center gap-1.5 px-5 h-9.5 rounded-xl bg-[#5B21FF] hover:bg-[#4d17db] text-[13px] font-bold text-white shadow-sm transition-all cursor-pointer"
+                  className="flex items-center justify-center gap-1.5 px-5 h-9.5 rounded-xl bg-violet-600 hover:bg-violet-750 text-[12px] font-semibold text-white shadow-sm transition-all cursor-pointer"
                 >
                   <Save className="w-4 h-4 text-white" />
                   <span>Save Changes</span>
@@ -1143,6 +1069,78 @@ export default function CoursesPage() {
             </form>
           </div>
         </div>
+      )}
+
+      {/* ================= PORTAL ACTION MENU ================= */}
+      {activeDropdownId !== null && dropdownCoords && mounted && typeof document !== "undefined" && createPortal(
+        <>
+          <div
+            className="fixed inset-0 z-[9998] bg-transparent"
+            onClick={(e) => { e.stopPropagation(); setActiveDropdownId(null); setDropdownCoords(null); }}
+          />
+          <div
+            style={{ position: "fixed", top: dropdownCoords.top, left: dropdownCoords.left, width: "7.5rem" }}
+            className="bg-white border border-slate-150 rounded-xl shadow-lg p-1.5 z-[9999] text-left space-y-0.5 animate-in fade-in slide-in-from-top-2 duration-150"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {(() => {
+              const course = courses.find((c) => c.id === activeDropdownId);
+              if (!course) return null;
+              return (
+                <>
+                  <button
+                    onClick={() => {
+                      setSelectedCourse(course);
+                      setIsViewModalOpen(true);
+                      setActiveDropdownId(null);
+                      setDropdownCoords(null);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+                  >
+                    <Eye className="w-4 h-4 text-slate-400" /><span>View</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      setSelectedCourse(course);
+                      setEditFormData({ ...course });
+                      setIsEditModalOpen(true);
+                      setActiveDropdownId(null);
+                      setDropdownCoords(null);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+                  >
+                    <Edit2 className="w-4 h-4 text-slate-400" /><span>Edit</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      handleDownload(course, `course_${course.code}`);
+                      setActiveDropdownId(null);
+                      setDropdownCoords(null);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+                  >
+                    <Download className="w-4 h-4 text-slate-400" /><span>Download</span>
+                  </button>
+                  <div className="border-t border-slate-100 my-1" />
+                  <button
+                    onClick={() => {
+                      if (confirm(`Are you sure you want to delete course ${course.name}?`)) {
+                        const updated = courses.filter((c) => c.id !== course.id);
+                        setCourses(updated);
+                      }
+                      setActiveDropdownId(null);
+                      setDropdownCoords(null);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+                  >
+                    <Trash2 className="w-4 h-4 text-rose-500" /><span>Delete</span>
+                  </button>
+                </>
+              );
+            })()}
+          </div>
+        </>,
+        document.body
       )}
 
     </div>

@@ -18,9 +18,11 @@ interface Lead {
   source: string;
   status: string;
   assigned: string;
+  assigned_telecaller_id?: string | null;
   avatar: string;
   staffAvatar: string;
   created: string;
+  created_at?: string;
   dob?: string;
   gender?: string;
   altPhone?: string;
@@ -199,13 +201,40 @@ const usStateCitiesMap: Record<string, string[]> = {
 };
 
 function LeadsContent() {
-
-
   const [leads, setLeads] = useState<Lead[]>([]);
+  const [dateRange, setDateRange] = useState<{ from: string; to: string } | undefined>(undefined);
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [editFormErrors, setEditFormErrors] = useState<Record<string, string>>({});
   const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    const readDateRange = () => {
+      try {
+        const f = sessionStorage.getItem("role_layout_start_date");
+        const t = sessionStorage.getItem("role_layout_end_date");
+        if (f && t && f !== "" && t !== "") return { from: f, to: t };
+      } catch {}
+      return undefined;
+    };
+    setDateRange(readDateRange());
+
+    const drInterval = setInterval(() => {
+      const newRange = readDateRange();
+      setDateRange(prev => {
+        if (JSON.stringify(prev) !== JSON.stringify(newRange)) {
+          return newRange;
+        }
+        return prev;
+      });
+    }, 2000);
+
+    return () => clearInterval(drInterval);
+  }, []);
+
+  // Dynamic Telecallers list and map (moved to top of LeadsContent to prevent TS2448)
+  const [telecallersList, setTelecallersList] = useState<{ id: string; name: string }[]>([]);
+  const [usersMap, setUsersMap] = useState<Record<string, string>>({});
 
   const leadFields: FieldDefinition[] = [
     { key: "name", label: "Full Name", required: true },
@@ -253,40 +282,87 @@ function LeadsContent() {
     hearAboutUs: l.hear_about_us || "",
     preferredContactTime: l.preferred_contact_time || "",
     nextFollowUpDate: l.next_follow_up_date || "",
-    notes: l.notes || ""
+    notes: l.notes || "",
+    created_at: l.created_at
   }), []);
 
   // Reusable fetch — call after any successful mutation to guarantee UI sync
-  const fetchLeads = useCallback(async () => {
+  const fetchLeads = useCallback(async (currentUsersMap?: Record<string, string>) => {
     const { data } = await supabase
       .from("leads")
       .select("*")
       .order("created_at", { ascending: false });
     if (data) {
-      setLeads(data.map(mapLeadRow));
+      const mapToUse = currentUsersMap || usersMap;
+      setLeads(data.map(l => ({
+        id: l.id,
+        name: l.name,
+        email: l.email || "",
+        phone: l.phone || "",
+        course: l.course,
+        source: l.source,
+        status: l.status,
+        assigned: l.assigned_telecaller_id ? (mapToUse[l.assigned_telecaller_id] || l.counsellor || "Unassigned") : (l.counsellor || "Unassigned"),
+        assigned_telecaller_id: l.assigned_telecaller_id,
+        avatar: l.avatar || (l.name ? l.name[0].toUpperCase() : "L"),
+        staffAvatar: getStaffInitials(l.assigned_telecaller_id ? (mapToUse[l.assigned_telecaller_id] || l.counsellor || "Unassigned") : (l.counsellor || "Unassigned")),
+        created: formatDate(l.created_at),
+        dob: l.dob || "",
+        gender: l.gender || "",
+        altPhone: l.alt_phone || "",
+        address: l.address || "",
+        city: l.city || "",
+        state: l.state || "",
+        country: l.country || "",
+        pincode: l.pincode || "",
+        batch: l.batch || "",
+        score: l.score || "",
+        hearAboutUs: l.hear_about_us || "",
+        preferredContactTime: l.preferred_contact_time || "",
+        nextFollowUpDate: l.next_follow_up_date || "",
+        notes: l.notes || "",
+        created_at: l.created_at
+      })));
     }
-  }, [mapLeadRow]);
+  }, [usersMap]);
+
+  const loadUsersAndLeads = useCallback(async () => {
+    // 1. Fetch all users for name lookup
+    const { data: usersData } = await supabase
+      .from("users")
+      .select("id, name, role, status");
+    
+    let activeTelecallers: { id: string; name: string }[] = [];
+    const newMap: Record<string, string> = {};
+    if (usersData) {
+      usersData.forEach(u => {
+        newMap[u.id] = u.name;
+        if (u.role === "Telecaller" && u.status === "Active") {
+          activeTelecallers.push({ id: u.id, name: u.name });
+        }
+      });
+    }
+    setUsersMap(newMap);
+    setTelecallersList(activeTelecallers);
+    
+    // 2. Fetch leads using the newly built map
+    await fetchLeads(newMap);
+  }, [fetchLeads]);
 
   useEffect(() => {
-    fetchLeads();
+    loadUsersAndLeads();
 
     const leadsChannel = supabase
       .channel("leads_page_realtime")
-      .on("postgres_changes", { event: "*", schema: "public", table: "leads" }, (payload) => {
-        if (payload.eventType === "INSERT") {
-          setLeads(prev => [mapLeadRow(payload.new), ...prev]);
-        } else if (payload.eventType === "UPDATE") {
-          setLeads(prev => prev.map(item => item.id === payload.new.id ? mapLeadRow(payload.new) : item));
-        } else if (payload.eventType === "DELETE") {
-          setLeads(prev => prev.filter(item => item.id !== payload.old.id));
-        }
+      .on("postgres_changes", { event: "*", schema: "public", table: "leads" }, () => {
+        loadUsersAndLeads();
       })
       .subscribe();
 
     return () => {
       supabase.removeChannel(leadsChannel);
     };
-  }, [fetchLeads, mapLeadRow]);
+  }, [loadUsersAndLeads]);
 
   const handleImportLeads = async (data: any[]) => {
     const sanitizeLeadStatus = (st?: string) => {
@@ -372,7 +448,22 @@ function LeadsContent() {
   const [newLeadCourse, setNewLeadCourse] = useState("B.Tech (CSE)");
   const [newLeadSource, setNewLeadSource] = useState("Website");
   const [newLeadStatus, setNewLeadStatus] = useState("New Leads");
-  const [newLeadAssigned, setNewLeadAssigned] = useState("Neha Sharma");
+  const [newLeadAssigned, setNewLeadAssigned] = useState("");
+
+
+  // Assign Telecaller Modal
+  const [isAssignModalOpen, setIsAssignModalOpen] = useState(false);
+  const [assignLeadItem, setAssignLeadItem] = useState<Lead | null>(null);
+  const [selectedTelecallerId, setSelectedTelecallerId] = useState("");
+
+  // Create Follow Up Modal
+  const [isFollowUpModalOpen, setIsFollowUpModalOpen] = useState(false);
+  const [followUpLeadItem, setFollowUpLeadItem] = useState<Lead | null>(null);
+  const [followUpType, setFollowUpType] = useState<"Call" | "WhatsApp" | "Email" | "Meeting">("Call");
+  const [followUpDate, setFollowUpDate] = useState("");
+  const [followUpTime, setFollowUpTime] = useState("");
+  const [followUpRemarks, setFollowUpRemarks] = useState("");
+  const [followUpAssignedTo, setFollowUpAssignedTo] = useState("");
 
   // Redesigned Add Lead Field States
   const [newLeadPhonePrefix, setNewLeadPhonePrefix] = useState("+91");
@@ -456,9 +547,17 @@ function LeadsContent() {
       const matchesSource = sourceFilter === "All" || lead.source === sourceFilter;
       const matchesCourse = courseFilter === "All" || lead.course === courseFilter;
 
+      // Date filter on lead creation
+      if (dateRange) {
+        const leadDate = lead.created_at ? new Date(lead.created_at) : new Date();
+        const start = new Date(`${dateRange.from}T00:00:00.000Z`);
+        const end = new Date(`${dateRange.to}T23:59:59.999Z`);
+        if (leadDate < start || leadDate > end) return false;
+      }
+
       return matchesSearch && matchesStatus && matchesSource && matchesCourse;
     });
-  }, [leads, searchQuery, statusFilter, sourceFilter, courseFilter]);
+  }, [leads, searchQuery, statusFilter, sourceFilter, courseFilter, dateRange]);
 
   // Pagination Slicing
   const paginatedLeadsList = useMemo(() => {
@@ -483,7 +582,7 @@ const handleEditLead = (id: number) => {
   setEditLeadCourse(lead.course || "");
   setEditLeadSource(lead.source || "");
   setEditLeadStatus(lead.status || "");
-  setEditLeadAssigned(lead.assigned || "");
+  setEditLeadAssigned(lead.assigned_telecaller_id || "");
   // Populate all extended fields from the stored lead record
   setEditLeadDob(lead.dob || "");
   setEditLeadGender(lead.gender || "");
@@ -538,7 +637,7 @@ const handleSaveEditLead = async (e: React.FormEvent) => {
     errors.status = "Status is required.";
   }
   if (!editLeadAssigned) {
-    errors.assigned = "Counsellor assignment is required.";
+    errors.assigned = "Please select a Telecaller.";
   }
   if (!editLeadCountry) {
     errors.country = "Country is required.";
@@ -592,6 +691,18 @@ const handleSaveEditLead = async (e: React.FormEvent) => {
 
   const avatarToSave = editProfileImagePreview ? uploadedAvatarUrl : null;
 
+  if (editLeadAssigned) {
+    const { error: fuErr } = await supabase
+      .from("follow_ups")
+      .update({ assigned_to: editLeadAssigned })
+      .eq("lead_id", editLeadId)
+      .in("status", ["Pending", "Upcoming", "Overdue"]);
+
+    if (fuErr) {
+      console.error("Warning: Failed to reassign active follow-ups in edit:", fuErr);
+    }
+  }
+
   const { error: err } = await supabase
     .from("leads")
     .update({
@@ -601,7 +712,8 @@ const handleSaveEditLead = async (e: React.FormEvent) => {
       course: editLeadCourse,
       source: editLeadSource,
       status: editLeadStatus,
-      counsellor: editLeadAssigned,
+      counsellor: usersMap[editLeadAssigned] || editLeadAssigned,
+      assigned_telecaller_id: editLeadAssigned,
       // Extended fields
       dob: editLeadDob || null,
       gender: editLeadGender || null,
@@ -897,9 +1009,8 @@ const handleAssignCounsellor = async (leadId: number, counsellorName: string) =>
       errors.status = "Please select a status.";
     }
 
-    // Assigned To
     if (!newLeadAssigned) {
-      errors.assigned = "Please assign this lead.";
+      errors.assigned = "Please select a Telecaller.";
     }
 
     // Score
@@ -1132,7 +1243,8 @@ const handleAssignCounsellor = async (leadId: number, counsellorName: string) =>
         course: newLeadCourse,
         source: newLeadSource,
         status: newLeadStatus === "New" || newLeadStatus === "New Leads" || !newLeadStatus ? "New Leads" : newLeadStatus === "In Progress" ? "Follow up" : newLeadStatus,
-        counsellor: newLeadAssigned,
+        counsellor: usersMap[newLeadAssigned] || newLeadAssigned,
+        assigned_telecaller_id: newLeadAssigned,
         dob: newLeadDob || null,
         gender: newLeadGender || null,
         alt_phone: newLeadAltPhone ? `${newLeadAltPhonePrefix} ${newLeadAltPhone.trim()}` : null,
@@ -1814,16 +1926,11 @@ const handleAssignCounsellor = async (leadId: number, counsellorName: string) =>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mt-4">
                     <div className="space-y-1.5 text-left">
-                      <label className="text-[12px] font-semibold text-slate-700 block">Assigned To <span className="text-rose-500">*</span></label>
+                      <label className="text-[12px] font-semibold text-slate-700 block">Assigned Telecaller <span className="text-rose-500">*</span></label>
                       <EduSelect
-                        placeholder="Select Counsellor"
+                        placeholder="Select Telecaller"
                         value={newLeadAssigned}
-                        options={[
-                          { value: "Neha Sharma", label: "Neha Sharma" },
-                          { value: "Rahul Verma", label: "Rahul Verma" },
-                          { value: "Pooja Mehta", label: "Pooja Mehta" },
-                          { value: "Vikram Patel", label: "Vikram Patel" }
-                        ]}
+                        options={telecallersList.map(t => ({ value: t.id, label: t.name }))}
                         onChange={(val) => {
                           setNewLeadAssigned(val);
                           setFormErrors(prev => { const copy = { ...prev }; delete copy.assigned; return copy; });
@@ -2511,7 +2618,52 @@ const handleAssignCounsellor = async (leadId: number, counsellorName: string) =>
                             {activeDropdownId === lead.id && (
                               <>
                                 <div className="fixed inset-0 z-10" onClick={() => setActiveDropdownId(null)}></div>
-                                <div className="absolute right-3 top-10 bg-white border border-slate-150 rounded-xl shadow-lg p-1.5 z-20 w-44 text-left space-y-0.5 animate-in fade-in slide-in-from-top-2 duration-150">
+                                <div className="absolute right-3 top-10 bg-white border border-slate-150 rounded-xl shadow-lg p-1.5 z-20 w-48 text-left space-y-0.5 animate-in fade-in slide-in-from-top-2 duration-150">
+                                  <button 
+                                    onClick={() => {
+                                      handleshowcard(lead.id);
+                                      setActiveDropdownId(null);
+                                    }}
+                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+                                  >
+                                    <Eye className="w-4 h-4 text-slate-400" /> View Lead
+                                  </button>
+                                  <button 
+                                    onClick={() => {
+                                      handleEditLead(lead.id);
+                                      setActiveDropdownId(null);
+                                    }}
+                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+                                  >
+                                    <Pencil className="w-4 h-4 text-slate-400" /> Edit Lead
+                                  </button>
+                                  <button 
+                                    onClick={() => {
+                                      setAssignLeadItem(lead);
+                                      setSelectedTelecallerId(lead.assigned_telecaller_id || "");
+                                      setIsAssignModalOpen(true);
+                                      setActiveDropdownId(null);
+                                    }}
+                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+                                  >
+                                    <Users className="w-4 h-4 text-slate-400" /> Assign Telecaller
+                                  </button>
+                                  <button 
+                                    onClick={() => {
+                                      setFollowUpLeadItem(lead);
+                                      setFollowUpAssignedTo(lead.assigned_telecaller_id || "");
+                                      setFollowUpType("Call");
+                                      setFollowUpDate("");
+                                      setFollowUpTime("");
+                                      setFollowUpRemarks("");
+                                      setIsFollowUpModalOpen(true);
+                                      setActiveDropdownId(null);
+                                    }}
+                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+                                  >
+                                    <Calendar className="w-4 h-4 text-slate-400" /> Create Follow Up
+                                  </button>
+                                  <div className="h-px bg-slate-100 my-1"></div>
                                   <button 
                                     onClick={() => {
                                       handleConvertToStudent(lead);
@@ -2526,24 +2678,6 @@ const handleAssignCounsellor = async (leadId: number, counsellorName: string) =>
                                   >
                                     <UserCheck className="w-4 h-4 text-emerald-600" />
                                     {lead.status === "Converted" ? "Converted Student" : "Convert to Student"}
-                                  </button>
-                                  <button 
-                                    onClick={() => {
-                                      handleshowcard(lead.id);
-                                      setActiveDropdownId(null);
-                                    }}
-                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
-                                  >
-                                    <Eye className="w-4 h-4 text-slate-400" /> View Details
-                                  </button>
-                                  <button 
-                                    onClick={() => {
-                                      handleEditLead(lead.id);
-                                      setActiveDropdownId(null);
-                                    }}
-                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
-                                  >
-                                    <Pencil className="w-4 h-4 text-slate-400" /> Edit Info
                                   </button>
                                   <button 
                                     onClick={() => {
@@ -3238,16 +3372,11 @@ const handleAssignCounsellor = async (leadId: number, counsellorName: string) =>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <div className="space-y-1.5 text-left">
-                      <label className="block text-[13px] font-semibold text-slate-655 mb-1">Assigned Counsellor *</label>
+                      <label className="block text-[13px] font-semibold text-slate-655 mb-1">Assigned Telecaller *</label>
                       <EduSelect
                         value={editLeadAssigned}
-                        options={[
-                          { value: "Neha Sharma", label: "Neha Sharma" },
-                          { value: "Rahul Verma", label: "Rahul Verma" },
-                          { value: "Pooja Mehta", label: "Pooja Mehta" },
-                          { value: "Vikram Patel", label: "Vikram Patel" }
-                        ]}
-                        placeholder="Select staff"
+                        options={telecallersList.map(t => ({ value: t.id, label: t.name }))}
+                        placeholder="Select Telecaller"
                         onChange={(val) => {
                           setEditLeadAssigned(val);
                           setEditFormErrors(prev => { const copy = { ...prev }; delete copy.assigned; return copy; });
@@ -3351,6 +3480,234 @@ const handleAssignCounsellor = async (leadId: number, counsellorName: string) =>
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+
+      {/* ── ASSIGN TELECALLER POPUP ── */}
+      {isAssignModalOpen && assignLeadItem && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md shadow-xl overflow-hidden animate-in fade-in zoom-in-95 duration-150 text-[13px] text-slate-700">
+            {/* Header */}
+            <div className="flex items-center justify-between p-4 border-b border-slate-100 bg-white">
+              <h3 className="text-[15px] font-bold text-slate-800">Assign Lead</h3>
+              <button 
+                onClick={() => { setIsAssignModalOpen(false); setAssignLeadItem(null); }}
+                className="p-1 rounded-lg hover:bg-slate-50 text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {/* Body */}
+            <div className="p-5 space-y-4 text-left">
+              <div className="space-y-2 bg-slate-50/50 border border-slate-100 rounded-xl p-3.5">
+                <div className="flex justify-between">
+                  <span className="text-slate-400 font-semibold text-[11px] uppercase">Lead Name</span>
+                  <span className="font-bold text-slate-800">{assignLeadItem.name}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-400 font-semibold text-[11px] uppercase">Course</span>
+                  <span className="font-bold text-slate-800">{assignLeadItem.course}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-400 font-semibold text-[11px] uppercase">Current Telecaller</span>
+                  <span className="font-bold text-slate-800">{assignLeadItem.assigned || "Unassigned"}</span>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-[12px] font-semibold text-slate-700 block">Assign Telecaller <span className="text-rose-500">*</span></label>
+                <EduSelect
+                  placeholder="Select Telecaller"
+                  value={selectedTelecallerId}
+                  options={telecallersList.map(t => ({ value: t.id, label: t.name }))}
+                  onChange={(val) => setSelectedTelecallerId(val)}
+                />
+              </div>
+            </div>
+            {/* Actions */}
+            <div className="p-4 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => { setIsAssignModalOpen(false); setAssignLeadItem(null); }}
+                className="h-9 px-4 border border-slate-200 text-slate-655 bg-white rounded-lg font-semibold hover:bg-slate-50 cursor-pointer transition-colors flex items-center justify-center"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!selectedTelecallerId}
+                onClick={async () => {
+                  const targetTelecaller = telecallersList.find(t => t.id === selectedTelecallerId);
+                  
+                  // Reassign active follow-ups to the new Telecaller
+                  const { error: fuErr } = await supabase
+                    .from("follow_ups")
+                    .update({ assigned_to: selectedTelecallerId })
+                    .eq("lead_id", assignLeadItem.id)
+                    .in("status", ["Pending", "Upcoming", "Overdue"]);
+
+                  if (fuErr) {
+                    console.error("Warning: Failed to reassign active follow-ups:", fuErr);
+                  }
+
+                  const { error } = await supabase
+                    .from("leads")
+                    .update({
+                      assigned_telecaller_id: selectedTelecallerId,
+                      counsellor: targetTelecaller ? targetTelecaller.name : null
+                    })
+                    .eq("id", assignLeadItem.id);
+
+                  if (error) {
+                    addToast(`Assignment failed: ${error.message}`, "warning");
+                  } else {
+                    addToast(`Lead successfully assigned to ${targetTelecaller ? targetTelecaller.name : "Telecaller"}!`);
+                    setIsAssignModalOpen(false);
+                    setAssignLeadItem(null);
+                    await loadUsersAndLeads();
+                  }
+                }}
+                className="h-9 px-4 bg-[#613AF5] hover:bg-[#4f2de8] text-white rounded-lg font-semibold shadow-xs cursor-pointer transition-colors disabled:opacity-50 flex items-center justify-center"
+              >
+                Assign Lead
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── SCHEDULE FOLLOW UP POPUP ── */}
+      {isFollowUpModalOpen && followUpLeadItem && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+          <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-md shadow-xl overflow-hidden animate-in fade-in zoom-in-95 duration-150 text-[13px] text-slate-700">
+            {/* Header */}
+            <div className="flex items-center justify-between p-4 border-b border-slate-100 bg-white">
+              <h3 className="text-[15px] font-bold text-slate-800">Schedule Follow Up</h3>
+              <button 
+                onClick={() => { setIsFollowUpModalOpen(false); setFollowUpLeadItem(null); }}
+                className="p-1 rounded-lg hover:bg-slate-50 text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {/* Body */}
+            <div className="p-5 space-y-4 text-left">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label className="text-[12px] font-semibold text-slate-700 block">Date *</label>
+                  <input
+                    type="date"
+                    value={followUpDate}
+                    onChange={(e) => setFollowUpDate(e.target.value)}
+                    className="w-full border border-slate-200 px-3 text-[13px] font-medium text-slate-800 focus:outline-none focus:border-[#613AF5] bg-white h-[40px] rounded-lg transition-colors cursor-pointer"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-[12px] font-semibold text-slate-700 block">Time *</label>
+                  <input
+                    type="time"
+                    value={followUpTime}
+                    onChange={(e) => setFollowUpTime(e.target.value)}
+                    className="w-full border border-slate-200 px-3 text-[13px] font-medium text-slate-800 focus:outline-none focus:border-[#613AF5] bg-white h-[40px] rounded-lg transition-colors cursor-pointer"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-[12px] font-semibold text-slate-700 block">Follow Up Type *</label>
+                <EduSelect
+                  placeholder="Select Type"
+                  value={followUpType}
+                  options={[
+                    { value: "Call", label: "Call" },
+                    { value: "WhatsApp", label: "WhatsApp" },
+                    { value: "Email", label: "Email" },
+                    { value: "Meeting", label: "Meeting" }
+                  ]}
+                  onChange={(val: any) => setFollowUpType(val)}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-[12px] font-semibold text-slate-700 block">Assign To Telecaller *</label>
+                <EduSelect
+                  placeholder="Select Telecaller"
+                  value={followUpAssignedTo}
+                  options={telecallersList.map(t => ({ value: t.id, label: t.name }))}
+                  onChange={(val) => setFollowUpAssignedTo(val)}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-[12px] font-semibold text-slate-700 block">Remarks / Notes *</label>
+                <textarea
+                  rows={3}
+                  value={followUpRemarks}
+                  onChange={(e) => setFollowUpRemarks(e.target.value)}
+                  placeholder="Enter remarks..."
+                  className="w-full border border-slate-200 rounded-lg px-3 py-2 text-[13px] font-medium text-slate-800 placeholder-slate-400 focus:outline-none focus:border-[#613AF5] bg-white transition-colors resize-none"
+                />
+              </div>
+            </div>
+            {/* Actions */}
+            <div className="p-4 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => { setIsFollowUpModalOpen(false); setFollowUpLeadItem(null); }}
+                className="h-9 px-4 border border-slate-200 text-slate-655 bg-white rounded-lg font-semibold hover:bg-slate-50 cursor-pointer transition-colors flex items-center justify-center"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!followUpDate || !followUpTime || !followUpRemarks.trim() || !followUpAssignedTo}
+                onClick={async () => {
+                  const combinedDateTime = new Date(`${followUpDate}T${followUpTime}:00`).toISOString();
+                  const targetTelecaller = telecallersList.find(t => t.id === followUpAssignedTo);
+                  
+                  // Insert into follow_ups table
+                  const { error: fuErr } = await supabase
+                    .from("follow_ups")
+                    .insert({
+                      lead_id: followUpLeadItem.id,
+                      scheduled_at: combinedDateTime,
+                      type: followUpType,
+                      remarks: followUpRemarks.trim(),
+                      status: "Pending",
+                      assigned_to: followUpAssignedTo
+                    });
+
+                  if (fuErr) {
+                    addToast(`Failed to schedule follow up: ${fuErr.message}`, "warning");
+                    return;
+                  }
+
+                  // Update lead status to "Follow up"
+                  const { error: leadErr } = await supabase
+                    .from("leads")
+                    .update({
+                      status: "Follow up",
+                      assigned_telecaller_id: followUpAssignedTo,
+                      counsellor: targetTelecaller ? targetTelecaller.name : null
+                    })
+                    .eq("id", followUpLeadItem.id);
+
+                  if (leadErr) {
+                    addToast(`Scheduled follow up, but failed to update lead status: ${leadErr.message}`, "warning");
+                  } else {
+                    addToast("Follow-up successfully scheduled!");
+                    setIsFollowUpModalOpen(false);
+                    setFollowUpLeadItem(null);
+                    await loadUsersAndLeads();
+                  }
+                }}
+                className="h-9 px-4 bg-[#613AF5] hover:bg-[#4f2de8] text-white rounded-lg font-semibold shadow-xs cursor-pointer transition-colors disabled:opacity-50 flex items-center justify-center"
+              >
+                Create Follow Up
+              </button>
+            </div>
           </div>
         </div>
       )}

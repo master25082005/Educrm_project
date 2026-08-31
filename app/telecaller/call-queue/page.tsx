@@ -13,7 +13,8 @@ import {
 import Link from "next/link";
 import { cn } from "@/lib/utils/cn";
 import { supabase } from "@/lib/supabase";
-import { getCallQueue } from "@/app/telecaller/actions";
+import { getCallQueue, scheduleFollowUp } from "@/app/telecaller/actions";
+import CallModal from "@/components/telecaller/CallModal";
 
 // Inlined CSV Exporter utility
 const exportToCSV = (title: string, columns: { header: string; accessor: string }[], data: any[]) => {
@@ -31,14 +32,8 @@ const exportToCSV = (title: string, columns: { header: string; accessor: string 
   document.body.removeChild(link);
 };
 
-const getSingleValue = (val: any) => {
-  if (Array.isArray(val)) return val[0];
-  return val;
-};
-
 export default function MyCallsPage() {
   const router = useRouter();
-  const [dateRange] = useState("May 16 - May 22, 2025");
   const [activeTab, setActiveTab] = useState("All Calls");
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
@@ -48,35 +43,28 @@ export default function MyCallsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // Call modal state
+  const [isCallModalOpen, setIsCallModalOpen] = useState(false);
+  const [selectedLead, setSelectedLead] = useState<any>(null);
+
+  // Database-driven KPIs
+  const [kpis, setKpis] = useState({
+    queueLeadsCount: 0,
+    contactedCount: 0,
+    callbackScheduledCount: 0,
+    ringingNoAnsCount: 0,
+  });
+
   const fetchCalls = async () => {
     try {
       setError(null);
       const res = await getCallQueue();
       if (!res.success) throw new Error(res.error || "Failed to load call queue.");
       
-      const callsData = res.calls || [];
-
-      setCalls(callsData.map((c: any) => {
-        const leadObj = getSingleValue(c.leads);
-        return {
-          id: c.id,
-          name: leadObj?.name || "Unknown",
-          phone: leadObj?.phone || "-",
-          course: leadObj?.course || "-",
-          type: c.type,
-          time: new Date(c.created_at).toLocaleDateString('en-US', {
-            month: 'short',
-            day: 'numeric',
-            hour: 'numeric',
-            minute: '2-digit',
-            hour12: true
-          }),
-          duration: c.duration,
-          disposition: c.outcome,
-          status: c.outcome === 'Answered' ? 'Answered' : (c.outcome === 'Missed' || c.outcome === 'No Answer' ? 'Missed' : 'Ringing'),
-          leadId: c.lead_id
-        };
-      }));
+      setCalls(res.calls || []);
+      if (res.kpis) {
+        setKpis(res.kpis);
+      }
     } catch (err: any) {
       console.error("Error fetching calls queue:", err);
       setError(err.message || "Failed to load calls queue");
@@ -97,10 +85,13 @@ export default function MyCallsPage() {
 
     fetchCalls();
 
-    // Subscribe to calls in realtime
+    // Subscribe to calls & leads in realtime
     const callsChannel = supabase
       .channel('calls-queue-db-changes')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'calls' }, () => {
+        fetchCalls();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'leads' }, () => {
         fetchCalls();
       })
       .subscribe();
@@ -115,45 +106,33 @@ export default function MyCallsPage() {
     setTimeout(() => setToastMessage(null), 3000);
   };
 
-  const handleMoveToFollowUp = async (callId: string, leadName: string, phone: string, course: string, status?: string, disposition?: string) => {
-    const callObj = calls.find(c => c.id === callId);
-    if (!callObj || !callObj.leadId) {
-      triggerToast("Lead details not found for this call.");
-      return;
-    }
+  const handleCallLogged = (msg: string) => {
+    triggerToast(msg);
+    fetchCalls();
+  };
 
+  const handleMoveToFollowUp = async (leadId: number, leadName: string, phone: string, course: string, email?: string) => {
     try {
       triggerToast(`Moving ${leadName} to follow-ups...`);
       
-      // Update status in leads table
-      const { error: updateErr } = await supabase
-        .from('leads')
-        .update({ status: 'Follow up' })
-        .eq('id', callObj.leadId);
+      const res = await scheduleFollowUp({
+        leadId: leadId,
+        scheduledAt: new Date(Date.now() + 86400000).toISOString(),
+        type: 'Call',
+        remarks: 'Moved to Follow-up status from Call Queue.'
+      });
 
-      if (updateErr) throw updateErr;
-
-      // Insert record in follow_ups
-      const { error: insertErr } = await supabase
-        .from('follow_ups')
-        .insert({
-          lead_id: callObj.leadId,
-          scheduled_at: new Date(Date.now() + 86400000).toISOString(),
-          type: 'Call',
-          status: 'Pending',
-          remarks: `Moved to Follow-up status from Call Queue. Disposition: ${disposition || "None"}.`
-        });
-
-      if (insertErr) throw insertErr;
+      if (!res.success) throw new Error(res.error || "Failed to schedule follow-up.");
 
       triggerToast(`Moved ${leadName} to Follow up status successfully!`);
+      fetchCalls();
+      
       const params = new URLSearchParams({
         name: leadName,
         phone: phone,
         course: course || "",
         source: "Call Queue",
-        status: status || "",
-        disposition: disposition || ""
+        email: email || ""
       });
       router.push(`/telecaller/follow-ups?${params.toString()}`);
     } catch (err: any) {
@@ -163,19 +142,21 @@ export default function MyCallsPage() {
   };
 
   const filtered = calls.filter(log => {
+    // Tab filter
     if (activeTab === "Answered" && log.status !== "Answered") return false;
     if (activeTab === "Missed" && log.status !== "Missed" && log.status !== "Ringing") return false;
     if (activeTab === "Incoming" && log.type !== "Incoming") return false;
     if (activeTab === "Outgoing" && log.type !== "Outgoing") return false;
 
-    // Search filter
+    // Search filter (including email)
     if (searchQuery.trim() !== "") {
       const query = searchQuery.toLowerCase();
       const matchName = log.name?.toLowerCase().includes(query);
       const matchPhone = log.phone?.includes(query);
+      const matchEmail = log.email?.toLowerCase().includes(query);
       const matchCourse = log.course?.toLowerCase().includes(query);
       const matchDisposition = log.disposition?.toLowerCase().includes(query);
-      return matchName || matchPhone || matchCourse || matchDisposition;
+      return matchName || matchPhone || matchEmail || matchCourse || matchDisposition;
     }
 
     return true;
@@ -185,6 +166,8 @@ export default function MyCallsPage() {
     const columns = [
       { header: "Lead / Contact", accessor: "name" },
       { header: "Phone Number", accessor: "phone" },
+      { header: "Email Address", accessor: "email" },
+      { header: "Course", accessor: "course" },
       { header: "Call Type", accessor: "type" },
       { header: "Call Time", accessor: "time" },
       { header: "Duration", accessor: "duration" },
@@ -194,12 +177,6 @@ export default function MyCallsPage() {
     exportToCSV("My Calls Queue", columns, filtered);
     triggerToast("Calls queue exported successfully as CSV");
   };
-
-  // Dynamic counts for KPI cards
-  const queueLeadsCount = calls.length;
-  const contactedCount = calls.filter(c => c.status === "Answered").length;
-  const callbackScheduledCount = calls.filter(c => c.disposition === "Callback Scheduled").length;
-  const ringingNoAnsCount = calls.filter(c => c.status === "Ringing" || c.disposition === "Ringing / No Ans").length;
 
   return (
     <div className="flex flex-col h-auto overflow-y-auto select-none gap-3 sm:gap-4 p-3 sm:p-6 text-left max-w-full relative">
@@ -211,6 +188,15 @@ export default function MyCallsPage() {
           <span className="text-[11px] font-bold">{toastMessage}</span>
         </div>
       )}
+
+      {/* Call Modal */}
+      <CallModal
+        isOpen={isCallModalOpen}
+        onClose={() => setIsCallModalOpen(false)}
+        onSuccess={handleCallLogged}
+        lead={selectedLead}
+      />
+
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
         <div>
@@ -244,10 +230,10 @@ export default function MyCallsPage() {
       {/* KPIs Row */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 shrink-0">
         {[
-          { title: "Queue Leads", val: queueLeadsCount, color: "text-indigo-600 bg-indigo-50", icon: Phone, hoverBorder: "hover:border-indigo-500 hover:bg-indigo-50/40 hover:shadow-indigo-500/10 hover:shadow-lg" },
-          { title: "Contacted", val: contactedCount, color: "text-emerald-600 bg-emerald-50", icon: CheckCircle, hoverBorder: "hover:border-emerald-500 hover:bg-emerald-50/40 hover:shadow-emerald-500/10 hover:shadow-lg" },
-          { title: "Callback Scheduled", val: callbackScheduledCount, color: "text-amber-600 bg-amber-50", icon: Clock, hoverBorder: "hover:border-amber-500 hover:bg-amber-50/40 hover:shadow-amber-500/10 hover:shadow-lg" },
-          { title: "Ringing / No Ans", val: ringingNoAnsCount, color: "text-rose-600 bg-rose-50", icon: PhoneCall, hoverBorder: "hover:border-rose-500 hover:bg-rose-50/40 hover:shadow-rose-500/10 hover:shadow-lg" },
+          { title: "Queue Leads", val: kpis.queueLeadsCount, color: "text-indigo-600 bg-indigo-50", icon: Phone, hoverBorder: "hover:border-indigo-500 hover:bg-indigo-50/40 hover:shadow-indigo-500/10 hover:shadow-lg" },
+          { title: "Contacted", val: kpis.contactedCount, color: "text-emerald-600 bg-emerald-50", icon: CheckCircle, hoverBorder: "hover:border-emerald-500 hover:bg-emerald-50/40 hover:shadow-emerald-500/10 hover:shadow-lg" },
+          { title: "Callback Scheduled", val: kpis.callbackScheduledCount, color: "text-amber-600 bg-amber-50", icon: Clock, hoverBorder: "hover:border-amber-500 hover:bg-amber-50/40 hover:shadow-amber-500/10 hover:shadow-lg" },
+          { title: "Ringing / No Ans", val: kpis.ringingNoAnsCount, color: "text-rose-600 bg-rose-50", icon: PhoneCall, hoverBorder: "hover:border-rose-500 hover:bg-rose-50/40 hover:shadow-rose-500/10 hover:shadow-lg" },
         ].map((kpi, idx) => (
           <div
             key={idx}
@@ -279,7 +265,7 @@ export default function MyCallsPage() {
                 <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
                 <input
                   type="text"
-                  placeholder="Search calls..."
+                  placeholder="Search calls by lead info..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="w-full pl-9 pr-4 py-2 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:border-indigo-500 bg-white text-slate-800"
@@ -336,7 +322,9 @@ export default function MyCallsPage() {
                               "px-2 py-0.5 rounded-full text-[9px] font-black uppercase",
                               log.type === "Incoming"
                                 ? "bg-sky-50 text-sky-600"
-                                : "bg-indigo-50 text-indigo-600"
+                                : log.type === "Outgoing"
+                                  ? "bg-indigo-50 text-indigo-600"
+                                  : "bg-slate-50 text-slate-400"
                             )}
                           >
                             {log.type}
@@ -352,7 +340,9 @@ export default function MyCallsPage() {
                                 ? "bg-emerald-50 text-emerald-600"
                                 : log.status === "Missed"
                                   ? "bg-rose-50 text-rose-600"
-                                  : "bg-amber-50 text-amber-600"
+                                  : log.status === "New"
+                                    ? "bg-indigo-50 text-indigo-600"
+                                    : "bg-amber-50 text-amber-600"
                             )}
                           >
                             {log.status}
@@ -365,7 +355,15 @@ export default function MyCallsPage() {
                                 if (callSettings?.dnd) {
                                   triggerToast("Cannot call: Do Not Disturb (DND) is active in Settings.");
                                 } else {
-                                  triggerToast(`Dialing ${log.name}...`);
+                                  setSelectedLead({
+                                    id: log.leadId,
+                                    name: log.name,
+                                    phone: log.phone,
+                                    email: log.email,
+                                    course: log.course,
+                                    status: log.leadStatus,
+                                  });
+                                  setIsCallModalOpen(true);
                                 }
                               }}
                               title="Call Lead"
@@ -373,9 +371,9 @@ export default function MyCallsPage() {
                             >
                               <Phone className="w-3.5 h-3.5 fill-emerald-600/10" />
                             </button>
-                            {log.disposition !== "Callback Scheduled" && (
+                            {log.disposition !== "Callback Scheduled" && log.disposition !== "Call Back" && (
                               <button
-                                onClick={() => handleMoveToFollowUp(log.id, log.name, log.phone, log.course, log.status, log.disposition)}
+                                onClick={() => handleMoveToFollowUp(log.leadId, log.name, log.phone, log.course, log.email)}
                                 title="Move to Follow up"
                                 className="p-1.5 rounded-lg text-amber-600 hover:bg-amber-50 transition-colors cursor-pointer flex items-center gap-1 text-[10px] font-bold"
                               >

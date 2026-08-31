@@ -109,7 +109,8 @@ export default function Page() {
       growth: "Live",
       trend: "up",
       comparison: "Real-time",
-      iconName: "GraduationCap"
+      iconName: "GraduationCap",
+      variant: "purple"
     },
     {
       title: "Total Admissions",
@@ -117,7 +118,8 @@ export default function Page() {
       growth: "Live",
       trend: "up",
       comparison: "Real-time",
-      iconName: "ClipboardCheck"
+      iconName: "ClipboardCheck",
+      variant: "blue"
     },
     {
       title: "Total Revenue",
@@ -125,7 +127,8 @@ export default function Page() {
       growth: "Live",
       trend: "up",
       comparison: "Real-time",
-      iconName: "DollarSign"
+      iconName: "IndianRupee",
+      variant: "emerald"
     },
     {
       title: "Total Enquiries",
@@ -133,7 +136,8 @@ export default function Page() {
       growth: "Live",
       trend: "up",
       comparison: "Real-time",
-      iconName: "UserPlus"
+      iconName: "MessageSquare",
+      variant: "amber"
     },
     {
       title: "Total Staff",
@@ -141,7 +145,8 @@ export default function Page() {
       growth: "Live",
       trend: "up",
       comparison: "Real-time",
-      iconName: "UserCheck"
+      iconName: "Users",
+      variant: "rose"
     },
     {
       title: "Branches",
@@ -149,7 +154,8 @@ export default function Page() {
       growth: "Live",
       trend: "up",
       comparison: "Active Branches",
-      iconName: "GitBranch"
+      iconName: "Building2",
+      variant: "indigo"
     }
   ];
 
@@ -263,15 +269,15 @@ export default function Page() {
       {/* Header Panel */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shrink-0 bg-white p-3 rounded-2xl border border-slate-100 shadow-2xs">
         <div className="text-left">
-          <h2 className="text-[20px] font-bold text-slate-900 tracking-tight leading-tight">Dashboard</h2>
-          <p className="text-[12px] text-slate-500 mt-0.5 font-medium">
+          <h2 className="text-[20px] font-bold text-slate-900 tracking-tight leading-tight font-sans">Dashboard</h2>
+          <p className="text-[12px] text-slate-500 mt-0.5 font-semibold font-sans">
             Welcome back, {ownerFirstName}! Here is your institution's live overview.
           </p>
         </div>
       </div>
 
       {/* KPI Cards Row */}
-      <div className="grid grid-cols-6 gap-3 h-auto shrink-0">
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 h-auto shrink-0">
         {computedKpiData.map((kpi: any) => (
           <KPICard
             key={kpi.title}
@@ -280,12 +286,14 @@ export default function Page() {
             growth={kpi.growth}
             trend={kpi.trend}
             comparison={kpi.comparison}
+            iconName={kpi.iconName}
+            variant={kpi.variant as any}
           />
         ))}
       </div>
 
       {/* Charts Grid */}
-      <div className="flex-1 min-h-0 grid grid-cols-3 grid-rows-2 gap-3 [&>*]:w-full [&>*]:h-full [&>*]:min-h-0 [&>*]:min-w-0">
+      <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
         <FunnelChart />
         <AreaChart />
         <BranchPerformance />
@@ -297,31 +305,30 @@ export default function Page() {
           centerLabelClass="text-[#22C55E]"
           valueFormatter={(val: number) => formatINR(val)}
           showPercentage={false}
-          chartClassName="w-[200px] h-[200px] shrink-0 relative"
-          chartSize={200}
+          chartSize={130}
           footerLink={{ label: "View Full Report", href: "/institution-owner/finance-overview" }}
         />
         <TopCourses />
         <div className="w-full h-full bg-white rounded-2xl border border-slate-100 shadow-2xs p-4 flex flex-col gap-3 text-left">
           <div className="flex items-center justify-between pb-1 border-b border-slate-100">
-            <h3 className="text-[15px] font-bold text-slate-900 tracking-tight leading-none">Quick Actions</h3>
+            <h3 className="text-[15px] font-bold text-slate-900 tracking-tight leading-none font-sans">Quick Actions</h3>
           </div>
           <div className="grid grid-cols-2 grid-rows-2 gap-3 flex-1">
             <Link href="/institution-owner/users-roles" className="flex flex-col items-center justify-center gap-2 p-2 bg-blue-50/80 hover:bg-blue-100/80 rounded-xl transition-colors cursor-pointer group">
               <div className="p-2 bg-blue-100 group-hover:bg-blue-200 rounded-lg transition-colors"><Users className="w-5 h-5 text-blue-600" /></div>
-              <span className="text-[12px] font-semibold text-slate-700 leading-tight text-center">Staff Management</span>
+              <span className="text-[12px] font-semibold text-slate-700 leading-tight text-center font-sans">Staff Management</span>
             </Link>
             <Link href="/institution-owner/finance-overview" className="flex flex-col items-center justify-center gap-2 p-2 bg-rose-50/80 hover:bg-rose-100/80 rounded-xl transition-colors cursor-pointer group">
               <div className="p-2 bg-rose-100 group-hover:bg-rose-200 rounded-lg transition-colors"><PieChart className="w-5 h-5 text-rose-600" /></div>
-              <span className="text-[12px] font-semibold text-slate-700 leading-tight text-center">View Reports</span>
+              <span className="text-[12px] font-semibold text-slate-700 leading-tight text-center font-sans">View Reports</span>
             </Link>
             <Link href="/institution-owner/general-settings" className="flex flex-col items-center justify-center gap-2 p-2 bg-emerald-50/80 hover:bg-emerald-100/80 rounded-xl transition-colors cursor-pointer group">
               <div className="p-2 bg-emerald-100 group-hover:bg-emerald-200 rounded-lg transition-colors"><Megaphone className="w-5 h-5 text-emerald-600" /></div>
-              <span className="text-[12px] font-semibold text-slate-700 leading-tight text-center">Send Announcement</span>
+              <span className="text-[12px] font-semibold text-slate-700 leading-tight text-center font-sans">Send Announcement</span>
             </Link>
             <Link href="/institution-owner/general-settings" className="flex flex-col items-center justify-center gap-2 p-2 bg-slate-50 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer group">
               <div className="p-2 bg-slate-200 group-hover:bg-slate-300 rounded-lg transition-colors"><Settings className="w-5 h-5 text-slate-600" /></div>
-              <span className="text-[12px] font-semibold text-slate-700 leading-tight text-center">Settings</span>
+              <span className="text-[12px] font-semibold text-slate-700 leading-tight text-center font-sans">Settings</span>
             </Link>
           </div>
         </div>
@@ -329,4 +336,3 @@ export default function Page() {
     </div>
   );
 }
-

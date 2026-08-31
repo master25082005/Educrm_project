@@ -1,5 +1,5 @@
-import MessagesPage from "@/components/messages/MessagesPage";
+import LeadMessagesPage from "@/components/telecaller/LeadMessagesPage";
 
 export default function Page() {
-  return <MessagesPage />;
+  return <LeadMessagesPage />;
 }

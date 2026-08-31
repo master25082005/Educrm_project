@@ -24,8 +24,7 @@ import {
   getCallQueue,
   getFollowUps,
 } from "@/app/telecaller/actions";
-
-const DEFAULT_DATE_RANGE = "May 16 – May 22, 2025";
+import CallModal from "@/components/telecaller/CallModal";
 
 const getSingleValue = (val: any) => {
   if (Array.isArray(val)) return val[0];
@@ -34,10 +33,21 @@ const getSingleValue = (val: any) => {
 
 export default function Dashboard() {
   const router = useRouter();
-  const [dateRange, setDateRange] = useState(DEFAULT_DATE_RANGE);
-  const [showDatePicker, setShowDatePicker] = useState(false);
-  const [fromDateInput, setFromDateInput] = useState("2025-05-16");
-  const [toDateInput, setToDateInput] = useState("2025-05-22");
+  const [dateRange, setDateRange] = useState(() => {
+    const d = new Date();
+    const end = d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+    d.setDate(d.getDate() - 6);
+    const start = d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    return `${start} – ${end}`;
+  });
+  const [fromDateInput, setFromDateInput] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 6);
+    return d.toISOString().split("T")[0];
+  });
+  const [toDateInput, setToDateInput] = useState(() => {
+    return new Date().toISOString().split("T")[0];
+  });
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -91,6 +101,10 @@ export default function Dashboard() {
   // Upcoming follow ups state
   const [upcomingFollowUps, setUpcomingFollowUps] = useState<any[]>([]);
 
+  // Call Modal States
+  const [isCallModalOpen, setIsCallModalOpen] = useState(false);
+  const [selectedLead, setSelectedLead] = useState<any>(null);
+
   const fetchDashboardData = async () => {
     try {
       setError(null);
@@ -115,20 +129,16 @@ export default function Dashboard() {
       if (queueResult.success && queueResult.calls) {
         setCallQueue(
           queueResult.calls.slice(0, 5).map((q: any) => {
-            const leadObj = getSingleValue(q.leads);
             return {
               id: q.id,
-              name: leadObj?.name || "Unknown",
-              phone: leadObj?.phone || "-",
-              course: leadObj?.course || "-",
-              time: new Date(q.created_at).toLocaleDateString("en-US", {
-                month: "short",
-                day: "numeric",
-                hour: "numeric",
-                minute: "2-digit",
-                hour12: true,
-              }),
-              status: q.outcome,
+              leadId: q.leadId,
+              name: q.name,
+              phone: q.phone,
+              email: q.email,
+              course: q.course,
+              leadStatus: q.leadStatus,
+              time: q.time,
+              status: q.disposition,
             };
           })
         );
@@ -188,6 +198,33 @@ export default function Dashboard() {
     }
   };
 
+  // 1. Sync global topbar date filter from sessionStorage (polls every 500ms for changes)
+  useEffect(() => {
+    const checkSessionStorage = () => {
+      if (typeof window !== "undefined") {
+        const startStr = sessionStorage.getItem("role_layout_start_date");
+        const endStr = sessionStorage.getItem("role_layout_end_date");
+        if (startStr) {
+          const fromDate = startStr.split("T")[0];
+          if (fromDate !== fromDateInput) {
+            setFromDateInput(fromDate);
+          }
+        }
+        if (endStr) {
+          const toDate = endStr.split("T")[0];
+          if (toDate !== toDateInput) {
+            setToDateInput(toDate);
+          }
+        }
+      }
+    };
+
+    checkSessionStorage();
+    const interval = setInterval(checkSessionStorage, 500);
+    return () => clearInterval(interval);
+  }, [fromDateInput, toDateInput]);
+
+  // 2. Fetch dashboard stats and set up realtime listeners
   useEffect(() => {
     fetchDashboardData();
 
@@ -232,23 +269,6 @@ export default function Dashboard() {
     [stats]
   );
 
-  const formatDisplayDate = (isoDate: string): string => {
-    const d = new Date(isoDate);
-    if (Number.isNaN(d.getTime())) return dateRange;
-    return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-  };
-
-  const handleApplyRange = () => {
-    const from = new Date(fromDateInput);
-    const to = new Date(toDateInput);
-    if (!Number.isNaN(from.getTime()) && !Number.isNaN(to.getTime())) {
-      const start = from.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-      const end = to.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-      setDateRange(`${start} – ${end}, ${from.getFullYear()}`);
-    }
-    setShowDatePicker(false);
-  };
-
   // SVGCircle metrics based on outcomes percentages
   const radius = 40;
   const circumference = 2 * Math.PI * radius; // ~251.3
@@ -260,9 +280,29 @@ export default function Dashboard() {
   const missedOffset = -answeredStroke;
   const ringingOffset = -(answeredStroke + missedStroke);
 
+  // Render Premium Initial Loader / Skeleton
+  if (loading && stats.totalCalls === 0 && callQueue.length === 0) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[400px] gap-2.5 p-6 text-center font-sans">
+        <div className="animate-spin rounded-full h-8 w-8 border-4 border-slate-200 border-t-[#4F46E5]"></div>
+        <p className="text-xs text-slate-400 font-semibold tracking-wide">Loading dashboard analytics...</p>
+      </div>
+    );
+  }
+
   return (
     <div className="edu-dashboard max-w-[1400px] mx-auto p-3 sm:p-6 flex flex-col gap-3 sm:gap-4 text-left">
       
+      {/* Call Modal Overlay */}
+      <CallModal
+        isOpen={isCallModalOpen}
+        onClose={() => setIsCallModalOpen(false)}
+        onSuccess={(msg) => {
+          fetchDashboardData();
+        }}
+        lead={selectedLead}
+      />
+
       {/* Header */}
       <div className="flex items-center justify-between shrink-0">
         <div>
@@ -322,7 +362,6 @@ export default function Dashboard() {
               <span className="text-[12px] font-bold text-slate-900 block mb-3">Call Activity (Weekly)</span>
               <div className="h-32 flex items-end justify-between gap-3 px-1">
                 {weeklyActivity.map((bar, idx) => {
-                  // Find the maximum value in weeklyActivity to scale heights
                   const maxCalls = Math.max(...weeklyActivity.map(w => w.calls), 1);
                   const barHeight = (bar.calls / maxCalls) * 100;
                   return (
@@ -337,7 +376,7 @@ export default function Dashboard() {
               </div>
             </div>
 
-            {/* Lead Status Summary */}
+            {/* Lead Status Funnel */}
             <div className="bg-white border border-slate-200/80 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5">
               <span className="text-[12px] font-bold text-slate-900 block mb-3">Lead Conversion Funnel</span>
               <div className="space-y-3">
@@ -357,7 +396,7 @@ export default function Dashboard() {
 
           </div>
 
-          {/* Call Queue list */}
+          {/* Today's Call Queue list */}
           <div className="bg-white border border-slate-200/80 rounded-xl sm:rounded-2xl shadow-sm/5 overflow-hidden">
             <div className="p-4 border-b border-slate-100 flex items-center justify-between">
               <span className="text-[12px] font-bold text-slate-900">Today's Call Queue</span>
@@ -368,7 +407,7 @@ export default function Dashboard() {
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="bg-slate-50 border-b border-slate-100 text-[10px] font-bold text-slate-450 uppercase">
+                  <tr className="bg-slate-50 border-b border-slate-100 text-[10px] font-bold text-slate-455 uppercase">
                     <th className="py-2.5 px-4">Contact</th>
                     <th className="py-2.5 px-4">Course</th>
                     <th className="py-2.5 px-4">Last Dial Date</th>
@@ -388,12 +427,12 @@ export default function Dashboard() {
                       <tr key={idx} className="hover:bg-slate-50/50 transition-colors">
                         <td className="py-2.5 px-4">
                           <div>
-                            <p className="font-bold text-slate-800">{lead.name}</p>
+                            <p className="font-bold text-slate-850">{lead.name}</p>
                             <p className="text-[10px] text-slate-400">{lead.phone}</p>
                           </div>
                         </td>
                         <td className="py-2.5 px-4 font-bold text-[#4F46E5]">{lead.course}</td>
-                        <td className="py-2.5 px-4 text-slate-450">{lead.time}</td>
+                        <td className="py-2.5 px-4 text-slate-455">{lead.time}</td>
                         <td className="py-2.5 px-4">
                           <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-slate-100 text-slate-600 uppercase">
                             {lead.status}
@@ -401,7 +440,19 @@ export default function Dashboard() {
                         </td>
                         <td className="py-2.5 px-4">
                           <div className="flex items-center justify-center">
-                            <button className="flex items-center gap-1 px-3 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-600 rounded-xl text-[10px] font-bold transition-all cursor-pointer">
+                            <button
+                              onClick={() => {
+                                setSelectedLead({
+                                  id: lead.leadId,
+                                  name: lead.name,
+                                  phone: lead.phone,
+                                  course: lead.course,
+                                  status: lead.leadStatus,
+                                });
+                                setIsCallModalOpen(true);
+                              }}
+                              className="flex items-center gap-1 px-3 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-600 rounded-xl text-[10px] font-bold transition-all cursor-pointer"
+                            >
                               <LuPhone size={10} className="fill-emerald-600/10" />
                               <span>Call</span>
                             </button>
@@ -422,74 +473,84 @@ export default function Dashboard() {
           <div className="bg-white border border-slate-200/80 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5">
             <span className="text-[12px] font-bold text-slate-900 block mb-3">Call Outcomes</span>
             <div className="relative flex items-center justify-center h-28 my-1">
-              <svg viewBox="0 0 100 100" className="w-24 h-24 transform -rotate-90">
-                {/* Background grey circle */}
-                <circle cx="50" cy="50" r={radius} fill="transparent" stroke="#E2E8F0" strokeWidth="12" />
-                {/* Answered */}
-                <circle
-                  cx="50"
-                  cy="50"
-                  r={radius}
-                  fill="transparent"
-                  stroke="#10B981"
-                  strokeWidth="12"
-                  strokeDasharray={`${answeredStroke} ${circumference}`}
-                  strokeDashoffset={answeredOffset}
-                  className="transition-all duration-500"
-                />
-                {/* Missed */}
-                <circle
-                  cx="50"
-                  cy="50"
-                  r={radius}
-                  fill="transparent"
-                  stroke="#EF4444"
-                  strokeWidth="12"
-                  strokeDasharray={`${missedStroke} ${circumference}`}
-                  strokeDashoffset={missedOffset}
-                  className="transition-all duration-500"
-                />
-                {/* Ringing/No Answer */}
-                <circle
-                  cx="50"
-                  cy="50"
-                  r={radius}
-                  fill="transparent"
-                  stroke="#FBBF24"
-                  strokeWidth="12"
-                  strokeDasharray={`${ringingStroke} ${circumference}`}
-                  strokeDashoffset={ringingOffset}
-                  className="transition-all duration-500"
-                />
-              </svg>
-              <div className="absolute text-center flex flex-col items-center justify-center leading-none">
-                <span className="text-[10px] font-black text-slate-900">{outcomes.totalCalls} Calls</span>
-                <span className="text-[8px] text-slate-400 font-bold mt-0.5">Total</span>
-              </div>
+              {outcomes.totalCalls > 0 ? (
+                <>
+                  <svg viewBox="0 0 100 100" className="w-24 h-24 transform -rotate-90">
+                    {/* Background grey circle */}
+                    <circle cx="50" cy="50" r={radius} fill="transparent" stroke="#E2E8F0" strokeWidth="12" />
+                    {/* Answered */}
+                    <circle
+                      cx="50"
+                      cy="50"
+                      r={radius}
+                      fill="transparent"
+                      stroke="#10B981"
+                      strokeWidth="12"
+                      strokeDasharray={`${answeredStroke} ${circumference}`}
+                      strokeDashoffset={answeredOffset}
+                      className="transition-all duration-500"
+                    />
+                    {/* Missed */}
+                    <circle
+                      cx="50"
+                      cy="50"
+                      r={radius}
+                      fill="transparent"
+                      stroke="#EF4444"
+                      strokeWidth="12"
+                      strokeDasharray={`${missedStroke} ${circumference}`}
+                      strokeDashoffset={missedOffset}
+                      className="transition-all duration-500"
+                    />
+                    {/* Ringing/No Answer */}
+                    <circle
+                      cx="50"
+                      cy="50"
+                      r={radius}
+                      fill="transparent"
+                      stroke="#FBBF24"
+                      strokeWidth="12"
+                      strokeDasharray={`${ringingStroke} ${circumference}`}
+                      strokeDashoffset={ringingOffset}
+                      className="transition-all duration-500"
+                    />
+                  </svg>
+                  <div className="absolute text-center flex flex-col items-center justify-center leading-none">
+                    <span className="text-[10px] font-black text-slate-900">{outcomes.totalCalls} Calls</span>
+                    <span className="text-[8px] text-slate-400 font-bold mt-0.5">Total</span>
+                  </div>
+                </>
+              ) : (
+                <div className="text-[11px] text-slate-400 font-bold italic py-8 text-center">
+                  No calls recorded in this range.
+                </div>
+              )}
             </div>
-            <div className="flex flex-col gap-1.5 text-[9px] font-bold text-slate-500 mt-2">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-[#10B981]" />
-                  <span>Answered</span>
+            {outcomes.totalCalls > 0 && (
+              <div className="flex flex-col gap-1.5 text-[9px] font-bold text-slate-500 mt-2">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-[#10B981]" />
+                    <span>Answered</span>
+                  </div>
+                  <span className="text-slate-800">{outcomes.answeredPct}%</span>
                 </div>
-                <span className="text-slate-800">{outcomes.answeredPct}%</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-[#EF4444]" />
-                  <span>Missed</span>
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-[#EF4444]" />
+                    <span>Missed</span>
+                  </div>
+                  <span className="text-slate-800">{outcomes.missedPct}%</span>
                 </div>
-                <span className="text-slate-800">{outcomes.missedPct}%</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-[#FBBF24]" />
-                  <span>Ringing / No Ans</span>
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-[#FBBF24]" />
+                    <span>Ringing / No Ans</span>
+                  </div>
+                  <span className="text-slate-800">{outcomes.ringingPct}%</span>
                 </div>
-                <span className="text-slate-800">{outcomes.ringingPct}%</span>
               </div>
-            </div>
+            )}
           </div>
 
           {/* Follow Ups schedule */}
@@ -515,7 +576,7 @@ export default function Dashboard() {
                       <span>{item.name} ({item.course})</span>
                       <span>{item.time}</span>
                     </div>
-                    <p className="text-[10px] text-slate-650 leading-relaxed font-semibold mt-1">
+                    <p className="text-[10px] text-slate-655 leading-relaxed font-semibold mt-1">
                       {item.notes}
                     </p>
                   </div>

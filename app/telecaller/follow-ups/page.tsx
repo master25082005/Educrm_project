@@ -288,6 +288,10 @@ export default function FollowUpsPage() {
 
             triggerToast(`Processing transfer for ${name}...`);
 
+            const leadsResult = await getMyLeads();
+            const callerId = leadsResult.success ? leadsResult.telecallerId : null;
+            const callerName = leadsResult.success ? leadsResult.telecallerName : null;
+
             // 1. Check if lead exists by phone
             let { data: leadData } = await supabase
               .from("leads")
@@ -307,6 +311,8 @@ export default function FollowUpsPage() {
                   source: source || "External",
                   email: email || "",
                   status: "Follow up",
+                  assigned_telecaller_id: callerId,
+                  counsellor: callerName,
                 })
                 .select("id")
                 .single();
@@ -360,6 +366,7 @@ export default function FollowUpsPage() {
                     status: "Pending",
                     remarks: `Rescheduled call to discuss ${course || "course"} details. (Moved from ${source || "Leads"})`,
                     history: initialHistory,
+                    assigned_to: callerId,
                   })
                   .select("id")
                   .single();

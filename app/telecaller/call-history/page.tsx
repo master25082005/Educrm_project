@@ -12,7 +12,7 @@ import {
 import Link from "next/link";
 import { cn } from "@/lib/utils/cn";
 import { supabase } from "@/lib/supabase";
-import { getCallQueue } from "@/app/telecaller/actions";
+import { getCallHistory } from "@/app/telecaller/actions";
 
 // Inlined CSV Exporter utility
 const exportToCSV = (title: string, columns: { header: string; accessor: string }[], data: any[]) => {
@@ -35,15 +35,6 @@ const getSingleValue = (val: any) => {
   return val;
 };
 
-const parseDuration = (dur: string): number => {
-  if (!dur || dur === '-') return 0;
-  const parts = dur.split(':');
-  if (parts.length === 2) {
-    return parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10);
-  }
-  return 0;
-};
-
 export default function CallLogPage() {
   const [activeTab, setActiveTab] = useState("All Calls");
   const [page, setPage] = useState(1);
@@ -54,13 +45,23 @@ export default function CallLogPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const [kpis, setKpis] = useState({
+    totalCallsCount: 0,
+    interestedCount: 0,
+    notInterestedCount: 0,
+    totalDurationStr: "0m 0s",
+  });
+
   const fetchCalls = async () => {
     try {
       setError(null);
-      const res = await getCallQueue();
+      const res = await getCallHistory();
       if (!res.success) throw new Error(res.error || "Failed to load call history.");
 
       const callsData = res.calls || [];
+      if (res.kpis) {
+        setKpis(res.kpis);
+      }
 
       setCalls(callsData.map((c: any) => {
         const leadObj = getSingleValue(c.leads);
@@ -114,7 +115,7 @@ export default function CallLogPage() {
       return log.disposition === "Interested" || log.disposition === "Answered";
     }
     if (activeTab === "Not interested") {
-      return log.disposition === "Not interested" || log.disposition === "Missed" || log.disposition === "No Answer";
+      return log.disposition === "Not interested" || log.disposition === "Not Interested" || log.disposition === "Missed" || log.disposition === "No Answer" || log.disposition === "Busy";
     }
     return true;
   });
@@ -135,16 +136,6 @@ export default function CallLogPage() {
     exportToCSV("Call Log", columns, filtered);
     triggerToast("Call logs exported successfully as CSV");
   };
-
-  // Dynamic calculations for KPI cards
-  const totalCallsCount = calls.length;
-  const interestedCount = calls.filter(c => c.disposition === "Interested" || c.disposition === "Answered").length;
-  const notInterestedCount = calls.filter(c => c.disposition === "Not interested" || c.disposition === "Missed" || c.disposition === "No Answer").length;
-
-  const totalSeconds = calls.reduce((acc, c) => acc + parseDuration(c.duration), 0);
-  const m = Math.floor(totalSeconds / 60);
-  const s = totalSeconds % 60;
-  const totalDurationStr = `${m}m ${s}s`;
 
   return (
     <div className="flex flex-col h-auto overflow-y-auto select-none gap-3 sm:gap-4 p-3 sm:p-6 text-left max-w-full relative">
@@ -190,10 +181,10 @@ export default function CallLogPage() {
       {/* KPIs stats row */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 shrink-0">
         {[
-          { title: "Total Calls", val: totalCallsCount, color: "text-indigo-600 bg-indigo-50", icon: Phone, hoverBorder: "hover:border-indigo-500 hover:bg-indigo-50/40 hover:shadow-indigo-500/10 hover:shadow-lg" },
-          { title: "Interested", val: interestedCount, color: "text-emerald-600 bg-emerald-50", icon: ThumbsUp, hoverBorder: "hover:border-emerald-500 hover:bg-emerald-50/40 hover:shadow-emerald-500/10 hover:shadow-lg" },
-          { title: "Not interested", val: notInterestedCount, color: "text-rose-600 bg-rose-50", icon: XCircle, hoverBorder: "hover:border-rose-500 hover:bg-rose-50/40 hover:shadow-rose-500/10 hover:shadow-lg" },
-          { title: "Total Duration", val: totalDurationStr, color: "text-amber-600 bg-amber-50", icon: Clock, hoverBorder: "hover:border-amber-500 hover:bg-amber-50/40 hover:shadow-amber-500/10 hover:shadow-lg" },
+          { title: "Total Calls", val: kpis.totalCallsCount, color: "text-indigo-600 bg-indigo-50", icon: Phone, hoverBorder: "hover:border-indigo-500 hover:bg-indigo-50/40 hover:shadow-indigo-500/10 hover:shadow-lg" },
+          { title: "Interested", val: kpis.interestedCount, color: "text-emerald-600 bg-emerald-50", icon: ThumbsUp, hoverBorder: "hover:border-emerald-500 hover:bg-emerald-50/40 hover:shadow-emerald-500/10 hover:shadow-lg" },
+          { title: "Not interested", val: kpis.notInterestedCount, color: "text-rose-600 bg-rose-50", icon: XCircle, hoverBorder: "hover:border-rose-500 hover:bg-rose-50/40 hover:shadow-rose-500/10 hover:shadow-lg" },
+          { title: "Total Duration", val: kpis.totalDurationStr, color: "text-amber-600 bg-amber-50", icon: Clock, hoverBorder: "hover:border-amber-500 hover:bg-amber-50/40 hover:shadow-amber-500/10 hover:shadow-lg" },
         ].map((kpi, idx) => (
           <div
             key={idx}
@@ -261,7 +252,7 @@ export default function CallLogPage() {
                         <td className="py-2.5 px-3 font-medium text-slate-455 whitespace-nowrap">{log.time}</td>
                         <td className="py-2.5 px-3">
                           <div>
-                            <p className="font-bold text-slate-850">{log.name}</p>
+                            <p className="font-bold text-slate-855">{log.name}</p>
                             <p className="text-[10px] text-slate-400">{log.phone}</p>
                           </div>
                         </td>

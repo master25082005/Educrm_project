@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { ResponsiveContainer, PieChart, Pie, Cell } from "recharts";
 import Link from "next/link";
 import { cn } from "@/lib/utils/cn";
@@ -36,7 +36,17 @@ export default function DonutChart({
     setMounted(true);
   }, []);
 
-  const totalValue = data.reduce((sum, item) => sum + item.value, 0);
+  const totalValue = useMemo(() => {
+    return data.reduce((sum, item) => sum + item.value, 0);
+  }, [data]);
+
+  // Safe chart data handling for zero values
+  const chartData = useMemo(() => {
+    if (totalValue === 0) {
+      return [{ name: "No Data", value: 1, color: "#E2E8F0" }];
+    }
+    return data.filter(item => item.value > 0);
+  }, [data, totalValue]);
 
   return (
     <div className="h-full bg-white rounded-2xl border border-slate-100 shadow-2xs p-4 flex flex-col justify-between text-left">
@@ -44,13 +54,13 @@ export default function DonutChart({
         <h3 className="text-[14px] font-semibold text-slate-800 tracking-tight">{title}</h3>
       </div>
 
-      <div className={cn("flex items-center justify-center gap-4 flex-1 my-3", chartClassName)}>
-        <div className="relative" style={{ width: chartSize, height: chartSize }}>
+      <div className={cn("flex flex-col sm:flex-row items-center justify-center gap-4 flex-1 my-3 min-w-0 w-full", chartClassName)}>
+        <div className="relative shrink-0" style={{ width: chartSize, height: chartSize }}>
           {mounted && (
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer width="100%" height="100%" minWidth={chartSize} minHeight={chartSize}>
               <PieChart>
                 <Pie
-                  data={data}
+                  data={chartData}
                   cx="50%"
                   cy="50%"
                   innerRadius={chartSize / 2 - 18}
@@ -58,7 +68,7 @@ export default function DonutChart({
                   paddingAngle={3}
                   dataKey="value"
                 >
-                  {data.map((entry, index) => (
+                  {chartData.map((entry, index) => (
                     <Cell key={`cell-${index}`} fill={entry.color || "#6366F1"} />
                   ))}
                 </Pie>
@@ -77,7 +87,7 @@ export default function DonutChart({
         </div>
 
         {/* Legend */}
-        <div className="flex-1 space-y-1.5 min-w-0">
+        <div className="flex-1 space-y-1.5 min-w-0 w-full sm:w-auto">
           {data.map((item, index) => {
             const percentage = totalValue > 0 ? ((item.value / totalValue) * 100).toFixed(1) : "0";
             return (

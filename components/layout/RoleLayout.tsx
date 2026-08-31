@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect } from "react";
 import * as Icons from "lucide-react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useUIStore } from "@/store/uiStore";
 import { useAuthStore } from "@/store/authStore";
 import { ROLES } from "@/config/roles";
@@ -81,42 +81,18 @@ export default function RoleLayout({
   };
 }) {
   const pathname = usePathname();
-  const router = useRouter();
   const setUser = useAuthStore((state) => state.setUser);
   const { sidebarOpen, toggleSidebar } = useUIStore();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isLargeScreen, setIsLargeScreen] = useState(true);
-  const [isAuthVerified, setIsAuthVerified] = useState(true);
-
-  // Authentication protection check
-  useEffect(() => {
-    async function verifyAuth() {
-      if (typeof window !== "undefined") {
-        try {
-          const { data: { user } } = await supabase.auth.getUser();
-          if (!user) {
-            console.log("[RoleLayout] No Supabase user found. Clearing credentials and redirecting to login.");
-            localStorage.removeItem("crm_user_role");
-            localStorage.removeItem("crm_user");
-            localStorage.removeItem("educrm_auth_user");
-            setIsAuthVerified(false);
-            router.replace("/login");
-            return;
-          }
-          setIsAuthVerified(true);
-        } catch (e) {
-          console.error("[RoleLayout] Auth check failed:", e);
-          setIsAuthVerified(false);
-          router.replace("/login");
-        }
-      }
-    }
-    verifyAuth();
-  }, [pathname, router]);
 
   // States for Date Range Selector
-  const [startDate, setStartDate] = useState<Date>(new Date(2025, 4, 16)); // May 16, 2025
-  const [endDate, setEndDate] = useState<Date | null>(new Date(2025, 4, 22)); // May 22, 2025
+  const [startDate, setStartDate] = useState<Date>(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 6);
+    return d;
+  });
+  const [endDate, setEndDate] = useState<Date | null>(() => new Date());
   const [showDateDropdown, setShowDateDropdown] = useState(false);
 
   useEffect(() => {
@@ -131,8 +107,8 @@ export default function RoleLayout({
   }, [startDate, endDate]);
   
   // Navigation for calendar grid month/year
-  const [dispMonth, setDispMonth] = useState(4); // May
-  const [dispYear, setDispYear] = useState(2025);
+  const [dispMonth, setDispMonth] = useState(() => new Date().getMonth());
+  const [dispYear, setDispYear] = useState(() => new Date().getFullYear());
 
   const [showUserDropdown, setShowUserDropdown] = useState(false);
   const userDropdownRef = useRef<HTMLDivElement>(null);
@@ -290,16 +266,7 @@ export default function RoleLayout({
 
   const avatarUrl = userProfile?.avatarUrl || roleAvatars[currentRole] || "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150";
 
-  if (!isAuthVerified) {
-    return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center">
-        <div className="flex flex-col items-center gap-3">
-          <div className="w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
-          <p className="text-xs font-bold text-slate-400">Verifying session...</p>
-        </div>
-      </div>
-    );
-  }
+
 
   const isExpanded = isLargeScreen ? sidebarOpen : mobileMenuOpen;
 
@@ -440,10 +407,13 @@ export default function RoleLayout({
                     <span>Click start & end dates</span>
                     <button
                       onClick={() => {
-                        setStartDate(new Date(2025, 4, 16));
-                        setEndDate(new Date(2025, 4, 22));
-                        setDispMonth(4);
-                        setDispYear(2025);
+                        const current = new Date();
+                        const start = new Date();
+                        start.setDate(current.getDate() - 6);
+                        setStartDate(start);
+                        setEndDate(current);
+                        setDispMonth(current.getMonth());
+                        setDispYear(current.getFullYear());
                         setShowDateDropdown(false);
                       }}
                       className="text-indigo-650 hover:text-indigo-850"
