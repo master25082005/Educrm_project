@@ -29,6 +29,16 @@ import {
   Clock,
   XCircle
 } from "lucide-react";
+import {
+  FinancePageHeader,
+  FinanceSummaryCard,
+  FinanceContentCard,
+  FinanceTabs,
+  FinanceSearchBar,
+  FinanceStatusBadge,
+  FinanceActionButton,
+  FinancePagination
+} from "@/components/finance/FinanceComponents";
 
 function cn(...classes: (string | boolean | undefined)[]) {
   return classes.filter(Boolean).join(" ");
@@ -126,6 +136,82 @@ export default function ExpensesPage() {
   const [tags, setTags] = useState("");
   const [notes, setNotes] = useState("");
 
+  // Custom Vendor and Cash Denomination state
+  const [otherVendorName, setOtherVendorName] = useState("");
+  const [otherVendorError, setOtherVendorError] = useState("");
+  const [cashDenominations, setCashDenominations] = useState<{ [key: number]: number | "" }>({
+    500: "",
+    200: "",
+    100: "",
+    50: "",
+    20: "",
+    10: "",
+    5: "",
+    1: "",
+  });
+  const [cashTotalError, setCashTotalError] = useState("");
+
+  // Cash denomination total calculation
+  const totalCashAmount = useMemo(() => {
+    return Object.entries(cashDenominations).reduce((sum, [denom, qty]) => {
+      const quantity = qty === "" ? 0 : qty;
+      return sum + parseInt(denom, 10) * quantity;
+    }, 0);
+  }, [cashDenominations]);
+
+  // Handle vendor selection change
+  const handleVendorChange = (val: string) => {
+    setVendor(val);
+    if (val !== "Others") {
+      setOtherVendorName("");
+      setOtherVendorError("");
+    }
+  };
+
+  // Handle payment mode change
+  const handlePaymentModeChange = (val: string) => {
+    setPaymentMode(val);
+    if (val !== "Cash") {
+      setCashDenominations({
+        500: "",
+        200: "",
+        100: "",
+        50: "",
+        20: "",
+        10: "",
+        5: "",
+        1: "",
+      });
+      setCashTotalError("");
+    }
+  };
+
+  // Handle denomination quantity change
+  const handleDenominationChange = (denom: number, value: string) => {
+    if (value === "") {
+      setCashDenominations(prev => ({
+        ...prev,
+        [denom]: "",
+      }));
+      return;
+    }
+    // Only allow whole positive numbers
+    if (/^\d+$/.test(value)) {
+      const num = parseInt(value, 10);
+      setCashDenominations(prev => ({
+        ...prev,
+        [denom]: num,
+      }));
+    }
+  };
+
+  // Automatically clear cash total error if it matches the expense amount
+  useEffect(() => {
+    if (paymentMode === "Cash" && totalCashAmount === expenseAmount) {
+      setCashTotalError("");
+    }
+  }, [totalCashAmount, expenseAmount, paymentMode]);
+
   // Working files attachment and success messages
   const [attachedFiles, setAttachedFiles] = useState<{ name: string; size: string }[]>([]);
   const [successMessage, setSuccessMessage] = useState("");
@@ -203,19 +289,41 @@ export default function ExpensesPage() {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
+    // 1. Validation for Vendor = "Others"
+    if (vendor === "Others" && !otherVendorName.trim()) {
+      setOtherVendorError("Other Vendor Name is required");
+      return;
+    }
+
+    // 2. Validation for Payment Mode = "Cash"
+    if (paymentMode === "Cash" && totalCashAmount !== expenseAmount) {
+      setCashTotalError(`Total Cash (₹${totalCashAmount.toLocaleString()}) must match the Expense Amount (₹${expenseAmount.toLocaleString()})`);
+      return;
+    }
+
     const dateObj = new Date(expenseDate);
     const options: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", year: "numeric" };
     const formattedDate = dateObj.toLocaleDateString("en-US", options);
 
+    const actualVendor = vendor === "Others" ? otherVendorName.trim() : vendor;
+
     const newRecord: ExpenseRecord = {
       id: `EXP2500${records.length + 503}`,
       expense: category === "Rent" ? "Office Rent" : `${category} Payment`,
-      vendor: vendor,
+      vendor: actualVendor,
       category: category,
       date: formattedDate,
       amount: expenseAmount,
       status: "Pending"
     };
+
+    // Format notes with cash denominations if applicable
+    const notesToSubmit = paymentMode === "Cash"
+      ? `${notes}\n[Cash Denominations: ${Object.entries(cashDenominations)
+          .filter(([_, qty]) => qty !== "" && qty > 0)
+          .map(([denom, qty]) => `₹${denom}x${qty}`)
+          .join(", ")}]`.trim()
+      : notes;
 
     // Save to Supabase
     supabase.from("expenses").insert([{
@@ -235,7 +343,7 @@ export default function ExpensesPage() {
       cost_center: costCenter,
       project: project,
       tags: tags,
-      notes: notes
+      notes: notesToSubmit
     }]).then(({ error }) => {
       if (error) {
         console.warn("Failed to insert into Supabase expenses table:", error.message);
@@ -263,6 +371,19 @@ export default function ExpensesPage() {
     setTags("");
     setNotes("");
     setAttachedFiles([]);
+    setOtherVendorName("");
+    setOtherVendorError("");
+    setCashDenominations({
+      500: "",
+      200: "",
+      100: "",
+      50: "",
+      20: "",
+      10: "",
+      5: "",
+      1: "",
+    });
+    setCashTotalError("");
   };
 
   // Row actions
@@ -422,7 +543,19 @@ export default function ExpensesPage() {
   const handleEdit = (rec: ExpenseRecord) => {
     setCategory(rec.category);
     setExpenseAmount(rec.amount);
-    setVendor(rec.vendor);
+    
+    // Check if the vendor is one of the predefined options
+    const predefinedVendors = ["ABC Properties", "Airtel Business", "Office Point", "Fresh Bites Cafe", "Zoho Corporation"];
+    if (predefinedVendors.includes(rec.vendor)) {
+      setVendor(rec.vendor);
+      setOtherVendorName("");
+      setOtherVendorError("");
+    } else {
+      setVendor("Others");
+      setOtherVendorName(rec.vendor);
+      setOtherVendorError("");
+    }
+    
     setExpenseDate("2025-05-22");
     setPaymentMode("Bank Transfer");
     setPaymentAccount("HDFC Bank - 50200012345678");
@@ -436,7 +569,7 @@ export default function ExpensesPage() {
   if (!isMounted) return null;
 
   return (
-    <div className="space-y-6 text-[#000000] font-sans">
+    <div className="space-y-4 font-sans text-left">
       {/* Toast Notification Banner */}
       {successMessage && (
         <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-2.5 flex items-center justify-between text-emerald-800 text-[10px] font-bold animate-in fade-in slide-in-from-top-2 duration-200">
@@ -456,40 +589,7 @@ export default function ExpensesPage() {
         </div>
       )}
 
-      {/* Breadcrumbs & Header */}
-      <div className="flex items-center justify-between">
-        <div className="space-y-0.5">
-          <div className="flex items-center gap-1.5 text-[10px] text-[#64748b] font-medium">
-            <Link href="/dashboard" className="text-[#64748b]">Dashboard</Link>
-            <svg className="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-            </svg>
-            <button
-              type="button"
-              onClick={() => setView("list")}
-              className={`font-medium cursor-pointer text-left ${view === "list" ? "text-[#4f46e5]" : "text-[#64748b]"}`}
-            >
-              Expenses
-            </button>
-            {view === "new" && (
-              <>
-                <svg className="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-                </svg>
-                <span className="text-[#4f46e5]">Add Expense</span>
-              </>
-            )}
-          </div>
-          <h1 className="text-[13px] font-extrabold text-[#0f172a] mt-1">
-            {view === "list" ? "Expenses" : "Add Expense"}
-          </h1>
-          <p className="text-[11px] text-[#64748b]">
-            {view === "list" ? "Track and manage all organizational expenses." : "Record a new organizational expense."}
-          </p>
-        </div>
-
-        {/* Header Actions relocated to search container */}
-      </div>
+      <FinancePageHeader title={view === "list" ? "Expenses" : "Add Expense"} />
 
       {view === "list" ? (
         /* --- LIST VIEW --- */
@@ -498,7 +598,6 @@ export default function ExpensesPage() {
           {/* --- KPI SUMMARY METRICS ROW --- */}
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-6 gap-4">
             {dynamicKpiData.map((kpi, idx) => {
-              const IconComponent = kpi.icon;
               let hoverBorderClass = "";
               if (idx === 0) hoverBorderClass = "hover:border-indigo-300 hover:shadow-md hover:shadow-indigo-500/5";
               else if (idx === 1) hoverBorderClass = "hover:border-emerald-300 hover:shadow-md hover:shadow-emerald-500/5";
@@ -506,97 +605,47 @@ export default function ExpensesPage() {
               else if (idx === 3) hoverBorderClass = "hover:border-rose-300 hover:shadow-md hover:shadow-rose-500/5";
               else if (idx === 4) hoverBorderClass = "hover:border-purple-300 hover:shadow-md hover:shadow-purple-500/5";
               else if (idx === 5) hoverBorderClass = "hover:border-blue-300 hover:shadow-md hover:shadow-blue-500/5";
-              
+
               return (
-                <div
+                <FinanceSummaryCard
                   key={idx}
-                  className={cn(
-                    "bg-white rounded-2xl border border-slate-100 p-4 shadow-sm transition-all duration-200 flex items-center gap-3 group cursor-pointer hover:-translate-y-0.5 h-[96px]",
-                    hoverBorderClass
-                  )}
-                >
-                  <div className={cn("p-2 rounded-xl border flex-shrink-0 transition-transform group-hover:scale-110", kpi.color)}>
-                    <IconComponent className="w-4 h-4" />
-                  </div>
-                  <div className="flex-1 min-w-0 flex flex-col justify-center text-left">
-                    <span className="text-[13px] font-bold text-slate-500 block leading-tight">
-                      {kpi.label}
-                    </span>
-                    <h3 className="text-[12px] font-bold text-slate-800 tracking-tight leading-none mt-1">
-                      {kpi.value}
-                    </h3>
-                    {kpi.change && (
-                      <div className="flex items-center gap-1.5 mt-1.5">
-                        <span className={cn(
-                          "flex items-center gap-0.5 text-[11px] font-medium",
-                          kpi.isUp ? "text-emerald-600" : "text-rose-600"
-                        )}>
-                          <span>{kpi.change}</span>
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                </div>
+                  label={kpi.label}
+                  value={kpi.value}
+                  icon={kpi.icon}
+                  color={kpi.color}
+                  hoverBorderClass={hoverBorderClass}
+                  change={kpi.change}
+                  isUp={kpi.isUp}
+                />
               );
             })}
           </div>
 
           {/* --- CONTENT LAYOUT CONTAINER SPLIT --- */}
           <div className="flex flex-col lg:flex-row gap-6 items-start">
-            
-            {/* Primary View Table Container */}
-            <div className={cn(
-              "bg-white border border-slate-100 rounded-xl shadow-sm overflow-hidden transition-all duration-300 flex flex-col",
-              isSidePanelOpen ? "w-full lg:w-2/3" : "w-full"
-            )}>
-              
+            <FinanceContentCard isSidePanelOpen={isSidePanelOpen}>
               {/* Ribbon Header tabs and Search bar */}
               <div className="border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between px-4 gap-4 py-1.5 bg-slate-50/10">
-                <div className="flex items-center gap-1 overflow-x-auto scrollbar-none pt-1">
-                  {["All Expenses", "Approved", "Pending", "Rejected"].map((tab) => {
-                    const isSelected = activeTab === tab;
-                    return (
-                      <button
-                        key={tab}
-                        onClick={() => {
-                          setActiveTab(tab);
-                          setCurrentPage(1);
-                        }}
-                        className={`pb-2 px-3 text-[12px] font-semibold border-b-2 whitespace-nowrap transition-colors ${
-                          isSelected ? "border-indigo-600 text-indigo-600 font-bold" : "border-transparent text-slate-400 hover:text-slate-600"
-                        }`}
-                      >
-                        {tab}
-                      </button>
-                    );
-                  })}
-                </div>
+                <FinanceTabs
+                  tabs={["All Expenses", "Approved", "Pending", "Rejected"]}
+                  activeTab={activeTab}
+                  setActiveTab={(t) => {
+                    setActiveTab(t);
+                    setCurrentPage(1);
+                  }}
+                />
 
                 <div className="flex items-center gap-2 mb-1 sm:mb-0 shrink-0">
-                  <div className="relative w-44 sm:w-60">
-                    <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
-                    <input
-                      type="text"
-                      placeholder="Search expenses..."
-                      value={search}
-                      onChange={(e) => {
-                        setSearch(e.target.value);
-                        setCurrentPage(1);
-                      }}
-                      className="w-full pl-9 pr-4 py-1.5 border border-slate-200 rounded-lg text-[12px] font-medium focus:outline-none focus:ring-1 focus:ring-indigo-500 bg-white"
-                    />
-                  </div>
+                  <FinanceSearchBar value={search} onChange={(s) => { setSearch(s); setCurrentPage(1); }} placeholder="Search expenses..." />
                   
-                  <button
+                  <FinanceActionButton
+                    label="Add Expense"
                     onClick={() => {
                       setView("new");
                       setCurrentPage(1);
                     }}
-                    className="flex items-center gap-1 px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[12px] font-semibold transition shrink-0 cursor-pointer shadow-sm shadow-indigo-600/10"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add Expense</span>
-                  </button>
+                    icon={Plus}
+                  />
                 </div>
               </div>
 
@@ -642,17 +691,7 @@ export default function ExpensesPage() {
                           <td className="p-3 text-slate-650 font-normal">{rec.date}</td>
                           <td className="p-3 text-slate-900 font-bold">₹ {rec.amount.toLocaleString("en-IN")}</td>
                           <td className="p-3">
-                            <span
-                              className={`inline-block px-2 py-0.5 rounded text-[11px] border ${
-                                rec.status === "Approved"
-                                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                                  : rec.status === "Pending"
-                                  ? "bg-amber-50 text-amber-700 border-amber-200"
-                                  : "bg-rose-50 text-rose-700 border-rose-200"
-                              }`}
-                            >
-                              {rec.status}
-                            </span>
+                            <FinanceStatusBadge status={rec.status} />
                           </td>
                           <td className="p-3" onClick={(e) => e.stopPropagation()}>
                             <div className="flex items-center justify-center">
@@ -679,31 +718,15 @@ export default function ExpensesPage() {
               </div>
 
               {/* Table Footer Pagination */}
-              <div className="p-4 border-t border-slate-100 flex items-center justify-between flex-wrap gap-3 mt-auto">
-                <div className="text-[12px] font-medium text-slate-500">
-                  Showing <span className="font-semibold text-slate-800">1 to {filteredRecords.length}</span> of {filteredRecords.length} expenses
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    disabled={currentPage === 1}
-                    onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
-                    className="p-1.5 border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-400 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-                  <button className="px-3 py-1 bg-indigo-600 text-white rounded-lg text-[12px] font-semibold">
-                    {currentPage}
-                  </button>
-                  <button
-                    disabled={currentPage * pageSize >= filteredRecords.length}
-                    onClick={() => setCurrentPage((prev) => prev + 1)}
-                    className="p-1.5 border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-400 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            </div>
+              <FinancePagination
+                currentPage={currentPage}
+                totalPages={Math.ceil(filteredRecords.length / pageSize) || 1}
+                totalItems={filteredRecords.length}
+                itemsLabel="expenses"
+                itemsPerPage={pageSize}
+                onPageChange={setCurrentPage}
+              />
+            </FinanceContentCard>
 
             {/* Side Details Panel */}
             {isSidePanelOpen && selectedExpense && (
@@ -753,17 +776,7 @@ export default function ExpensesPage() {
                     </div>
                     <div className="flex justify-between items-center py-1">
                       <span className="text-slate-400 font-normal">Status</span>
-                      <span
-                        className={`inline-block px-2 py-0.5 rounded text-[11px] border ${
-                          selectedExpense.status === "Approved"
-                            ? "bg-green-50 text-green-700 border-green-200"
-                            : selectedExpense.status === "Pending"
-                            ? "bg-amber-50 text-amber-700 border-amber-200"
-                            : "bg-rose-50 text-rose-700 border-rose-200"
-                        }`}
-                      >
-                        {selectedExpense.status}
-                      </span>
+                      <FinanceStatusBadge status={selectedExpense.status} />
                     </div>
                   </div>
 
@@ -853,24 +866,57 @@ export default function ExpensesPage() {
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 {/* Vendor */}
-                <div className="space-y-1">
-                  <label className="text-[10.5px] font-bold text-[#334155] flex items-center gap-0.5">
-                    Vendor <span className="text-red-500">*</span>
-                  </label>
-                  <select
-                    value={vendor}
-                    onChange={(e) => setVendor(e.target.value)}
-                    className="w-full bg-[#f8fafc] border border-[#e2e8f0] rounded-lg px-3.5 py-2.5 text-[12px] font-bold text-[#0f172a] focus:outline-none focus:border-[#4f46e5] cursor-pointer"
-                  >
-                    <option value="ABC Properties">ABC Properties</option>
-                    <option value="Airtel Business">Airtel Business</option>
-                    <option value="Office Point">Office Point</option>
-                    <option value="Fresh Bites Cafe">Fresh Bites Cafe</option>
-                    <option value="Zoho Corporation">Zoho Corporation</option>
-                  </select>
-                  <button type="button" className="text-[8.5px] text-[#4f46e5] font-bold hover:underline mt-0.5 block">
-                    + Add New Vendor
-                  </button>
+                <div className="space-y-3">
+                  <div className="space-y-1">
+                    <label className="text-[10.5px] font-bold text-[#334155] flex items-center gap-0.5">
+                      Vendor <span className="text-red-500">*</span>
+                    </label>
+                    <select
+                      value={vendor}
+                      onChange={(e) => handleVendorChange(e.target.value)}
+                      className="w-full bg-[#f8fafc] border border-[#e2e8f0] rounded-lg px-3.5 py-2.5 text-[12px] font-bold text-[#0f172a] focus:outline-none focus:border-[#4f46e5] cursor-pointer"
+                    >
+                      <option value="ABC Properties">ABC Properties</option>
+                      <option value="Airtel Business">Airtel Business</option>
+                      <option value="Office Point">Office Point</option>
+                      <option value="Fresh Bites Cafe">Fresh Bites Cafe</option>
+                      <option value="Zoho Corporation">Zoho Corporation</option>
+                      <option value="Others">Others</option>
+                    </select>
+                    <button type="button" className="text-[8.5px] text-[#4f46e5] font-bold hover:underline mt-0.5 block">
+                      + Add New Vendor
+                    </button>
+                  </div>
+
+                  {vendor === "Others" && (
+                    <div className="space-y-1 animate-in fade-in duration-200">
+                      <label className="text-[10.5px] font-bold text-[#334155] flex items-center gap-0.5">
+                        Other Vendor Name <span className="text-red-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Enter vendor name manually"
+                        value={otherVendorName}
+                        onChange={(e) => {
+                          setOtherVendorName(e.target.value);
+                          if (e.target.value.trim()) {
+                            setOtherVendorError("");
+                          }
+                        }}
+                        className={cn(
+                          "w-full bg-[#f8fafc] border rounded-lg px-3.5 py-2.5 text-[12px] font-bold text-[#0f172a] focus:outline-none",
+                          otherVendorError 
+                            ? "border-rose-350 focus:border-rose-500" 
+                            : "border-[#e2e8f0] focus:border-[#4f46e5]"
+                        )}
+                      />
+                      {otherVendorError && (
+                        <span className="text-[9px] font-bold text-rose-500 mt-0.5 block">
+                          {otherVendorError}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Payment Mode */}
@@ -880,7 +926,7 @@ export default function ExpensesPage() {
                   </label>
                   <select
                     value={paymentMode}
-                    onChange={(e) => setPaymentMode(e.target.value)}
+                    onChange={(e) => handlePaymentModeChange(e.target.value)}
                     className="w-full bg-[#f8fafc] border border-[#e2e8f0] rounded-lg px-3.5 py-2.5 text-[12px] font-bold text-[#0f172a] focus:outline-none focus:border-[#4f46e5] cursor-pointer"
                   >
                     <option value="Bank Transfer">Bank Transfer</option>
@@ -960,6 +1006,71 @@ export default function ExpensesPage() {
                 <p className="text-[8px] text-right text-[#94a3b8] font-bold mt-0.5">{description.length} / 500</p>
               </div>
             </div>
+
+            {/* Cash Denomination Section */}
+            {paymentMode === "Cash" && (
+              <div className="bg-white border border-[#e2e8f0] rounded-xl p-3 shadow-xs space-y-2.5 animate-in fade-in duration-300">
+                <h2 className="text-[11.5px] font-extrabold text-[#4f46e5] border-b border-[#f1f5f9] pb-1.5 flex justify-between items-center">
+                  <span>Cash Denomination</span>
+                  {cashTotalError && (
+                    <span className="text-[9.5px] font-bold text-rose-500 animate-pulse">
+                      {cashTotalError}
+                    </span>
+                  )}
+                </h2>
+                
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-[#f1f5f9] text-[10px] font-bold text-[#64748b] uppercase tracking-wider">
+                        <th className="pb-2">Denomination</th>
+                        <th className="pb-2 text-center w-24">Quantity</th>
+                        <th className="pb-2 text-right">Calculation</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#f1f5f9] text-[11.5px] font-bold text-[#334155]">
+                      {[500, 200, 100, 50, 20, 10, 5, 1].map((denom) => {
+                        const qty = cashDenominations[denom];
+                        const amount = (qty === "" ? 0 : qty) * denom;
+                        return (
+                          <tr key={denom} className="hover:bg-slate-50/50 transition-colors">
+                            <td className="py-2 flex items-center gap-1.5 font-bold text-[#0f172a]">
+                              <span className="inline-block px-1.5 py-0.5 rounded bg-slate-100 text-[#475569] text-[10px]">₹ {denom}</span>
+                            </td>
+                            <td className="py-2 text-center w-24">
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                pattern="[0-9]*"
+                                placeholder="0"
+                                value={qty}
+                                onChange={(e) => handleDenominationChange(denom, e.target.value)}
+                                className="w-16 text-center bg-[#f8fafc] border border-[#e2e8f0] rounded-lg py-1 px-1.5 text-[11.5px] font-bold text-[#0f172a] focus:outline-none focus:border-[#4f46e5] focus:ring-1 focus:ring-[#4f46e5]/10"
+                              />
+                            </td>
+                            <td className="py-2 text-right font-semibold text-[#475569]">
+                              ₹ {denom} × {qty === "" ? 0 : qty} = <span className="font-extrabold text-[#0f172a]">₹ {amount.toLocaleString()}</span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="pt-2 border-t border-[#f1f5f9] flex justify-between items-center text-[12px] font-extrabold text-[#0f172a]">
+                  <span>Total Cash</span>
+                  <span className={cn(
+                    "text-[12px] px-2.5 py-0.5 rounded-lg font-bold",
+                    totalCashAmount === expenseAmount 
+                      ? "bg-emerald-50 text-emerald-700 border border-emerald-100" 
+                      : "bg-amber-50 text-amber-700 border border-amber-100"
+                  )}>
+                    ₹ {totalCashAmount.toLocaleString()}
+                  </span>
+                </div>
+              </div>
+            )}
 
             {/* 2. Additional Details */}
             <div className="bg-white border border-[#e2e8f0] rounded-xl p-3 shadow-xs space-y-2.5">
@@ -1126,7 +1237,7 @@ export default function ExpensesPage() {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-[#64748b] font-medium">Vendor</span>
-                  <span className="text-[#0f172a]">{vendor}</span>
+                  <span className="text-[#0f172a]">{vendor === "Others" ? (otherVendorName || "Others") : vendor}</span>
                 </div>
                 <div className="flex flex-col gap-0.5 border-b border-[#f1f5f9] pb-2.5">
                   <span className="text-[#64748b] font-medium">Description</span>
@@ -1140,6 +1251,12 @@ export default function ExpensesPage() {
                   <span className="text-[#64748b] font-medium">Payment Mode</span>
                   <span className="text-[#0f172a]">{paymentMode}</span>
                 </div>
+                {paymentMode === "Cash" && (
+                  <div className="flex justify-between">
+                    <span className="text-[#64748b] font-medium">Cash Total</span>
+                    <span className="text-[#0f172a]">₹ {totalCashAmount.toLocaleString()}.00</span>
+                  </div>
+                )}
                 <div className="flex justify-between border-b border-[#f1f5f9] pb-2.5">
                   <span className="text-[#64748b] font-medium">Payment Account</span>
                   <span className="text-[#0f172a] truncate max-w-[120px]">{paymentAccount}</span>

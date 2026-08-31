@@ -4,6 +4,16 @@ import React, { useState, useMemo, useRef, useEffect } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabaseClient";
 import {
+  FinancePageHeader,
+  FinanceSummaryCard,
+  FinanceContentCard,
+  FinanceTabs,
+  FinanceSearchBar,
+  FinanceStatusBadge,
+  FinanceActionButton,
+  FinancePagination
+} from "@/components/finance/FinanceComponents";
+import {
   ArrowUpRight,
   ArrowDownRight,
   ArrowLeft,
@@ -570,7 +580,7 @@ export default function AdjustmentsPage() {
         setAdjustments([]);
         return;
       }
-      if (data) {
+      if (data && data.length > 0) {
         const mapped: Adjustment[] = data.map((row: any) => ({
           id: row.id,
           studentName: row.student_name,
@@ -592,7 +602,34 @@ export default function AdjustmentsPage() {
         }));
         setAdjustments(mapped);
       } else {
-        setAdjustments([]);
+        // Seed INITIAL_ADJUSTMENTS to database if empty
+        const { error: seedError } = await supabase.from("adjustments").insert(
+          INITIAL_ADJUSTMENTS.map((adj) => ({
+            id: adj.id,
+            student_name: adj.studentName,
+            roll_no: adj.rollNo,
+            department: adj.department,
+            date: adj.date,
+            time: adj.time,
+            type: adj.type,
+            reason_category: adj.reasonCategory,
+            reason_details: adj.reasonDetails,
+            amount: adj.amount,
+            affects: adj.affects,
+            affects_no: adj.affectsNo,
+            status: adj.status,
+            reference_no: adj.referenceNo,
+            tags: adj.tags ? adj.tags.join(",") : null,
+            notes: adj.notes,
+            supporting_documents: adj.supportingDocuments ? adj.supportingDocuments.join(",") : null
+          }))
+        );
+        if (!seedError) {
+          setAdjustments(INITIAL_ADJUSTMENTS);
+        } else {
+          console.warn("Failed to seed initial adjustments in Supabase:", seedError.message);
+          setAdjustments([]);
+        }
       }
     } catch (err) {
       console.warn("Exception during fetchAdjustments:", err);
@@ -607,7 +644,7 @@ export default function AdjustmentsPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedType, setSelectedType] = useState<string>("All");
   const [selectedStatus, setSelectedStatus] = useState<string>("All");
-  const [dateRange, setDateRange] = useState({ start: "2025-05-01", end: "2025-05-25" });
+  const [dateRange, setDateRange] = useState({ start: "2025-05-01", end: "" });
   const [showFiltersModal, setShowFiltersModal] = useState(false);
 
   // --- Pagination States ---
@@ -629,6 +666,11 @@ export default function AdjustmentsPage() {
   const [formNotes, setFormNotes] = useState("");
   const [supportingDocs, setSupportingDocs] = useState<string[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const amountInputWheelRef = (node: HTMLInputElement | null) => {
+    if (node) {
+      node.addEventListener("wheel", (e) => e.preventDefault(), { passive: false });
+    }
+  };
 
   // --- Dynamic Stats Calculations ---
   const stats = useMemo(() => {
@@ -843,6 +885,15 @@ export default function AdjustmentsPage() {
   };
 
   const handleStatusChangeDirect = (id: string, newStatus: "Approved" | "Pending" | "Rejected") => {
+    supabase
+      .from("adjustments")
+      .update({ status: newStatus })
+      .eq("id", id)
+      .then(({ error }) => {
+        if (error) {
+          console.warn("Failed to update status in Supabase adjustments:", error.message);
+        }
+      });
     setAdjustments((prev) =>
       prev.map((a) => (a.id === id ? { ...a, status: newStatus } : a))
     );
@@ -1034,82 +1085,14 @@ export default function AdjustmentsPage() {
     setSupportingDocs((prev) => prev.filter((_, i) => i !== index));
   };
 
-  // --- Donut Chart Custom SVG rendering ---
-  // Color palette for segments matching the legends in the image
-  const categoryColors: Record<string, string> = {
-    "Fee concession / Scholarship": "#581c87", // purple
-    "Late Fee": "#2563eb", // blue
-    "Refund": "#10b981", // green
-    "Extra Payment": "#f97316", // orange
-    "Others": "#ef4444" // red
-  };
-
-  const renderDonutChart = () => {
-    const breakdown = donutBreakdown.breakdown;
-    let accumulatedPercent = 0;
-
-    return (
-      <svg viewBox="0 0 100 100" className="w-40 h-40">
-        <circle cx="50" cy="50" r="40" fill="transparent" stroke="#f1f5f9" strokeWidth="12" />
-        {breakdown.map((item, idx) => {
-          const percentage = parseFloat(item.percentage) || 0;
-          if (percentage <= 0) return null;
-
-          const strokeDash = `${percentage} ${100 - percentage}`;
-          const strokeOffset = 100 - accumulatedPercent + 25; // 25 to start at 12 o'clock
-          accumulatedPercent += percentage;
-
-          return (
-            <circle
-              key={idx}
-              cx="50"
-              cy="50"
-              r="40"
-              fill="transparent"
-              stroke={categoryColors[item.name] || "#cbd5e1"}
-              strokeWidth="12"
-              strokeDasharray={strokeDash}
-              strokeDashoffset={strokeOffset}
-              className="transition-all duration-500 hover:stroke-[14]"
-            />
-          );
-        })}
-        {/* Center label */}
-        <text x="50" y="47" textAnchor="middle" className="text-[7.5px] font-bold fill-slate-800 font-sans">
-          {formatCurrency(donutBreakdown.total)}
-        </text>
-        <text x="50" y="55" textAnchor="middle" className="text-[5.5px] font-semibold fill-slate-400 font-sans tracking-wide uppercase">
-          Total
-        </text>
-      </svg>
-    );
-  };
-
   return (
-    <div className="p-6 space-y-6">
+    <div className="space-y-4 font-sans text-left">
       {/* ---------------------------------------------------- */}
       {/* 1. DASHBOARD VIEW                                    */}
       {/* ---------------------------------------------------- */}
       {view === "dashboard" && (
-        <>
-          {/* Breadcrumb & Title Header */}
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div>
-              <div className="flex items-center gap-1.5 text-slate-400 text-[11px] font-semibold">
-                <Link href="/accountant/dashboard" className="hover:text-slate-600">Dashboard</Link>
-                <span>&gt;</span>
-                <span className="text-slate-400">Finance</span>
-                <span>&gt;</span>
-                <span className="text-slate-600">Adjustments</span>
-              </div>
-              <h1 className="text-2xl font-black text-slate-800 tracking-tight font-sora mt-2">Adjustments</h1>
-              <p className="text-[12px] text-slate-400 font-semibold mt-1">
-                View, manage and track all manual adjustments.
-              </p>
-            </div>
-
-            
-          </div>
+        <div className="space-y-6">
+          <FinancePageHeader title="Adjustments" />
 
           {/* 5 KPI Summary Cards */}
           {(() => {
@@ -1120,597 +1103,300 @@ export default function AdjustmentsPage() {
 
             return (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-                {/* KPI 1: Total Adjustments */}
-                <div
+                <FinanceSummaryCard
+                  label="Total Adjustments"
+                  value={formatCurrency(stats.totalVolume)}
+                  icon={FileSpreadsheet}
+                  color="bg-indigo-50 border-indigo-100 text-indigo-600"
+                  hoverBorderClass="hover:border-indigo-300 hover:shadow-md hover:shadow-indigo-500/5"
                   onClick={() => {
                     setSelectedType("All");
                     setSelectedStatus("All");
                     setCurrentPage(1);
                   }}
-                  className={"bg-white border p-4.5 rounded-2xl flex items-start justify-between transition-all duration-200 cursor-pointer group border-slate-200/80 hover:border-violet-500 hover:shadow-md hover:shadow-violet-100/50"}
-                >
-                    <div className="w-9 h-9 rounded-xl bg-violet-50 border border-violet-100 flex items-center justify-center text-violet-600 group-hover:bg-violet-100 transition-colors">
-                    <FileSpreadsheet className="w-4.5 h-4.5" />
-                  </div>
-                  <div>
-                    
-                    <span className="text-[10px] text-slate-400 font-extrabold uppercase tracking-wider block">
-                      Total Adjustments
-                    </span>
-                    <h3 className="text-[14px] font-medium text-slate-800 mt-1.5 font-sans">
-                      {formatCurrency(stats.totalVolume)}
-                    </h3>
-                    <div className="flex items-center gap-1 mt-2 text-emerald-600 text-[10.5px] font-bold">
-                      <ArrowUpRight className="w-3.5 h-3.5" />
-                      <span>12.8% vs last month</span>
-                    </div>
-                  </div>
-                  
-                </div>
-
-                {/* KPI 2: This Month */}
-                <div
-                  className="bg-white border border-slate-200/80 hover:border-violet-500 hover:shadow-md hover:shadow-violet-100/50 p-4.5 rounded-2xl flex items-start justify-between transition-all duration-200 cursor-pointer group"
-                >
-                    <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600 group-hover:bg-emerald-100 transition-colors">
-                    <Calendar className="w-4.5 h-4.5" />
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-slate-400 font-extrabold uppercase tracking-wider block">
-                      This Month
-                    </span>
-                    <h3 className="text-[14px] font-medium text-slate-800 mt-1.5 font-sans">
-                      {formatCurrency(donutBreakdown.total)}
-                    </h3>
-                    <div className="flex items-center gap-1 mt-2 text-emerald-600 text-[10.5px] font-bold">
-                      <ArrowUpRight className="w-3.5 h-3.5" />
-                      <span>15.4% vs last month</span>
-                    </div>
-                  </div>
-                  
-                </div>
-
-                {/* KPI 3: Positive Adjustments */}
-                <div
+                />
+                <FinanceSummaryCard
+                  label="This Month"
+                  value={formatCurrency(donutBreakdown.total)}
+                  icon={Calendar}
+                  color="bg-emerald-50 border-emerald-100 text-emerald-600"
+                  hoverBorderClass="hover:border-emerald-300 hover:shadow-md hover:shadow-emerald-500/5"
+                />
+                <FinanceSummaryCard
+                  label="Positive Adjustments"
+                  value={formatCurrency(stats.positiveVolume)}
+                  icon={ArrowUpRight}
+                  color="bg-cyan-50 border-cyan-100 text-cyan-600"
+                  hoverBorderClass="hover:border-cyan-300 hover:shadow-md hover:shadow-cyan-500/5"
+                  change={`${((stats.positiveVolume / (stats.totalVolume || 1)) * 100).toFixed(1)}% of total`}
+                  isUp={true}
                   onClick={() => {
                     setSelectedType("Credit");
                     setSelectedStatus("All");
                     setCurrentPage(1);
                   }}
-                  className={"bg-white border p-4.5 rounded-2xl flex items-start justify-between transition-all duration-200 cursor-pointer group border-slate-200/80 hover:border-violet-500 hover:shadow-md hover:shadow-violet-100/50 "}
-                >
-                    <div className="w-9 h-9 rounded-xl bg-cyan-50 border border-cyan-100 flex items-center justify-center text-cyan-600 group-hover:bg-cyan-100 transition-colors">
-                    <ArrowUpRight className="w-4.5 h-4.5" />
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-slate-400 font-extrabold uppercase tracking-wider block">
-                      Positive Adjustments
-                    </span>
-                    <h3 className="text-[14px] font-medium text-slate-800 mt-1.5 font-sans">
-                      {formatCurrency(stats.positiveVolume)}
-                    </h3>
-                    <span className="text-[10.5px] text-slate-400 font-bold block mt-2">
-                      {((stats.positiveVolume / (stats.totalVolume || 1)) * 100).toFixed(1)}% of total
-                    </span>
-                  </div>
-                  
-                </div>
-
-                {/* KPI 4: Negative Adjustments */}
-                <div
+                />
+                <FinanceSummaryCard
+                  label="Negative Adjustments"
+                  value={formatCurrency(stats.negativeVolume)}
+                  icon={ArrowDownRight}
+                  color="bg-rose-50 border-rose-100 text-rose-500"
+                  hoverBorderClass="hover:border-rose-300 hover:shadow-md hover:shadow-rose-500/5"
+                  change={`${((stats.negativeVolume / (stats.totalVolume || 1)) * 100).toFixed(1)}% of total`}
+                  isUp={false}
                   onClick={() => {
                     setSelectedType("Debit");
                     setSelectedStatus("All");
                     setCurrentPage(1);
                   }}
-                  className={"bg-white border p-4.5 rounded-2xl flex items-start justify-between transition-all duration-200 cursor-pointer group border-slate-200/80 hover:border-violet-500 hover:shadow-md hover:shadow-violet-100/50 "}
-                >
-                    <div className="w-9 h-9 rounded-xl bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-500 group-hover:bg-rose-100 transition-colors">
-                    <ArrowDownRight className="w-4.5 h-4.5" />
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-slate-400 font-extrabold uppercase tracking-wider block">
-                      Negative Adjustments
-                    </span>
-                    <h3 className="text-[14px] font-medium text-slate-800 mt-1.5 font-sans">
-                      {formatCurrency(stats.negativeVolume)}
-                    </h3>
-                    <span className="text-[10.5px] text-slate-400 font-bold block mt-2">
-                      {((stats.negativeVolume / (stats.totalVolume || 1)) * 100).toFixed(1)}% of total
-                    </span>
-                  </div>
-                  
-                </div>
-
-                {/* KPI 5: Pending Approval */}
-                <div
+                />
+                <FinanceSummaryCard
+                  label="Pending Approval"
+                  value={formatCurrency(stats.pendingVolume)}
+                  icon={Clock}
+                  color="bg-amber-50 border-amber-100 text-amber-600"
+                  hoverBorderClass="hover:border-amber-300 hover:shadow-md hover:shadow-amber-500/5"
+                  change={`${stats.pendingCount} adjustments`}
+                  isUp={true}
                   onClick={() => {
                     setSelectedStatus("Pending");
                     setSelectedType("All");
                     setCurrentPage(1);
                   }}
-                  className={"bg-white border p-4.5 rounded-2xl flex items-start justify-between transition-all duration-200 cursor-pointer group border-slate-200/80 hover:border-violet-500 hover:shadow-md hover:shadow-violet-100/50"}
-                >
-                    <div className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-100 flex items-center justify-center text-amber-600 group-hover:bg-amber-100 transition-colors">
-                    <Clock className="w-4.5 h-4.5" />
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-slate-400 font-extrabold uppercase tracking-wider block">
-                      Pending Approval
-                    </span>
-                    <h3 className="text-[14px] font-medium text-slate-800 mt-1.5 font-sans">
-                      {formatCurrency(stats.pendingVolume)}
-                    </h3>
-                    <span className="text-[10.5px] text-amber-600 font-bold block mt-2">
-                      {stats.pendingCount} adjustments
-                    </span>
-                  </div>
-                  
-                </div>
+                />
               </div>
             );
           })()}
 
-          {/* Main search and filter panel */}
-          <div className="bg-white border border-slate-100 p-3.5 rounded-2xl shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center justify-between gap-2.5 flex-1">
-              {/* Table search query */}
-              <div className="relative w-full md:w-80">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                <input
-                  type="text"
-                  placeholder="Search by student, adjustment no., reason..."
+          {/* Adjustments Table Container (Search + Table merged, Full Width) */}
+          <FinanceContentCard>
+            {/* Search and filter panel (now part of the same card) */}
+            <div className="border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between px-4 gap-4 py-1.5 bg-slate-50/10">
+              <FinanceTabs
+                tabs={["All", "Credit", "Debit"]}
+                activeTab={selectedType}
+                setActiveTab={(type) => {
+                  setSelectedType(type);
+                  setCurrentPage(1);
+                }}
+              />
+
+              <div className="flex items-center gap-2 mb-1 sm:mb-0 shrink-0">
+                <FinanceSearchBar
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-200/80 rounded-xl pl-9 pr-4 py-2 text-[12px] text-slate-700 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-violet-500 transition-all"
+                  onChange={setSearchQuery}
+                  placeholder="Search..."
+                />
+                <FinanceActionButton
+                  label="Export"
+                  onClick={handleExportCSV}
+                  icon={Download}
+                  variant="secondary"
+                />
+                <FinanceActionButton
+                  label="New Adjustment"
+                  onClick={handleOpenNew}
+                  icon={Plus}
                 />
               </div>
-              {/* Header Actions */}
-            <div className="flex items-center gap-2">
-              <button
-                onClick={handleExportCSV}
-                className="flex items-center gap-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-[12px] font-bold px-4 py-2 rounded-xl cursor-pointer shadow-sm transition-colors"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Export</span>
-              </button>
-              <button
-                onClick={handleOpenNew}
-                className="flex items-center gap-2 bg-violet-600 hover:bg-violet-700 text-white text-[12px] font-bold px-4 py-2 rounded-xl cursor-pointer shadow-md shadow-violet-200 transition-all"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>New Adjustment</span>
-              </button>
             </div>
 
-              {/* Type Select */}
-              {/* <select
-                value={selectedType}
-                onChange={(e) => setSelectedType(e.target.value)}
-                className="bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-2 text-[12px] text-slate-600 font-semibold focus:outline-none focus:bg-white focus:border-violet-500"
-              >
-                <option value="All">All Types</option>
-                <option value="Credit">Credit</option>
-                <option value="Debit">Debit</option>
-              </select> */}
-
-              {/* Status Select */}
-              {/* <select
-                value={selectedStatus}
-                onChange={(e) => setSelectedStatus(e.target.value)}
-                className="bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-2 text-[12px] text-slate-600 font-semibold focus:outline-none focus:bg-white focus:border-violet-500"
-              >
-                <option value="All">All Status</option>
-                <option value="Approved">Approved</option>
-                <option value="Pending">Pending</option>
-                <option value="Rejected">Rejected</option>
-              </select> */}
-
-              {/* Datepicker display */}
-              {/* <div className="flex items-center gap-2 bg-slate-50 border border-slate-200/80 rounded-xl px-3.5 py-1.5 text-[11.5px] text-slate-600 font-semibold">
-                <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                <span>May 16, 2025 - May 22, 2025</span>
-              </div> */}
-            </div>
-
-            <div>
-              {/* <button
-                onClick={() => setShowFiltersModal(true)}
-                className="flex items-center gap-2 bg-slate-50 hover:bg-slate-100 border border-slate-200/80 rounded-xl px-4 py-2 text-[12px] text-slate-600 font-bold transition-colors cursor-pointer"
-              >
-                <Sliders className="w-3.5 h-3.5" />
-                <span>Filters</span>
-              </button> */}
-            </div>
-          </div>
-
-          {/* Grid Layout: Left Table (72% Width) | Right Panel (28% Width) */}
-          <div className="grid grid-cols-1 lg:grid-cols-10 gap-6">
-            {/* Adjustments Table Container */}
-            <div className="lg:col-span-8 bg-white border h-308 border-slate-100 rounded-2xl shadow-sm overflow-hidden flex flex-col justify-between">
-              <div className="w-full h-full overflow-y-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="border-b border-slate-100 bg-slate-50/50">
-                      <th className="px-5 py-4.5 text-[10.5px] font-extrabold uppercase text-slate-400 tracking-wider">ADJUSTMENT NO.</th>
-                      <th className="px-5 py-4.5 text-[10.5px] font-extrabold uppercase text-slate-400 tracking-wider">STUDENT NAME</th>
-                      <th className="px-5 py-4.5 text-[10.5px] font-extrabold uppercase text-slate-400 tracking-wider">DATE</th>
-                      <th className="px-5 py-4.5 text-[10.5px] font-extrabold uppercase text-slate-400 tracking-wider">TYPE</th>
-                      <th className="px-5 py-4.5 text-[10.5px] font-extrabold uppercase text-slate-400 tracking-wider">REASON</th>
-                      <th className="px-5 py-4.5 text-[10.5px] font-extrabold uppercase text-slate-400 tracking-wider">AMOUNT</th>
-                      <th className="px-5 py-4.5 text-[10.5px] font-extrabold uppercase text-slate-400 tracking-wider">AFFECTS</th>
-                      <th className="px-5 py-4.5 text-[10.5px] font-extrabold uppercase text-slate-400 tracking-wider">STATUS</th>
-                      <th className="px-5 py-4.5 text-[10.5px] font-extrabold uppercase text-slate-400 tracking-wider text-center">ACTIONS</th>
+            <div className="w-full">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-100 bg-slate-50/50">
+                    <th className="px-5 py-4.5 text-[10.5px] font-extrabold uppercase text-slate-400 tracking-wider">ADJUSTMENT NO.</th>
+                    <th className="px-5 py-4.5 text-[10.5px] font-extrabold uppercase text-slate-400 tracking-wider">STUDENT NAME</th>
+                    <th className="px-5 py-4.5 text-[10.5px] font-extrabold uppercase text-slate-400 tracking-wider">DATE</th>
+                    <th className="px-5 py-4.5 text-[10.5px] font-extrabold uppercase text-slate-400 tracking-wider">TYPE</th>
+                    <th className="px-5 py-4.5 text-[10.5px] font-extrabold uppercase text-slate-400 tracking-wider">REASON</th>
+                    <th className="px-5 py-4.5 text-[10.5px] font-extrabold uppercase text-slate-400 tracking-wider">AMOUNT</th>
+                    <th className="px-5 py-4.5 text-[10.5px] font-extrabold uppercase text-slate-400 tracking-wider">AFFECTS</th>
+                    <th className="px-5 py-4.5 text-[10.5px] font-extrabold uppercase text-slate-400 tracking-wider">STATUS</th>
+                    <th className="px-5 py-4.5 text-[10.5px] font-extrabold uppercase text-slate-400 tracking-wider text-center">ACTIONS</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {paginatedAdjustments.length === 0 && (
+                    <tr>
+                      <td colSpan={9} className="px-5 py-14 text-center">
+                        <div className="flex flex-col items-center justify-center gap-2">
+                          <div className="w-10 h-10 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-center text-slate-300">
+                            <FileSpreadsheet className="w-5 h-5" />
+                          </div>
+                          <span className="text-[12.5px] font-bold text-slate-500">No adjustments found</span>
+                          <span className="text-[11px] text-slate-400 font-semibold">
+                            Try adjusting your filters or create a new adjustment.
+                          </span>
+                        </div>
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {paginatedAdjustments.map((a) => (
-                      <tr key={a.id} className="hover:bg-slate-50/30 transition-colors group">
-                        {/* ID */}
-                        <td className="px-5 py-4">
-                          <span className="text-[12px] font-bold text-violet-600 block">{a.id}</span>
+                  )}
+                  {paginatedAdjustments.map((a) => (
+                    <tr key={a.id} className="hover:bg-slate-50/30 transition-colors group">
+                      {/* ID */}
+                      <td className="px-5 py-4">
+                        <span className="text-[12px] font-bold text-indigo-650 block">{a.id}</span>
+                        <button
+                          onClick={() => {
+                            setSelectedAdjustment(a);
+                          }}
+                          className="text-[10px] text-slate-400 font-extrabold uppercase hover:text-violet-600 mt-1 cursor-pointer block leading-none"
+                        >
+                          VIEW
+                        </button>
+                      </td>
+
+                      {/* Student Name */}
+                      <td className="px-5 py-4">
+                        <span className="text-[12px] font-bold text-slate-800 block">{a.studentName}</span>
+                        <span className="text-[10px] text-slate-400 font-bold block mt-1">{a.rollNo}</span>
+                      </td>
+
+                      {/* Date */}
+                      <td className="px-5 py-4">
+                        <span className="text-[12px] font-semibold text-slate-700 block">{formatDateString(a.date)}</span>
+                        <span className="text-[10px] text-slate-400 font-bold block mt-1">{a.time}</span>
+                      </td>
+
+                      {/* Type */}
+                      <td className="px-5 py-4">
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-extrabold uppercase tracking-wide ${
+                            a.type === "Credit"
+                              ? "bg-emerald-50 text-emerald-600 border border-emerald-100"
+                              : "bg-rose-50 text-rose-600 border border-rose-100"
+                          }`}
+                        >
+                          {a.type.toUpperCase()}
+                        </span>
+                      </td>
+
+                      {/* Reason */}
+                      <td className="px-5 py-4 max-w-[100px]">
+                        <span className="text-[10px] font-semibold text-slate-700 block truncate">{a.reasonCategory}</span>
+                        {/* <span className="text-[10.5px] text-slate-400 font-bold block truncate mt-1">{a.reasonDetails}</span> */}
+                      </td>
+
+                      {/* Amount */}
+                      <td className="px-5 py-4">
+                        <span
+                          className={`text-[12px] font-extrabold ${
+                            a.type === "Credit" ? "text-emerald-600" : "text-rose-500"
+                          }`}
+                        >
+                          {formatCurrency(a.amount)}
+                        </span>
+                      </td>
+
+                      {/* Affects */}
+                      <td className="px-5 py-4">
+                        <span className="text-[12px] font-semibold text-slate-700 block">{a.affects}</span>
+                        <span className="text-[10px] text-slate-400 font-bold block mt-1">{a.affectsNo}</span>
+                      </td>
+
+                      {/* Status */}
+                      <td className="px-5 py-4">
+                        <FinanceStatusBadge status={a.status} />
+                      </td>
+
+                      {/* Actions */}
+                      <td className="px-5 py-4 text-center">
+                        <div className="flex items-center justify-center gap-1.5">
+                          {/* Context Action Menu Dropdown */}
+                          <div className="relative group/menu">
+                            <button
+                              className="p-1 hover:bg-slate-100 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
+                            >
+                              <MoreHorizontal className="w-4 h-4" />
+                            </button>
+                            <div className="absolute right-0 bottom-full mb-1 bg-white border border-slate-100 rounded-xl shadow-xl w-36 py-1.5 hidden group-hover/menu:block hover:block z-40">
+                              {a.status === "Pending" && (
+                                <>
+                                  <button
+                                    onClick={() => handleStatusChangeDirect(a.id, "Approved")}
+                                    className="w-full text-left px-3 py-1.5 text-[11px] text-emerald-600 font-bold hover:bg-emerald-50 transition-colors"
+                                  >
+                                    Approve
+                                  </button>
+                                  <button
+                                    onClick={() => handleStatusChangeDirect(a.id, "Rejected")}
+                                    className="w-full text-left px-3 py-1.5 text-[11px] text-rose-500 font-bold hover:bg-rose-50 transition-colors"
+                                  >
+                                    Reject
+                                  </button>
+                                </>
+                              )}
+                               {/* View Detail button */}
                           <button
                             onClick={() => {
                               setSelectedAdjustment(a);
                             }}
-                            className="text-[10px] text-slate-400 font-extrabold uppercase hover:text-violet-600 mt-1 cursor-pointer block leading-none"
+                                className="w-full text-left px-3 py-1.5 text-[11px] text-slate-600 hover:bg-rose-50 transition-colors flex items-center gap-1.5"
+                            title="View Details"
                           >
-                            VIEW
+                            <Eye className="w-4 h-4" />
+                            <span>View Details</span>
                           </button>
-                        </td>
 
-                        {/* Student Name */}
-                        <td className="px-5 py-4">
-                          <span className="text-[12px] font-bold text-slate-800 block">{a.studentName}</span>
-                          <span className="text-[10px] text-slate-400 font-bold block mt-1">{a.rollNo}</span>
-                        </td>
-
-                        {/* Date */}
-                        <td className="px-5 py-4">
-                          <span className="text-[12px] font-semibold text-slate-700 block">{formatDateString(a.date)}</span>
-                          <span className="text-[10px] text-slate-400 font-bold block mt-1">{a.time}</span>
-                        </td>
-
-                        {/* Type */}
-                        <td className="px-5 py-4">
-                          <span
-                            className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-extrabold uppercase tracking-wide ${
-                              a.type === "Credit"
-                                ? "bg-emerald-50 text-emerald-600 border border-emerald-100"
-                                : "bg-rose-50 text-rose-600 border border-rose-100"
-                            }`}
+                          {/* Edit button */}
+                          <button
+                            onClick={() => handleOpenEdit(a)}
+                                className="w-full text-left px-3 py-1.5 text-[11px] text-slate-600 hover:bg-rose-50 transition-colors flex items-center gap-1.5"
+                            title="Edit"
                           >
-                            {a.type.toUpperCase()}
-                          </span>
-                        </td>
+                            <Pencil className="w-4 h-4" />
+                            <span>Edit</span>
+                          </button>
 
-                        {/* Reason */}
-                        <td className="px-5 py-4 max-w-[100px]">
-                          <span className="text-[10px] font-semibold text-slate-700 block truncate">{a.reasonCategory}</span>
-                          {/* <span className="text-[10.5px] text-slate-400 font-bold block truncate mt-1">{a.reasonDetails}</span> */}
-                        </td>
-
-                        {/* Amount */}
-                        <td className="px-5 py-4">
-                          <span
-                            className={`text-[12px] font-extrabold ${
-                              a.type === "Credit" ? "text-emerald-600" : "text-rose-500"
-                            }`}
-                          >
-                            {formatCurrency(a.amount)}
-                          </span>
-                        </td>
-
-                        {/* Affects */}
-                        <td className="px-5 py-4">
-                          <span className="text-[12px] font-semibold text-slate-700 block">{a.affects}</span>
-                          <span className="text-[10px] text-slate-400 font-bold block mt-1">{a.affectsNo}</span>
-                        </td>
-
-                        {/* Status */}
-                        <td className="px-5 py-4">
-                          <span
-                            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10.5px] font-extrabold ${
-                              a.status === "Approved"
-                                ? "bg-emerald-50 text-emerald-600"
-                                : a.status === "Pending"
-                                ? "bg-amber-50 text-amber-600"
-                                : "bg-rose-50 text-rose-500"
-                            }`}
-                          >
-                            {a.status}
-                          </span>
-                        </td>
-
-                        {/* Actions */}
-                        <td className="px-5 py-4 text-center">
-                          <div className="flex items-center justify-center gap-1.5">
-                            {/* Context Action Menu Dropdown */}
-                            <div className="relative group/menu">
                               <button
-                                className="p-1 hover:bg-slate-100 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
+                                onClick={() => handleDelete(a.id)}
+                                className="w-full text-left px-3 py-1.5 text-[11px] text-rose-600 hover:bg-rose-50 transition-colors flex items-center gap-1.5"
                               >
-                                <MoreHorizontal className="w-4 h-4" />
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Delete</span>
                               </button>
-                              <div className="absolute right-0 bottom-full mb-1 bg-white border border-slate-100 rounded-xl shadow-xl w-36 py-1.5 hidden group-hover/menu:block hover:block z-40">
-                                {a.status === "Pending" && (
-                                  <>
-                                    <button
-                                      onClick={() => handleStatusChangeDirect(a.id, "Approved")}
-                                      className="w-full text-left px-3 py-1.5 text-[11px] text-emerald-600 font-bold hover:bg-emerald-50 transition-colors"
-                                    >
-                                      Approve
-                                    </button>
-                                    <button
-                                      onClick={() => handleStatusChangeDirect(a.id, "Rejected")}
-                                      className="w-full text-left px-3 py-1.5 text-[11px] text-rose-500 font-bold hover:bg-rose-50 transition-colors"
-                                    >
-                                      Reject
-                                    </button>
-                                  </>
-                                )}
-                                 {/* View Detail button */}
-                            <button
-                              onClick={() => {
-                                setSelectedAdjustment(a);
-                              }}
-                                  className="w-full text-left px-3 py-1.5 text-[11px] text-slate-600 hover:bg-rose-50 transition-colors flex items-center gap-1.5"
-                              title="View Details"
-                            >
-                              <Eye className="w-4 h-4" />
-                              <span>View Details</span>
-                            </button>
 
-                            {/* Edit button */}
-                            <button
-                              onClick={() => handleOpenEdit(a)}
-                                  className="w-full text-left px-3 py-1.5 text-[11px] text-slate-600 hover:bg-rose-50 transition-colors flex items-center gap-1.5"
-                              title="Edit"
-                            >
-                              <Pencil className="w-4 h-4" />
-                              <span>Edit</span>
-                            </button>
-
-                                <button
-                                  onClick={() => handleDelete(a.id)}
-                                  className="w-full text-left px-3 py-1.5 text-[11px] text-rose-600 hover:bg-rose-50 transition-colors flex items-center gap-1.5"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                  <span>Delete</span>
-                                </button>
-
-                              </div>
                             </div>
                           </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Pagination Section */}
-              <div className="p-4 border-t border-slate-100 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <span className="text-[11.5px] text-slate-500 font-semibold">
-                  Showing {(currentPage - 1) * pageSize + 1} to{" "}
-                  {Math.min(currentPage * pageSize, filteredAdjustments.length)} of{" "}
-                  {filteredAdjustments.length} adjustments
-                </span>
-
-                <div className="flex items-center gap-4">
-                  {/* Page selectors */}
-                  <div className="flex items-center gap-1">
-                    <button
-                      onClick={() => setCurrentPage((p) => Math.max(p - 1, 1))}
-                      disabled={currentPage === 1}
-                      className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 disabled:opacity-40 disabled:hover:bg-white cursor-pointer"
-                    >
-                      <ChevronLeft className="w-4 h-4" />
-                    </button>
-                    {Array.from({ length: totalPages }).map((_, i) => {
-                      const pageNum = i + 1;
-                      return (
-                        <button
-                          key={pageNum}
-                          onClick={() => setCurrentPage(pageNum)}
-                          className={`w-7.5 h-7.5 text-[11.5px] font-bold rounded-lg border transition-all ${
-                            currentPage === pageNum
-                              ? "bg-violet-600 text-white border-violet-600 shadow-sm shadow-violet-100"
-                              : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
-                          }`}
-                        >
-                          {pageNum}
-                        </button>
-                      );
-                    })}
-                    <button
-                      onClick={() => setCurrentPage((p) => Math.min(p + 1, totalPages))}
-                      disabled={currentPage === totalPages}
-                      className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 disabled:opacity-40 disabled:hover:bg-white cursor-pointer"
-                    >
-                      <ChevronRight className="w-4 h-4" />
-                    </button>
-                  </div>
-
-                  {/* Page size dropdown */}
-                  <div className="flex items-center gap-1">
-                    <select
-                      value={pageSize}
-                      onChange={(e) => {
-                        setPageSize(parseInt(e.target.value));
-                        setCurrentPage(1);
-                      }}
-                      className="bg-white border border-slate-200 rounded-lg py-1 px-2 text-[11.5px] text-slate-600 font-semibold focus:outline-none focus:border-violet-500"
-                    >
-                    <option value={5}>5 / page</option>
-                      <option value={10}>10 / page</option>
-                      <option value={20}>20 / page</option>
-                      <option value={50}>50 / page</option>
-                    </select>
-                  </div>
-                </div>
-              </div>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
 
-            {/* Right Side Widgets (28% Width) */}
-            <div className="lg:col-span-2 space-y-6">
-              {/* Widget 1: Adjustment Summary */}
-              <div className="bg-white border border-slate-100 p-5 rounded-2xl shadow-sm space-y-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-[13px] font-extrabold text-slate-800 tracking-tight font-sora">
-                    Adjustment Summary
-                  </h3>
-                  {/* <button
-                    onClick={() => alert("Detailed report screen coming soon.")}
-                    className="text-[10px] text-violet-600 font-extrabold uppercase hover:underline cursor-pointer"
-                  >
-                    View Report
-                  </button> */}
-                </div>
-                <div className="space-y-3.5 pt-1">
-                  {[
-                    { label: "Total Adjustments", val: stats.totalVolume, dot: "bg-violet-600" },
-                    { label: "Positive Amount", val: stats.positiveVolume, dot: "bg-emerald-500" },
-                    { label: "Negative Amount", val: stats.negativeVolume, dot: "bg-rose-500" },
-                    { label: "Pending Amount", val: stats.pendingVolume, dot: "bg-amber-400" },
-                    { label: "Approved Amount", val: stats.approvedVolume, dot: "bg-emerald-600" },
-                    { label: "Rejected Amount", val: stats.rejectedVolume, dot: "bg-rose-600" }
-                  ].map((item, idx) => (
-                    <div key={idx} className="flex items-center justify-between text-[11.5px]">
-                      <div className="flex items-center gap-2">
-                        <span className={`w-2 h-2 rounded-full ${item.dot}`}></span>
-                        <span className="text-slate-600 font-semibold">{item.label}</span>
-                      </div>
-                      <span className="text-slate-800 font-extrabold">{formatCurrency(item.val)}</span>
-                    </div>
-                  ))}
-                </div>
+            {/* Pagination Section */}
+            <div className="border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between">
+              <div className="flex-1">
+                <FinancePagination
+                  currentPage={currentPage}
+                  totalPages={totalPages}
+                  totalItems={filteredAdjustments.length}
+                  itemsLabel="adjustments"
+                  itemsPerPage={pageSize}
+                  onPageChange={setCurrentPage}
+                />
               </div>
-
-              {/* Widget 2: Adjustments by Type (Donut Chart) */}
-              <div className="bg-white border border-slate-100 p-5 rounded-2xl shadow-sm space-y-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-[13px] font-extrabold text-slate-800 tracking-tight font-sora">
-                    Adjustments by Type
-                  </h3>
-                  {/* <select
-                    className="bg-slate-50 border border-slate-200/80 rounded-lg py-0.5 px-2 text-[10px] text-slate-500 font-semibold focus:outline-none"
-                    defaultValue="This Month"
-                  >
-                    <option>This Month</option>
-                    <option>Previous Month</option>
-                  </select> */}
-                </div>
-
-                <div className="flex flex-col items-center justify-center py-2 relative">
-                  {renderDonutChart()}
-                </div>
-
-                {/* Donut Legends with percentages */}
-                <div className="space-y-2.5">
-                  {donutBreakdown.breakdown.map((item, idx) => (
-                    <div key={idx} className="flex items-center justify-between text-[11.5px]">
-                      <div className="flex items-center gap-2">
-                        <span className={`w-2.5 h-2.5 rounded-full`} style={{ backgroundColor: categoryColors[item.name] }}></span>
-                        <span className="text-slate-500 font-bold leading-none">{item.name}</span>
-                      </div>
-                      <span className="text-slate-800 font-extrabold">{item.percentage}%</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Widget 3: Recent Adjustments */}
-              <div className="bg-white border border-slate-100 p-5 rounded-2xl shadow-sm space-y-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-[13px] font-extrabold text-slate-800 tracking-tight font-sora">
-                    Recent Adjustments
-                  </h3>
-                  {/* <button
-                    onClick={() => setSearchQuery("")}
-                    className="text-[10px] text-violet-600 font-extrabold uppercase hover:underline cursor-pointer"
-                  >
-                    View All
-                  </button> */}
-                </div>
-
-                <div className="space-y-3.5">
-                  {adjustments.slice(0, 5).map((adj, idx) => (
-                    <div key={adj.id} className="flex items-start justify-between gap-2.5">
-                      <div className="flex items-start gap-2.5 min-w-0">
-                        <div className="w-6 h-6 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-center flex-shrink-0 text-[11px] font-black text-slate-600">
-                          {idx + 1}
-                        </div>
-                        <div className="min-w-0">
-                          <span className="text-[11.5px] font-extrabold text-slate-800 block truncate leading-none">
-                            {adj.studentName}
-                          </span>
-                          <span className="text-[9.5px] text-slate-400 font-semibold block mt-1">
-                            {adj.id} • {formatDateString(adj.date)}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="text-right flex-shrink-0">
-                        <span className={`text-[11px] font-extrabold block ${adj.type === "Credit" ? "text-emerald-600" : "text-rose-500"}`}>
-                          {adj.type === "Credit" ? "+" : "-"}{formatCurrency(adj.amount)}
-                        </span>
-                        <span
-                          className={`inline-block text-[8px] font-extrabold px-1.5 py-[0.5px] rounded mt-1.5 ${
-                            adj.status === "Approved"
-                              ? "bg-emerald-50 text-emerald-600"
-                              : adj.status === "Pending"
-                              ? "bg-amber-50 text-amber-600"
-                              : "bg-rose-50 text-rose-500"
-                          }`}
-                        >
-                          {adj.status}
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Widget 4: Quick Actions */}
-              <div className="bg-white border border-slate-100 p-5 rounded-2xl shadow-sm space-y-4">
-                <h3 className="text-[13px] font-extrabold text-slate-800 tracking-tight font-sora">
-                  Quick Actions
-                </h3>
-                <div className="grid grid-cols-4 gap-2.5">
-                  <button
-                    onClick={handleOpenNew}
-                    className="flex flex-col items-center justify-center p-2 rounded-xl bg-violet-50 hover:bg-violet-100/80 border border-violet-100/50 cursor-pointer text-violet-600 transition-colors"
-                  >
-                    <PlusCircle className="w-5 h-5" />
-                    <span className="text-[8px] font-bold mt-1.5 text-center leading-tight">New Adj.</span>
-                  </button>
-                  <button
-                    onClick={handleExportCSV}
-                    className="flex flex-col items-center justify-center p-2 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200/50 cursor-pointer text-slate-600 transition-colors"
-                  >
-                    <FileSpreadsheet className="w-5 h-5" />
-                    <span className="text-[8px] font-bold mt-1.5 text-center leading-tight">Report</span>
-                  </button>
-                  <button
-                    onClick={() => alert("Adjustment Types Management coming soon.")}
-                    className="flex flex-col items-center justify-center p-2 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200/50 cursor-pointer text-slate-600 transition-colors"
-                  >
-                    <Sliders className="w-5 h-5" />
-                    <span className="text-[8px] font-bold mt-1.5 text-center leading-tight">Types</span>
-                  </button>
-                  <button
-                    onClick={() => alert("Redirecting to Settings...")}
-                    className="flex flex-col items-center justify-center p-2 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200/50 cursor-pointer text-slate-600 transition-colors"
-                  >
-                    <Settings className="w-5 h-5" />
-                    <span className="text-[8px] font-bold mt-1.5 text-center leading-tight">Settings</span>
-                  </button>
-                </div>
+              <div className="px-4 py-2 flex items-center gap-1 sm:border-l border-slate-100">
+                <select
+                  value={pageSize}
+                  onChange={(e) => {
+                    setPageSize(parseInt(e.target.value));
+                    setCurrentPage(1);
+                  }}
+                  className="bg-white border border-slate-200 rounded-lg py-1 px-2 text-[11.5px] text-slate-650 font-semibold focus:outline-none focus:border-indigo-500"
+                >
+                  <option value={5}>5 / page</option>
+                  <option value={10}>10 / page</option>
+                  <option value={20}>20 / page</option>
+                  <option value={50}>50 / page</option>
+                </select>
               </div>
             </div>
-          </div>
-        </>
+          </FinanceContentCard>
+        </div>
       )}
 
       {/* ---------------------------------------------------- */}
@@ -1804,6 +1490,7 @@ export default function AdjustmentsPage() {
                     <div className="relative">
                       <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[12px] font-extrabold text-slate-500">₹</span>
                       <input
+                        ref={amountInputWheelRef}
                         type="number"
                         placeholder="5,600.00"
                         value={formAmount}
@@ -1952,7 +1639,7 @@ export default function AdjustmentsPage() {
                   </div>
 
                   {/* Impact Calculation Boxes */}
-                  <div className="grid grid-cols-7 items-center text-center py-2">
+                  <div className="grid grid-cols-9 items-center text-center py-2">
                     {/* Invoice Amount */}
                     <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100/80">
                       <span className="text-[9.5px] text-slate-400 font-extrabold uppercase block tracking-wider leading-none">Invoice Amount</span>
@@ -1975,6 +1662,17 @@ export default function AdjustmentsPage() {
                     <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100/80">
                       <span className="text-[9.5px] text-slate-400 font-extrabold uppercase block tracking-wider leading-none">Prev. Adjustments</span>
                       <span className="text-[12.5px] font-black text-slate-700 block mt-2">{formatCurrency(allocationCalc.previousAdjustments)}</span>
+                    </div>
+
+                    {/* Operator -/+ */}
+                    <div className="text-slate-400 font-bold text-lg">
+                      {formType === "Credit" ? "-" : "+"}
+                    </div>
+
+                    {/* New Adjustment */}
+                    <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100/80">
+                      <span className="text-[9.5px] text-slate-400 font-extrabold uppercase block tracking-wider leading-none">New Adjustment</span>
+                      <span className="text-[12.5px] font-black text-slate-700 block mt-2">{formatCurrency(allocationCalc.newAdjustmentAmount)}</span>
                     </div>
 
                     {/* Operator = */}
@@ -2520,7 +2218,7 @@ export default function AdjustmentsPage() {
                 onClick={() => {
                   setSelectedType("All");
                   setSelectedStatus("All");
-                  setDateRange({ start: "2025-05-01", end: "2025-05-25" });
+                  setDateRange({ start: "2025-05-01", end: "" });
                 }}
                 className="px-4 py-2 border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-[12px] font-bold rounded-xl cursor-pointer"
               >

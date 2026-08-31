@@ -8,6 +8,16 @@ import * as XLSX from "xlsx";
 import { formatINR } from "@/lib/utils/formatCurrency";
 import { formatDate } from "@/lib/utils/formatDate";
 import { supabase } from "@/lib/supabaseClient";
+import {
+  FinancePageHeader,
+  FinanceSummaryCard,
+  FinanceContentCard,
+  FinanceTabs,
+  FinanceSearchBar,
+  FinanceStatusBadge,
+  FinanceActionButton,
+  FinancePagination
+} from "@/components/finance/FinanceComponents";
 function cn(...classes: (string | boolean | undefined)[]) {
   return classes.filter(Boolean).join(" ");
 }
@@ -181,6 +191,95 @@ export default function RefundsPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 10;
 
+  const [tenantInfo, setTenantInfo] = useState<{
+    id: string | number;
+    name: string;
+    email: string;
+    phone: string;
+    address: string;
+  } | null>(null);
+
+  const fetchTenantInfo = async () => {
+    try {
+      const { data: { user: authUser }, error: authError } = await supabase.auth.getUser();
+      if (authError || !authUser) return;
+
+      const { data: profile, error: profileError } = await supabase
+        .from("users")
+        .select("*")
+        .eq("id", authUser.id)
+        .maybeSingle();
+
+      if (profileError || !profile) return;
+
+      const { data: institutes, error: instError } = await supabase
+        .from("institutes")
+        .select("*");
+
+      if (instError || !institutes || institutes.length === 0) {
+        setTenantInfo({
+          id: "default",
+          name: "VIP Academy",
+          email: "accounts@vipacademy.com",
+          phone: "+91 98765 43210",
+          address: "123 Education Boulevard, Chennai, Tamil Nadu - 600001"
+        });
+        return;
+      }
+
+      let matchedInst = null;
+
+      // Rule A: Match by exact email
+      matchedInst = institutes.find(
+        (inst: any) => inst.email && inst.email.toLowerCase() === profile.email.toLowerCase()
+      );
+
+      // Rule B: Match by contact person name
+      if (!matchedInst) {
+        matchedInst = institutes.find(
+          (inst: any) => inst.contact_person && inst.contact_person.toLowerCase() === profile.name.toLowerCase()
+        );
+      }
+
+      // Rule C: Match by email domain (non-generic)
+      if (!matchedInst && profile.email) {
+        const userDomain = profile.email.split("@")[1]?.toLowerCase();
+        const genericDomains = ["gmail.com", "yahoo.com", "hotmail.com", "outlook.com", "educrm.ai"];
+        if (userDomain && !genericDomains.includes(userDomain)) {
+          matchedInst = institutes.find((inst: any) => {
+            if (!inst.email) return false;
+            const instDomain = inst.email.split("@")[1]?.toLowerCase();
+            return instDomain === userDomain;
+          });
+        }
+      }
+
+      // Rule D: Match by campus name
+      if (!matchedInst && profile.campus) {
+        matchedInst = institutes.find(
+          (inst: any) => inst.name && inst.name.toLowerCase().includes(profile.campus.toLowerCase())
+        );
+      }
+
+      // Rule E: Fallback to the first institute
+      if (!matchedInst) {
+        matchedInst = institutes[0];
+      }
+
+      if (matchedInst) {
+        setTenantInfo({
+          id: matchedInst.id,
+          name: matchedInst.name || "VIP Academy",
+          email: matchedInst.email || "accounts@vipacademy.com",
+          phone: matchedInst.phone || "+91 98765 43210",
+          address: matchedInst.address || "123 Education Boulevard, Chennai, Tamil Nadu - 600001"
+        });
+      }
+    } catch (err) {
+      console.warn("Error resolving tenant info:", err);
+    }
+  };
+
   const fetchRefunds = async () => {
     try {
       const { data, error } = await supabase
@@ -218,6 +317,7 @@ export default function RefundsPage() {
 
   useEffect(() => {
     fetchRefunds();
+    fetchTenantInfo();
   }, []);
 
   // Form State
@@ -366,6 +466,26 @@ export default function RefundsPage() {
     const handleDownloadLead = (rec: RefundRecord) => {
     const doc = new jsPDF();
     
+    // Resolve organization details dynamically
+    const orgName = tenantInfo?.name || "VIP Academy";
+    const orgEmail = tenantInfo?.email || "accounts@vipacademy.com";
+    const orgPhone = tenantInfo?.phone || "+91 98765 43210";
+    const orgAddress = tenantInfo?.address || "123 Education Boulevard, Chennai, Tamil Nadu - 600001";
+    
+    // Parse address lines for clean formatting
+    let addressLine1 = "123 Education Boulevard";
+    let addressLine2 = "Chennai, Tamil Nadu - 600001";
+    if (tenantInfo?.address) {
+      const parts = tenantInfo.address.split(",");
+      if (parts.length > 2) {
+        addressLine1 = parts.slice(0, 2).join(",").trim();
+        addressLine2 = parts.slice(2).join(",").trim();
+      } else {
+        addressLine1 = tenantInfo.address;
+        addressLine2 = "";
+      }
+    }
+
     // --- Header Section ---
     doc.setFillColor(79, 70, 229); // Indigo brand header block
     doc.rect(0, 0, 210, 40, "F");
@@ -373,7 +493,7 @@ export default function RefundsPage() {
     doc.setFont("helvetica", "bold");
     doc.setTextColor(255, 255, 255);
     doc.setFontSize(22);
-    doc.text("VIP ACADEMY", 20, 26);
+    doc.text(orgName.toUpperCase(), 20, 26);
     
     doc.setFontSize(10);
     doc.setFont("helvetica", "normal");
@@ -389,11 +509,13 @@ export default function RefundsPage() {
     
     // Left: Company Info
     doc.setFont("helvetica", "bold");
-    doc.text("VIP Academy Accounts Department", 20, 55);
+    doc.text(`${orgName} Accounts Department`, 20, 55);
     doc.setFont("helvetica", "normal");
-    doc.text("123 Education Boulevard", 20, 60);
-    doc.text("Chennai, Tamil Nadu - 600001", 20, 65);
-    doc.text("Email: accounts@vipacademy.com", 20, 70);
+    doc.text(addressLine1, 20, 60);
+    if (addressLine2) {
+      doc.text(addressLine2, 20, 65);
+    }
+    doc.text(`Email: ${orgEmail}`, 20, 70);
     
     // Right: Voucher Details
     doc.setFont("helvetica", "bold");
@@ -485,7 +607,7 @@ export default function RefundsPage() {
     
     doc.setDrawColor(241, 245, 249);
     doc.line(20, 275, 190, 275);
-    doc.text("VIP Academy Accounts Team • accounts@vipacademy.com", 105, 281, { align: "center" });
+    doc.text(`${orgName} Accounts Team • ${orgEmail}`, 105, 281, { align: "center" });
     
     doc.save(`Refund_${rec.id}.pdf`);
   };
@@ -544,61 +666,7 @@ export default function RefundsPage() {
 
   return (
     <div className="space-y-4 font-sans text-left">
-      {/* Breadcrumbs & Header Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-2 border-b border-slate-100">
-        <div className="space-y-0.5">
-          <div className="flex items-center gap-1 text-[10px] text-slate-400 font-bold uppercase tracking-wider">
-            <Link href="/accountant/dashboard" className="hover:text-indigo-600 transition-colors">Dashboard</Link>
-            <Icons.ChevronRight className="w-2.5 h-2.5" />
-            <span className="text-slate-400">Finance</span>
-            <Icons.ChevronRight className="w-2.5 h-2.5" />
-            <button
-              type="button"
-              onClick={() => setView("list")}
-              className={cn("hover:text-indigo-600 transition-colors font-bold uppercase", view === "list" ? "text-indigo-650" : "text-slate-400")}
-            >
-              Refunds
-            </button>
-            {view === "new" && (
-              <>
-                <Icons.ChevronRight className="w-2.5 h-2.5" />
-                <span className="text-indigo-650">New Refund</span>
-              </>
-            )}
-          </div>
-          <h1 className="text-lg font-black text-slate-800 tracking-tight mt-1">
-            {view === "list" ? "Refunds" : "New Refund"}
-          </h1>
-          <p className="text-xs text-slate-400 font-medium">
-            {view === "list" ? "View, manage and track all student refunds." : "Create a new refund for a student."}
-          </p>
-        </div>
-
-        {/* Header Actions - Exactly aligned like the mockup image */}
-        {view === "list" && (
-          <div className="flex items-center gap-2 self-start sm:self-center shrink-0">
-            <button
-              type="button"
-              onClick={handleExport}
-              className="flex items-center gap-1.5 px-3.5 py-2 border border-slate-200 rounded-xl bg-white text-slate-600 hover:bg-slate-50 font-bold transition-all text-xs cursor-pointer shadow-sm"
-            >
-              <Icons.Upload className="w-3.5 h-3.5 text-slate-500" />
-              <span>Export</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setView("new");
-                setCurrentPage(1);
-              }}
-              className="flex items-center gap-1 px-3.5 py-2 rounded-xl bg-indigo-600 text-white font-bold hover:bg-indigo-700 transition-all text-xs cursor-pointer shadow-md shadow-indigo-600/10"
-            >
-              <Icons.Plus className="w-4 h-4" />
-              <span>New Refund</span>
-            </button>
-          </div>
-        )}
-      </div>
+      <FinancePageHeader title={view === "list" ? "Refunds" : "New Refund"} />
 
       {successMessage && (
         <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl p-3.5 text-xs font-semibold flex items-center justify-between shadow-sm animate-in fade-in slide-in-from-top-2">
@@ -622,7 +690,6 @@ export default function RefundsPage() {
           {/* --- KPI SUMMARY METRICS ROW --- */}
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-6 gap-4">
             {dynamicKpiData.map((kpi, idx) => {
-              const IconComponent = kpi.icon;
               let hoverBorderClass = "";
               if (idx === 0) hoverBorderClass = "hover:border-indigo-300 hover:shadow-md hover:shadow-indigo-500/5";
               else if (idx === 1) hoverBorderClass = "hover:border-emerald-300 hover:shadow-md hover:shadow-emerald-500/5";
@@ -630,37 +697,18 @@ export default function RefundsPage() {
               else if (idx === 3) hoverBorderClass = "hover:border-rose-300 hover:shadow-md hover:shadow-rose-500/5";
               else if (idx === 4) hoverBorderClass = "hover:border-purple-300 hover:shadow-md hover:shadow-purple-500/5";
               else if (idx === 5) hoverBorderClass = "hover:border-blue-300 hover:shadow-md hover:shadow-blue-500/5";
-              
+
               return (
-                <div
+                <FinanceSummaryCard
                   key={idx}
-                  className={cn(
-                    "bg-white rounded-2xl border border-slate-100 p-4 shadow-sm transition-all duration-200 flex items-center gap-3 group cursor-pointer hover:-translate-y-0.5 h-[96px]",
-                    hoverBorderClass
-                  )}
-                >
-                  <div className={cn("p-2 rounded-xl border flex-shrink-0 transition-transform group-hover:scale-110", kpi.color)}>
-                    <IconComponent className="w-4 h-4" />
-                  </div>
-                  <div className="flex-1 min-w-0 flex flex-col justify-center text-left">
-                    <span className="text-[13px] font-bold text-slate-500 block leading-tight">
-                      {kpi.label}
-                    </span>
-                    <h3 className="text-[12px] font-bold text-slate-800 tracking-tight leading-none mt-1">
-                      {kpi.value}
-                    </h3>
-                    {kpi.change && (
-                      <div className="flex items-center gap-1.5 mt-1.5">
-                        <span className={cn(
-                          "flex items-center gap-0.5 text-[11px] font-medium",
-                          kpi.isUp ? "text-emerald-600" : "text-rose-600"
-                        )}>
-                          <span>{kpi.change}</span>
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                </div>
+                  label={kpi.label}
+                  value={kpi.value}
+                  icon={kpi.icon}
+                  color={kpi.color}
+                  hoverBorderClass={hoverBorderClass}
+                  change={kpi.change}
+                  isUp={kpi.isUp}
+                />
               );
             })}
           </div>
@@ -669,58 +717,36 @@ export default function RefundsPage() {
           <div className="flex flex-col lg:flex-row gap-6 items-start">
             
             {/* Primary View Table Container */}
-            <div className={cn(
-              "bg-white border border-slate-100 rounded-xl shadow-sm overflow-hidden transition-all duration-300 flex flex-col",
-              isSidePanelOpen ? "w-full lg:w-2/3" : "w-full"
-            )}>
+            <FinanceContentCard isSidePanelOpen={isSidePanelOpen}>
               
               {/* Ribbon Header tabs and Search bar */}
               <div className="border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between px-4 gap-4 py-1.5 bg-slate-50/10">
-                <div className="flex items-center gap-1 overflow-x-auto scrollbar-none pt-1">
-                  {["All Refunds", "Completed", "Pending", "Failed"].map((tab) => {
-                    const isSelected = activeTab === (tab === "Completed" ? "Completed" : tab === "Pending" ? "Pending" : tab === "Failed" ? "Failed" : "All Refunds");
-                    return (
-                      <button
-                        key={tab}
-                        onClick={() => {
-                          setActiveTab(tab === "Completed" ? "Completed" : tab === "Pending" ? "Pending" : tab === "Failed" ? "Failed" : "All Refunds");
-                          setCurrentPage(1);
-                        }}
-                        className={`pb-2 px-3 text-[12px] font-semibold border-b-2 whitespace-nowrap transition-colors ${
-                          isSelected ? "border-indigo-600 text-indigo-600 font-bold" : "border-transparent text-slate-400 hover:text-slate-600"
-                        }`}
-                      >
-                        {tab}
-                      </button>
-                    );
-                  })}
-                </div>
+                <FinanceTabs
+                  tabs={["All Refunds", "Completed", "Pending", "Failed"]}
+                  activeTab={activeTab === "Completed" ? "Completed" : activeTab === "Pending" ? "Pending" : activeTab === "Failed" ? "Failed" : "All Refunds"}
+                  setActiveTab={(tab) => {
+                    setActiveTab(tab);
+                    setCurrentPage(1);
+                  }}
+                />
 
                 <div className="flex items-center gap-2 mb-1 sm:mb-0 shrink-0">
-                  <div className="relative w-44 sm:w-60">
-                    <Icons.Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
-                    <input
-                      type="text"
-                      placeholder="Search refunds..."
-                      value={search}
-                      onChange={(e) => {
-                        setSearch(e.target.value);
-                        setCurrentPage(1);
-                      }}
-                      className="w-full pl-9 pr-4 py-1.5 border border-slate-200 rounded-lg text-[12px] font-medium focus:outline-none focus:ring-1 focus:ring-indigo-500 bg-white"
-                    />
-                  </div>
+                  <FinanceSearchBar value={search} onChange={(s) => { setSearch(s); setCurrentPage(1); }} placeholder="Search refunds..." />
                   
-                  <button
+                  <FinanceActionButton
+                    label="Export"
+                    onClick={handleExport}
+                    icon={Icons.Upload}
+                    variant="secondary"
+                  />
+                  <FinanceActionButton
+                    label="New Refund"
                     onClick={() => {
                       setView("new");
                       setCurrentPage(1);
                     }}
-                    className="flex items-center gap-1 px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[12px] font-semibold transition shrink-0 cursor-pointer shadow-sm shadow-indigo-600/10"
-                  >
-                    <Icons.Plus className="w-3.5 h-3.5" />
-                    <span>New Refund</span>
-                  </button>
+                    icon={Icons.Plus}
+                  />
                 </div>
               </div>
 
@@ -767,17 +793,7 @@ export default function RefundsPage() {
                           <td className="p-3 text-slate-800">{rec.type}</td>
                           <td className="p-3 text-slate-900 font-bold">₹ {rec.amount.toLocaleString("en-IN")}</td>
                           <td className="p-3">
-                            <span
-                              className={`inline-block px-2 py-0.5 rounded text-[11px] border ${
-                                rec.status === "Completed"
-                                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                                  : rec.status === "Pending"
-                                  ? "bg-amber-50 text-amber-700 border-amber-200"
-                                  : "bg-rose-50 text-rose-700 border-rose-200"
-                              }`}
-                            >
-                              {rec.status}
-                            </span>
+                            <FinanceStatusBadge status={rec.status} />
                           </td>
                           <td className="p-3" onClick={(e) => e.stopPropagation()}>
                             <div className="flex items-center justify-center">
@@ -804,31 +820,15 @@ export default function RefundsPage() {
               </div>
 
               {/* Table Footer Pagination */}
-              <div className="p-4 border-t border-slate-100 flex items-center justify-between flex-wrap gap-3 mt-auto">
-                <div className="text-[12px] font-medium text-slate-500">
-                  Showing <span className="font-semibold text-slate-800">1 to {filteredRecords.length}</span> of {filteredRecords.length} refunds
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    disabled={currentPage === 1}
-                    onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
-                    className="p-1.5 border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-400 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-                  >
-                    <Icons.ChevronLeft className="w-4 h-4" />
-                  </button>
-                  <button className="px-3 py-1 bg-indigo-600 text-white rounded-lg text-[12px] font-semibold">
-                    {currentPage}
-                  </button>
-                  <button
-                    disabled={currentPage * pageSize >= filteredRecords.length}
-                    onClick={() => setCurrentPage((prev) => prev + 1)}
-                    className="p-1.5 border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-400 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-                  >
-                    <Icons.ChevronRight className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            </div>
+              <FinancePagination
+                currentPage={currentPage}
+                totalPages={Math.ceil(filteredRecords.length / pageSize) || 1}
+                totalItems={filteredRecords.length}
+                itemsLabel="refunds"
+                itemsPerPage={pageSize}
+                onPageChange={setCurrentPage}
+              />
+            </FinanceContentCard>
 
             {/* Side Details Panel */}
             {isSidePanelOpen && selectedRefund && (
@@ -886,17 +886,7 @@ export default function RefundsPage() {
                     </div>
                     <div className="flex justify-between items-center py-1">
                       <span className="text-slate-400 font-normal">Status</span>
-                      <span
-                        className={`inline-block px-2 py-0.5 rounded text-[11px] border ${
-                          selectedRefund.status === "Completed"
-                            ? "bg-green-50 text-green-700 border-green-200"
-                            : selectedRefund.status === "Pending"
-                            ? "bg-amber-50 text-amber-700 border-amber-200"
-                            : "bg-rose-50 text-rose-700 border-rose-200"
-                        }`}
-                      >
-                        {selectedRefund.status}
-                      </span>
+                      <FinanceStatusBadge status={selectedRefund.status} />
                     </div>
                   </div>
 

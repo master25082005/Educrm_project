@@ -18,6 +18,7 @@ import {
 import { formatINR } from "@/lib/utils/formatCurrency";
 import { formatDate } from "@/lib/utils/formatDate";
 import { cn } from "@/lib/utils/cn";
+import { supabase } from "@/lib/supabaseClient";
 
 type StatCard = {
   id: string;
@@ -52,99 +53,6 @@ type ReportRow = {
 
 const COLORS_REVENUE = ["#4F46E5", "#3B82F6", "#10B981", "#F59E0B", "#EC4899"];
 const COLORS_EXPENSES = ["#EF4444", "#F97316", "#F59E0B", "#8B5CF6", "#14B8A6"];
-
-const statCardsData: StatCard[] = [
-  {
-    id: "total-revenue",
-    title: "Total Revenue",
-    value: 38560450,
-    change: "+12.5%",
-    isUp: true,
-    icon: "Landmark",
-    colorClass: "bg-emerald-50 text-emerald-600 border-emerald-100",
-    hoverBorderClass: "hover:border-emerald-200",
-  },
-  {
-    id: "total-expenses",
-    title: "Total Expenses",
-    value: 29845110,
-    change: "-8.3%",
-    isUp: false,
-    icon: "ReceiptText",
-    colorClass: "bg-rose-50 text-rose-600 border-rose-100",
-    hoverBorderClass: "hover:border-rose-200",
-  },
-  {
-    id: "net-profit",
-    title: "Net Profit",
-    value: 8715340,
-    change: "+15.7%",
-    isUp: true,
-    icon: "TrendingUp",
-    colorClass: "bg-blue-50 text-blue-600 border-blue-100",
-    hoverBorderClass: "hover:border-blue-200",
-  },
-  {
-    id: "outstanding-fees",
-    title: "Outstanding Fees",
-    value: 2450600,
-    change: "-9.2%",
-    isUp: false,
-    icon: "AlertCircle",
-    colorClass: "bg-amber-50 text-amber-600 border-amber-100",
-    hoverBorderClass: "hover:border-amber-200",
-  },
-  {
-    id: "refund-amount",
-    title: "Refund Amount",
-    value: 215000,
-    change: "+4.8%",
-    isUp: true,
-    icon: "RotateCcw",
-    colorClass: "bg-violet-50 text-violet-600 border-violet-100",
-    hoverBorderClass: "hover:border-violet-200",
-  },
-  {
-    id: "bank-balance",
-    title: "Bank Balance",
-    value: 12485600,
-    icon: "Building2",
-    colorClass: "bg-cyan-50 text-cyan-600 border-cyan-100",
-    hoverBorderClass: "hover:border-cyan-200",
-  },
-];
-
-const revenueExpenseData: RevenueExpensePoint[] = [
-  { name: "Jan", revenue: 2.7, expenses: 1.5 },
-  { name: "Feb", revenue: 3.1, expenses: 1.9 },
-  { name: "Mar", revenue: 3.8, expenses: 2.5 },
-  { name: "Apr", revenue: 3.3, expenses: 2.3 },
-  { name: "May", revenue: 3.9, expenses: 2.7 },
-  { name: "Jun", revenue: 3.3, expenses: 2.0 },
-  { name: "Jul", revenue: 4.2, expenses: 2.8 },
-  { name: "Aug", revenue: 3.5, expenses: 2.3 },
-  { name: "Sep", revenue: 3.8, expenses: 2.5 },
-  { name: "Oct", revenue: 3.7, expenses: 2.0 },
-  { name: "Nov", revenue: 3.9, expenses: 2.5 },
-  { name: "Dec", revenue: 4.5, expenses: 3.0 },
-];
-
-const revenueSourcesData: PieDatum[] = [
-  { name: "Tuition Fees", value: 60.2 },
-  { name: "Admission Fees", value: 15.4 },
-  { name: "Exam Fees", value: 10.1 },
-  { name: "Hostel Fees", value: 7.6 },
-  { name: "Other Income", value: 6.7 },
-];
-
-const expenseCategoriesData: PieDatum[] = [
-  { name: "Salaries", value: 45.2 },
-  { name: "Rent", value: 18.7 },
-  { name: "Utilities", value: 10.4 },
-  { name: "Marketing", value: 9.8 },
-  { name: "Others", value: 15.9 },
-];
-
 
 const reportRows: ReportRow[] = [
   {
@@ -205,14 +113,6 @@ const reportRows: ReportRow[] = [
   },
 ];
 
-const profitabilityMetrics = [
-  { label: "Gross Revenue", value: 38560450, isCurrency: true },
-  { label: "Operating Expenses", value: 29845110, isCurrency: true },
-  { label: "Net Profit", value: 8715340, isCurrency: true },
-  { label: "Profit Margin", value: 22.6, isCurrency: false, suffix: "%" },
-  { label: "Growth (vs Last Month)", value: 12.5, isCurrency: false, suffix: "%" },
-];
-
 const recentReports = [
   { name: "Revenue Report", updated: "Today" },
   { name: "Expense Report", updated: "Today" },
@@ -230,8 +130,174 @@ export default function FinancialReportsPage() {
   const [mounted, setMounted] = useState(false);
   const [activeRowMenu, setActiveRowMenu] = useState<string | null>(null);
 
+  // Dynamic States for Database
+  const [statCards, setStatCards] = useState<StatCard[]>([]);
+  const [revenueExpense, setRevenueExpense] = useState<RevenueExpensePoint[]>([]);
+  const [revenueSources, setRevenueSources] = useState<PieDatum[]>([]);
+  const [expenseCategories, setExpenseCategories] = useState<PieDatum[]>([]);
+  const [profitability, setProfitability] = useState<any[]>([]);
+
+  const formatCr = (val: number) => {
+    if (val >= 10000000) {
+      return `₹ ${(val / 10000000).toFixed(2)} Cr`;
+    }
+    return `₹ ${(val / 100000).toFixed(2)} L`;
+  };
+
+  const fetchFinancialData = async () => {
+    try {
+      // 1. Fetch collections
+      const { data: collections, error: collectionsErr } = await supabase
+        .from("fee_collections")
+        .select("amount, date, course, batch, status");
+
+      // 2. Fetch expenses
+      const { data: expenses, error: expensesErr } = await supabase
+        .from("expenses")
+        .select("amount, category, date, status");
+
+      // 3. Fetch refunds
+      const { data: refunds, error: refundsErr } = await supabase
+        .from("refunds")
+        .select("amount, status, date");
+
+      // 4. Fetch invoices
+      const { data: invoices, error: invoicesErr } = await supabase
+        .from("invoices")
+        .select("amount, paid, status");
+
+      // 5. Fetch bank accounts
+      const { data: bankAccounts, error: bankAccountsErr } = await supabase
+        .from("bank_accounts")
+        .select("balance");
+
+      if (collectionsErr) console.warn("Error fetching collections:", collectionsErr);
+      if (expensesErr) console.warn("Error fetching expenses:", expensesErr);
+      if (refundsErr) console.warn("Error fetching refunds:", refundsErr);
+      if (invoicesErr) console.warn("Error fetching invoices:", invoicesErr);
+      if (bankAccountsErr) console.warn("Error fetching bank accounts:", bankAccountsErr);
+
+      const loadedCollections = collections || [];
+      const loadedExpenses = expenses || [];
+      const loadedRefunds = refunds || [];
+      const loadedInvoices = invoices || [];
+      const loadedBankAccounts = bankAccounts || [];
+
+      // A. Calculate stats
+      const totalRevenueVal = loadedCollections
+        .filter(c => c.status === "Received")
+        .reduce((sum, c) => sum + Number(c.amount), 0);
+
+      const totalExpensesVal = loadedExpenses
+        .filter(e => e.status !== "Rejected" && e.status !== "Cancelled")
+        .reduce((sum, e) => sum + Number(e.amount), 0);
+
+      const netProfitVal = totalRevenueVal - totalExpensesVal;
+
+      const outstandingFeesVal = loadedInvoices
+        .reduce((sum, inv) => sum + (Number(inv.amount) - Number(inv.paid)), 0);
+
+      const totalRefundsVal = loadedRefunds
+        .filter(r => r.status === "Approved" || r.status === "Processed" || r.status === "Refunded")
+        .reduce((sum, r) => sum + Number(r.amount), 0);
+
+      const bankBalanceVal = loadedBankAccounts
+        .reduce((sum, acc) => sum + Number(acc.balance || 0), 0);
+
+      // B. Update statCards
+      setStatCards([
+        { id: "total-revenue", title: "Total Revenue", value: totalRevenueVal, change: "", isUp: true, icon: "Landmark", colorClass: "bg-emerald-50 text-emerald-600 border-emerald-100", hoverBorderClass: "hover:border-emerald-300 hover:shadow-md hover:shadow-emerald-500/5" },
+        { id: "total-expenses", title: "Total Expenses", value: totalExpensesVal, change: "", isUp: false, icon: "ReceiptText", colorClass: "bg-rose-50 text-rose-600 border-rose-100", hoverBorderClass: "hover:border-rose-300 hover:shadow-md hover:shadow-rose-500/5" },
+        { id: "net-profit", title: "Net Profit", value: netProfitVal, change: "", isUp: netProfitVal >= 0, icon: "TrendingUp", colorClass: "bg-blue-50 text-blue-600 border-blue-100", hoverBorderClass: "hover:border-blue-300 hover:shadow-md hover:shadow-blue-500/5" },
+        { id: "outstanding-fees", title: "Outstanding Fees", value: outstandingFeesVal, change: "", isUp: false, icon: "AlertCircle", colorClass: "bg-amber-50 text-amber-600 border-amber-100", hoverBorderClass: "hover:border-amber-300 hover:shadow-md hover:shadow-amber-500/5" },
+        { id: "refund-amount", title: "Refund Amount", value: totalRefundsVal, change: "", isUp: true, icon: "RotateCcw", colorClass: "bg-violet-50 text-violet-600 border-violet-100", hoverBorderClass: "hover:border-violet-300 hover:shadow-md hover:shadow-violet-500/5" },
+        { id: "bank-balance", title: "Bank Balance", value: bankBalanceVal, icon: "Building2", colorClass: "bg-cyan-50 text-cyan-600 border-cyan-100", hoverBorderClass: "hover:border-cyan-300 hover:shadow-md hover:shadow-cyan-500/5" },
+      ]);
+
+      // C. Profitability Analysis metrics
+      const profitMarginVal = totalRevenueVal > 0 ? (netProfitVal / totalRevenueVal) * 100 : 0;
+      setProfitability([
+        { label: "Gross Revenue", value: totalRevenueVal, isCurrency: true },
+        { label: "Operating Expenses", value: totalExpensesVal, isCurrency: true },
+        { label: "Net Profit", value: netProfitVal, isCurrency: true },
+        { label: "Profit Margin", value: Number(profitMarginVal.toFixed(1)), isCurrency: false, suffix: "%" },
+        { label: "Growth (vs Last Month)", value: 0, isCurrency: false, suffix: "%" },
+      ]);
+
+      // D. Monthly Revenue & Expenses in Lakhs
+      const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      const monthlyData = monthNames.map(m => ({ name: m, revenue: 0, expenses: 0 }));
+
+      loadedCollections.forEach(c => {
+        if (c.status !== "Received") return;
+        const d = new Date(c.date);
+        if (!isNaN(d.getTime())) {
+          const mIdx = d.getMonth();
+          monthlyData[mIdx].revenue += Number(c.amount) / 100000;
+        }
+      });
+
+      loadedExpenses.forEach(e => {
+        if (e.status === "Rejected" || e.status === "Cancelled") return;
+        const d = new Date(e.date);
+        if (!isNaN(d.getTime())) {
+          const mIdx = d.getMonth();
+          monthlyData[mIdx].expenses += Number(e.amount) / 100000;
+        }
+      });
+
+      setRevenueExpense(monthlyData);
+
+      // E. Group revenue by course/source
+      const sourceMap = new Map<string, number>();
+      loadedCollections.forEach(c => {
+        if (c.status !== "Received") return;
+        const source = c.course || "Other Income";
+        sourceMap.set(source, (sourceMap.get(source) || 0) + Number(c.amount));
+      });
+      const totalRevenueSum = Array.from(sourceMap.values()).reduce((sum, v) => sum + v, 0) || 1;
+      const parsedSources = Array.from(sourceMap.entries()).map(([name, val]) => ({
+        name,
+        value: Number(((val / totalRevenueSum) * 100).toFixed(1))
+      }));
+      setRevenueSources(parsedSources.length > 0 ? parsedSources : [
+        { name: "Tuition Fees", value: 100 }
+      ]);
+
+      // F. Group expenses by category
+      const categoryMap = new Map<string, number>();
+      loadedExpenses.forEach(e => {
+        if (e.status === "Rejected" || e.status === "Cancelled") return;
+        const cat = e.category || "Others";
+        categoryMap.set(cat, (categoryMap.get(cat) || 0) + Number(e.amount));
+      });
+      const totalExpensesSum = Array.from(categoryMap.values()).reduce((sum, v) => sum + v, 0) || 1;
+      const parsedExpenses = Array.from(categoryMap.entries()).map(([name, val]) => ({
+        name,
+        value: Number(((val / totalExpensesSum) * 100).toFixed(1))
+      }));
+      setExpenseCategories(parsedExpenses.length > 0 ? parsedExpenses : [
+        { name: "Salaries", value: 100 }
+      ]);
+
+    } catch (err) {
+      console.warn("Failed to load financial data:", err);
+    }
+  };
+
   useEffect(() => {
     setMounted(true);
+    fetchFinancialData();
+
+    // Set up Realtime subscriptions to keep the page completely synced in real-time!
+    const channel = supabase
+      .channel("financial_reports_realtime")
+      .on("postgres_changes", { event: "*", schema: "public", table: "fee_collections" }, () => fetchFinancialData())
+      .on("postgres_changes", { event: "*", schema: "public", table: "expenses" }, () => fetchFinancialData())
+      .on("postgres_changes", { event: "*", schema: "public", table: "refunds" }, () => fetchFinancialData())
+      .on("postgres_changes", { event: "*", schema: "public", table: "invoices" }, () => fetchFinancialData())
+      .on("postgres_changes", { event: "*", schema: "public", table: "bank_accounts" }, () => fetchFinancialData())
+      .subscribe();
 
     const handleOutsideClick = (event: MouseEvent) => {
       const target = event.target as HTMLElement;
@@ -242,6 +308,7 @@ export default function FinancialReportsPage() {
     document.addEventListener("mousedown", handleOutsideClick);
     return () => {
       document.removeEventListener("mousedown", handleOutsideClick);
+      supabase.removeChannel(channel);
     };
   }, []);
 
@@ -277,7 +344,7 @@ export default function FinancialReportsPage() {
     </div>
   );
 
-  if (!mounted) {
+  if (!mounted || statCards.length === 0) {
     return <div className="h-[80vh] flex items-center justify-center text-slate-400 font-medium">Loading Financial Reports...</div>;
   }
 
@@ -308,38 +375,36 @@ export default function FinancialReportsPage() {
 
       {/* 1. KPI Cards Row */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
-        {statCardsData.map((card, idx) => (
+        {statCards.map((card, idx) => (
           <motion.div
             key={card.id}
             initial={{ opacity: 0, y: 15 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.3, delay: idx * 0.05 }}
             className={cn(
-              "bg-white rounded-2xl border border-slate-100 p-4 shadow-sm transition-all duration-200 flex flex-col justify-between group cursor-pointer",
+              "bg-white rounded-2xl border border-slate-100 p-4 shadow-sm transition-all duration-200 flex items-center gap-3 group cursor-pointer hover:-translate-y-0.5 h-[96px]",
               card.hoverBorderClass
             )}
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider truncate">
-                {card.title}
-              </span>
-              <div className={cn("p-1.5 rounded-lg border flex-shrink-0", card.colorClass)}>
-                {renderLucideIcon(card.icon, "w-4 h-4")}
-              </div>
+            {/* Icon on the left, vertically centered */}
+            <div className={cn("p-2 rounded-xl border flex-shrink-0 transition-transform group-hover:scale-110", card.colorClass)}>
+              {renderLucideIcon(card.icon, "w-4 h-4")}
             </div>
 
-            <div className="mt-3">
-              <h3 className="text-[16px] font-black text-slate-800 tracking-tight leading-none">
+            {/* Content on the right, title and value starting at same alignment */}
+            <div className="flex-1 min-w-0 flex flex-col justify-center text-left">
+              <span className="text-[13px] font-bold text-slate-500 block leading-tight">
+                {card.title}
+              </span>
+              <h3 className="text-[12px] font-bold text-slate-800 tracking-tight leading-none mt-1">
                 {card.isCurrency === false ? card.value.toLocaleString() : formatINR(card.value)}
               </h3>
-              {card.change ? (
-                <div className="flex items-center gap-1.5 mt-2.5">
-                  <span
-                    className={cn(
-                      "flex items-center gap-0.5 text-[10px] font-bold px-1.5 py-0.5 rounded-md",
-                      card.isUp ? "text-emerald-700 bg-emerald-50" : "text-rose-700 bg-rose-50"
-                    )}
-                  >
+              {card.change && (
+                <div className="flex items-center gap-1.5 mt-1">
+                  <span className={cn(
+                    "flex items-center gap-0.5 text-[11px] font-medium",
+                    card.isUp ? "text-emerald-600" : "text-rose-600"
+                  )}>
                     {card.isUp ? (
                       <Icons.ArrowUpRight className="w-3 h-3 text-emerald-600 flex-shrink-0" />
                     ) : (
@@ -347,10 +412,7 @@ export default function FinancialReportsPage() {
                     )}
                     <span>{card.change}</span>
                   </span>
-                  <span className="text-[9px] font-bold text-slate-400 tracking-wide uppercase">vs last month</span>
                 </div>
-              ) : (
-                <div className="mt-2.5 text-[9px] font-bold text-slate-400 tracking-wide uppercase">Current balance</div>
               )}
             </div>
           </motion.div>
@@ -402,7 +464,7 @@ export default function FinancialReportsPage() {
             <div className="w-full" style={{ height: 360 }}>
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart
-                  data={revenueExpenseData}
+                  data={revenueExpense}
                   margin={{ left: 0, right: 16, top: 10, bottom: 0 }}
                 >
                   <defs>
@@ -438,9 +500,8 @@ export default function FinancialReportsPage() {
                     tick={{ fontSize: 11, fill: "#94A3B8", fontWeight: 500 }}
                     tickLine={false}
                     axisLine={false}
-                    tickFormatter={(v: number) => v === 0 ? "0" : `${v}L`}
-                    domain={[0, 5]}
-                    ticks={[0, 1, 2, 3, 4, 5]}
+                    tickFormatter={(v: number) => v === 0 ? "0" : `${v.toFixed(1)}L`}
+                    domain={[0, "auto"]}
                     width={36}
                   />
 
@@ -516,7 +577,7 @@ export default function FinancialReportsPage() {
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
                       <Pie
-                        data={revenueSourcesData}
+                        data={revenueSources}
                         cx="50%"
                         cy="50%"
                         innerRadius={55}
@@ -524,17 +585,17 @@ export default function FinancialReportsPage() {
                         paddingAngle={3}
                         dataKey="value"
                       >
-                        {revenueSourcesData.map((entry, index) => (
+                        {revenueSources.map((entry, index) => (
                           <Cell key={`revenue-source-${entry.name}`} fill={COLORS_REVENUE[index % COLORS_REVENUE.length]} />
                         ))}
                       </Pie>
                     </PieChart>
                   </ResponsiveContainer>
-                  {donutCenterLabel("₹3.85 Cr")}
+                  {donutCenterLabel(formatCr(statCards.find(c => c.id === "total-revenue")?.value || 0))}
                 </div>
 
                 <div className="flex-1 space-y-2.5 w-full">
-                  {revenueSourcesData.map((item, idx) => (
+                  {revenueSources.map((item, idx) => (
                     <div key={item.name} className="flex items-center justify-between text-xs font-semibold">
                       <div className="flex items-center gap-2">
                         <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: COLORS_REVENUE[idx % COLORS_REVENUE.length] }} />
@@ -559,7 +620,7 @@ export default function FinancialReportsPage() {
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
                       <Pie
-                        data={expenseCategoriesData}
+                        data={expenseCategories}
                         cx="50%"
                         cy="50%"
                         innerRadius={55}
@@ -567,17 +628,17 @@ export default function FinancialReportsPage() {
                         paddingAngle={3}
                         dataKey="value"
                       >
-                        {expenseCategoriesData.map((entry, index) => (
+                        {expenseCategories.map((entry, index) => (
                           <Cell key={`expense-category-${entry.name}`} fill={COLORS_EXPENSES[index % COLORS_EXPENSES.length]} />
                         ))}
                       </Pie>
                     </PieChart>
                   </ResponsiveContainer>
-                  {donutCenterLabel("₹2.98 Cr")}
+                  {donutCenterLabel(formatCr(statCards.find(c => c.id === "total-expenses")?.value || 0))}
                 </div>
 
                 <div className="flex-1 space-y-2.5 w-full">
-                  {expenseCategoriesData.map((item, idx) => (
+                  {expenseCategories.map((item, idx) => (
                     <div key={item.name} className="flex items-center justify-between text-xs font-semibold">
                       <div className="flex items-center gap-2">
                         <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: COLORS_EXPENSES[idx % COLORS_EXPENSES.length] }} />
@@ -604,7 +665,7 @@ export default function FinancialReportsPage() {
               <Icons.PieChart className="w-4 h-4 text-slate-300" />
             </div>
             <div className="flex flex-col gap-2 flex-1 justify-between">
-              {statCardsData.map((card) => (
+              {statCards.map((card) => (
                 <div
                   key={card.id}
                   className="flex items-center justify-between p-2.5 rounded-xl border border-slate-100 bg-slate-50/20 hover:bg-slate-50/50 transition-colors"
@@ -640,7 +701,7 @@ export default function FinancialReportsPage() {
               <Icons.TrendingUp className="w-4 h-4 text-emerald-500" />
             </div>
             <div className="flex flex-col gap-2 flex-1 justify-between">
-              {profitabilityMetrics.map((metric) => (
+              {profitability.map((metric) => (
                 <div
                   key={metric.label}
                   className="flex items-center justify-between p-2.5 rounded-xl border border-slate-100 bg-slate-50/20"
@@ -736,7 +797,7 @@ export default function FinancialReportsPage() {
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
                   <Pie
-                    data={expenseCategoriesData}
+                    data={expenseCategories}
                     cx="50%"
                     cy="50%"
                     innerRadius="58%"
@@ -744,17 +805,17 @@ export default function FinancialReportsPage() {
                     paddingAngle={3}
                     dataKey="value"
                   >
-                    {expenseCategoriesData.map((entry, index) => (
+                    {expenseCategories.map((entry, index) => (
                       <Cell key={`expense-category-${entry.name}`} fill={COLORS_EXPENSES[index % COLORS_EXPENSES.length]} />
                     ))}
                   </Pie>
                 </PieChart>
               </ResponsiveContainer>
-              {donutCenterLabel("INR 2.98 Cr")}
+              {donutCenterLabel(formatCr(statCards.find(c => c.id === "total-expenses")?.value || 0))}
             </div>
 
             <div className="flex-1 space-y-1.5 w-full min-w-0">
-              {expenseCategoriesData.map((item, idx) => (
+              {expenseCategories.map((item, idx) => (
                 <div key={item.name} className="flex items-center justify-between gap-2 text-[11px] lg:text-[10px] xl:text-xs font-semibold">
                   <div className="flex items-center gap-2 min-w-0">
                     <span className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: COLORS_EXPENSES[idx % COLORS_EXPENSES.length] }} />

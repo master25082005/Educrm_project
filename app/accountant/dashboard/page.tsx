@@ -30,7 +30,7 @@ const quickActions = [
   { label: "Add Expense", icon: "TrendingDown", href: "/accountant/expenses", bg: "bg-rose-50 hover:bg-rose-100/80 text-rose-700 border-rose-100" },
   { label: "Bank", icon: "Activity", href: "/accountant/bank-accounts", bg: "bg-amber-50 hover:bg-amber-100/80 text-amber-700 border-amber-100" },
   { label: "Journal Entry", icon: "BookOpen", href: "/accountant/journal-entries", bg: "bg-teal-50 hover:bg-teal-100/80 text-teal-700 border-teal-100" },
-  { label: "Expense Category", icon: "Settings", href: "/accountant/general-settings", bg: "bg-indigo-50 hover:bg-indigo-100/80 text-indigo-700 border-indigo-100" },
+  { label: "Cash Book", icon: "Book", href: "/accountant/cash-book", bg: "bg-indigo-50 hover:bg-indigo-100/80 text-indigo-700 border-indigo-100" },
   { label: "Financial Report", icon: "Receipt", href: "/accountant/financial-reports", bg: "bg-pink-50 hover:bg-pink-100/80 text-pink-700 border-pink-100" },
 ];
 
@@ -41,12 +41,12 @@ export default function AccountantDashboardPage() {
 
   // Dashboard Dynamic States
   const [statCards, setStatCards] = useState<any[]>([
-    { id: "total-collection", title: "Total Collection", value: 0, change: "", isUp: true, icon: "Wallet", colorClass: "bg-emerald-50 text-emerald-600 border-emerald-100" },
-    { id: "total-expenses", title: "Total Expenses", value: 0, change: "", isUp: true, icon: "TrendingDown", colorClass: "bg-rose-50 text-rose-600 border-rose-100" },
-    { id: "total-income", title: "Total Income", value: 0, change: "", isUp: true, icon: "Coins", colorClass: "bg-blue-50 text-blue-650 border-blue-105" },
-    { id: "outstanding-fees", title: "Outstanding Fees", value: 0, change: "", isUp: false, icon: "HelpCircle", colorClass: "bg-amber-50 text-amber-600 border-amber-100" },
-    { id: "total-invoices", title: "Total Invoices", value: 0, isCurrency: false, change: "", isUp: true, icon: "Receipt", colorClass: "bg-violet-50 text-violet-600 border-violet-100" },
-    { id: "cash-in-hand", title: "Cash in Hand", value: 0, change: "", isUp: true, icon: "Activity", colorClass: "bg-cyan-50 text-cyan-600 border-cyan-100" },
+    { id: "total-collection", title: "Total Collection", value: 0, change: "", isUp: true, icon: "Wallet", colorClass: "bg-emerald-50 text-emerald-600 border-emerald-100", hoverClass: "hover:border-emerald-300 hover:shadow-md hover:shadow-emerald-500/5" },
+    { id: "total-expenses", title: "Total Expenses", value: 0, change: "", isUp: true, icon: "TrendingDown", colorClass: "bg-rose-50 text-rose-600 border-rose-100", hoverClass: "hover:border-rose-300 hover:shadow-md hover:shadow-rose-500/5" },
+    { id: "total-income", title: "Total Income", value: 0, change: "", isUp: true, icon: "Coins", colorClass: "bg-blue-50 text-blue-600 border-blue-100", hoverClass: "hover:border-blue-300 hover:shadow-md hover:shadow-blue-500/5" },
+    { id: "outstanding-fees", title: "Outstanding Fees", value: 0, change: "", isUp: false, icon: "HelpCircle", colorClass: "bg-amber-50 text-amber-600 border-amber-100", hoverClass: "hover:border-amber-300 hover:shadow-md hover:shadow-amber-500/5" },
+    { id: "total-invoices", title: "Total Invoices", value: 0, isCurrency: false, change: "", isUp: true, icon: "Receipt", colorClass: "bg-violet-50 text-violet-600 border-violet-100", hoverClass: "hover:border-violet-300 hover:shadow-md hover:shadow-violet-500/5" },
+    { id: "cash-in-hand", title: "Cash in Hand", value: 0, change: "", isUp: true, icon: "Activity", colorClass: "bg-cyan-50 text-cyan-600 border-cyan-100", hoverClass: "hover:border-cyan-300 hover:shadow-md hover:shadow-cyan-500/5" },
   ]);
 
   const [feeCollection, setFeeCollection] = useState<any[]>([]);
@@ -89,12 +89,12 @@ export default function AccountantDashboardPage() {
 
       // Update Stats Cards
       setStatCards([
-        { id: "total-collection", title: "Total Collection", value: totalCollection, change: "", isUp: true, icon: "Wallet", colorClass: "bg-emerald-50 text-emerald-600 border-emerald-100" },
-        { id: "total-expenses", title: "Total Expenses", value: totalExpenses, change: "", isUp: true, icon: "TrendingDown", colorClass: "bg-rose-50 text-rose-600 border-rose-100" },
-        { id: "total-income", title: "Total Income", value: totalIncome, change: "", isUp: true, icon: "Coins", colorClass: "bg-blue-50 text-blue-600 border-blue-100" },
-        { id: "outstanding-fees", title: "Outstanding Fees", value: outstandingFees, change: "", isUp: false, icon: "HelpCircle", colorClass: "bg-amber-50 text-amber-600 border-amber-100" },
-        { id: "total-invoices", title: "Total Invoices", value: totalInvoices, isCurrency: false, change: "", isUp: true, icon: "Receipt", colorClass: "bg-violet-50 text-violet-600 border-violet-100" },
-        { id: "cash-in-hand", title: "Cash in Hand", value: cashInHand, change: "", isUp: true, icon: "Activity", colorClass: "bg-cyan-50 text-cyan-600 border-cyan-100" },
+        { id: "total-collection", title: "Total Collection", value: totalCollection, change: "", isUp: true, icon: "Wallet", colorClass: "bg-emerald-50 text-emerald-600 border-emerald-100", hoverClass: "hover:border-emerald-300 hover:shadow-md hover:shadow-emerald-500/5" },
+        { id: "total-expenses", title: "Total Expenses", value: totalExpenses, change: "", isUp: true, icon: "TrendingDown", colorClass: "bg-rose-50 text-rose-600 border-rose-100", hoverClass: "hover:border-rose-300 hover:shadow-md hover:shadow-rose-500/5" },
+        { id: "total-income", title: "Total Income", value: totalIncome, change: "", isUp: true, icon: "Coins", colorClass: "bg-blue-50 text-blue-600 border-blue-100", hoverClass: "hover:border-blue-300 hover:shadow-md hover:shadow-blue-500/5" },
+        { id: "outstanding-fees", title: "Outstanding Fees", value: outstandingFees, change: "", isUp: false, icon: "HelpCircle", colorClass: "bg-amber-50 text-amber-600 border-amber-100", hoverClass: "hover:border-amber-300 hover:shadow-md hover:shadow-amber-500/5" },
+        { id: "total-invoices", title: "Total Invoices", value: totalInvoices, isCurrency: false, change: "", isUp: true, icon: "Receipt", colorClass: "bg-violet-50 text-violet-600 border-violet-100", hoverClass: "hover:border-violet-300 hover:shadow-md hover:shadow-violet-500/5" },
+        { id: "cash-in-hand", title: "Cash in Hand", value: cashInHand, change: "", isUp: true, icon: "Activity", colorClass: "bg-cyan-50 text-cyan-600 border-cyan-100", hoverClass: "hover:border-cyan-300 hover:shadow-md hover:shadow-cyan-500/5" },
       ]);
 
       // Fee collections trend (grouped by date)
@@ -198,7 +198,10 @@ export default function AccountantDashboardPage() {
             initial={{ opacity: 0, y: 15 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.3, delay: idx * 0.05 }}
-            className="bg-white rounded-2xl border border-slate-100 p-4 shadow-sm hover:shadow-md transition-all duration-200 flex items-center gap-3 group cursor-pointer hover:-translate-y-0.5 h-[96px]"
+            className={cn(
+              "bg-white rounded-2xl border border-slate-100 p-4 shadow-sm hover:shadow-md transition-all duration-200 flex items-center gap-3 group cursor-pointer hover:-translate-y-0.5 h-[96px]",
+              card.hoverClass
+            )}
           >
             {/* Icon on the left, vertically centered */}
             <div className={cn("p-2 rounded-xl border flex-shrink-0 transition-transform group-hover:scale-110", card.colorClass)}>

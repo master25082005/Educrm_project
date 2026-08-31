@@ -9,6 +9,7 @@ import { ROLES } from "@/config/roles";
 import { cn } from "@/lib/utils/cn";
 import { supabase } from "@/lib/supabase";
 import Sidebar from "@/components/layout/Sidebar";
+import { sidebarConfig } from "@/config/sidebarConfig";
 
 const roleTitles: { [key: string]: string } = {
   super_admin: "Super Admin Dashboard",
@@ -267,6 +268,11 @@ export default function RoleLayout({
   const matchedRole = rolesList.find((role) => pathname.startsWith(`/${role.replace(/_/g, "-")}`));
   const currentRole = matchedRole || (pathname.startsWith("/student") ? ROLES.ACADEMY_STUDENT : ROLES.ACCOUNTANT);
 
+  // Dynamic route for role's Settings page
+  const menuItems = sidebarConfig[currentRole] || [];
+  const settingsItem = menuItems.find((item) => item.label.toLowerCase().includes("settings"));
+  const settingsHref = settingsItem ? settingsItem.href : `/${currentRole.replace(/_/g, "-")}/general-settings`;
+
   const dashboardTitle = roleTitles[currentRole] || "Dashboard";
   
   const resolvedName = userProfile?.name || roleUsernames[currentRole]?.name || "User";
@@ -505,6 +511,16 @@ export default function RoleLayout({
                   >
                     <Icons.LogOut className="w-4 h-4 text-rose-500" />
                     Logout
+                  </button>
+                  <button
+                    onClick={() => {
+                      setShowUserDropdown(false);
+                      router.push(settingsHref);
+                    }}
+                    className="w-full text-left px-3.5 py-2.5 text-xs text-slate-700 hover:bg-slate-50 font-bold flex items-center gap-2 transition-colors cursor-pointer border-t border-slate-100"
+                  >
+                    <Icons.Settings className="w-4 h-4 text-slate-500" />
+                    Settings
                   </button>
                 </div>
               )}

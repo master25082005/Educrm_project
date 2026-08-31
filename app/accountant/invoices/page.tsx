@@ -25,6 +25,16 @@ import {
     Pencil,
     X
 } from "lucide-react";
+import {
+    FinancePageHeader,
+    FinanceSummaryCard,
+    FinanceContentCard,
+    FinanceTabs,
+    FinanceSearchBar,
+    FinanceStatusBadge,
+    FinanceActionButton,
+    FinancePagination
+} from "@/components/finance/FinanceComponents";
 
 // Local class name merger helper
 function cn(...classes: (string | boolean | undefined)[]) {
@@ -451,21 +461,12 @@ export default function InvoicesPage() {
     if (!isMounted) return null;
 
     return (
-        <div className="space-y-6 text-[#000000] font-sans">
+        <div className="space-y-4 font-sans text-left">
+            <FinancePageHeader title="Invoices" />
 
-            {/* --- HEADER --- */}
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                <div>
-                    <h1 className="text-2xl font-bold tracking-tight text-[#000000]">Invoices</h1>
-                </div>
-            </div>
-
-            {/* --- KPI SUMMARY METRICS ROW --- */}
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+            <div className="space-y-6">
+                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-6 gap-4">
                 {dynamicKpiData.map((kpi, idx) => {
-                    const IconComponent = kpi.icon;
-                    
-                    // Explicit hover borders matching the icon accents
                     let hoverBorderClass = "";
                     if (idx === 0) hoverBorderClass = "hover:border-blue-300 hover:shadow-md hover:shadow-blue-500/5";
                     else if (idx === 1) hoverBorderClass = "hover:border-emerald-300 hover:shadow-md hover:shadow-emerald-500/5";
@@ -473,90 +474,37 @@ export default function InvoicesPage() {
                     else if (idx === 3) hoverBorderClass = "hover:border-rose-300 hover:shadow-md hover:shadow-rose-500/5";
                     else if (idx === 4) hoverBorderClass = "hover:border-slate-300 hover:shadow-md hover:shadow-slate-500/5";
                     else if (idx === 5) hoverBorderClass = "hover:border-indigo-300 hover:shadow-md hover:shadow-indigo-500/5";
-                    
-                    return (
-                        <div
-                            key={idx}
-                            className={cn(
-                                "bg-white rounded-2xl border border-slate-100 p-4 shadow-sm transition-all duration-200 flex items-center gap-3 group cursor-pointer hover:-translate-y-0.5 h-[96px]",
-                                hoverBorderClass
-                            )}
-                        >
-                            {/* Icon on the left, vertically centered */}
-                            <div className={cn("p-2 rounded-xl border flex-shrink-0 transition-transform group-hover:scale-110", kpi.color)}>
-                                <IconComponent className="w-4 h-4" />
-                            </div>
 
-                            {/* Content on the right, title and value starting at same alignment */}
-                            <div className="flex-1 min-w-0 flex flex-col justify-center">
-                                <span className="text-[13px] font-bold text-slate-500 block leading-tight">
-                                    {kpi.label}
-                                </span>
-                                <h3 className="text-[12px] font-bold text-slate-800 tracking-tight leading-none mt-1">
-                                    {kpi.value}
-                                </h3>
-                                {kpi.change && (
-                                    <div className="flex items-center gap-1.5 mt-1.5">
-                                        <span className={cn(
-                                            "flex items-center gap-0.5 text-[11px] font-medium",
-                                            kpi.isUp ? "text-emerald-600" : "text-rose-600"
-                                        )}>
-                                            <span>{kpi.change}</span>
-                                        </span>
-                                    </div>
-                                )}
-                            </div>
-                        </div>
+                    return (
+                        <FinanceSummaryCard
+                            key={idx}
+                            label={kpi.label}
+                            value={kpi.value}
+                            icon={kpi.icon}
+                            color={kpi.color}
+                            hoverBorderClass={hoverBorderClass}
+                            change={kpi.change}
+                            isUp={kpi.isUp}
+                        />
                     );
                 })}
             </div>
 
             {/* --- CONTENT LAYOUT CONTAINER SPLIT --- */}
             <div className="flex flex-col lg:flex-row gap-6 items-start">
-
-                {/* Primary View Table Container */}
-                <div className={cn(
-                    "bg-white border border-slate-100 rounded-xl shadow-sm overflow-hidden transition-all duration-300",
-                    isSidePanelOpen ? "w-full lg:w-2/3" : "w-full"
-                )}>
+                <FinanceContentCard isSidePanelOpen={isSidePanelOpen}>
                     {/* Sub-tab Selection Ribbon & Search Bar / Export Row */}
                     <div className="border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between px-4 gap-4 py-1.5 bg-slate-50/10">
-                        <div className="flex items-center gap-1 overflow-x-auto scrollbar-none pt-1">
-                            {["All Invoices", "Paid", "Pending", "Overdue", "Cancelled"].map((tab) => {
-                                const isSelected = activeTab === tab;
-                                return (
-                                    <button
-                                        key={tab}
-                                        onClick={() => setActiveTab(tab)}
-                                        className={`pb-2 px-3 text-[12px] font-semibold border-b-2 whitespace-nowrap transition-colors ${isSelected ? "border-indigo-600 text-indigo-600 font-bold" : "border-transparent text-slate-400 hover:text-slate-600"
-                                            }`}
-                                    >
-                                        {tab}
-                                    </button>
-                                );
-                            })}
-                        </div>
+                        <FinanceTabs
+                            tabs={["All Invoices", "Paid", "Pending", "Overdue", "Cancelled"]}
+                            activeTab={activeTab}
+                            setActiveTab={setActiveTab}
+                        />
 
                         {/* Search Bar & Export Button on the Right */}
                         <div className="flex items-center gap-2 mb-1 sm:mb-0 shrink-0">
-                            <div className="relative w-44 sm:w-60">
-                                <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
-                                <input
-                                    type="text"
-                                    placeholder="Search..."
-                                    value={searchQuery}
-                                    onChange={(e) => setSearchQuery(e.target.value)}
-                                    className="w-full pl-9 pr-4 py-1.5 border border-slate-200 rounded-lg text-[12px] font-medium focus:outline-none focus:ring-1 focus:ring-indigo-500 bg-white"
-                                />
-                            </div>
-                            
-                            <button
-                                onClick={handleExportPDF}
-                                className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[12px] font-semibold transition shrink-0"
-                            >
-                                <Download className="w-3.5 h-3.5" />
-                                <span>Export</span>
-                            </button>
+                            <FinanceSearchBar value={searchQuery} onChange={setSearchQuery} />
+                            <FinanceActionButton label="Export" onClick={handleExportPDF} icon={Download} />
                         </div>
                     </div>
 
@@ -617,9 +565,7 @@ export default function InvoicesPage() {
                                             </div>
                                         </td>
                                         <td className="p-3">
-                                            <span className={`px-2 py-0.5 rounded text-[12px] font-semibold border ${getStatusClass(row.status)}`}>
-                                                {row.status}
-                                            </span>
+                                            <FinanceStatusBadge status={row.status} />
                                         </td>
                                         <td className="p-3">
                                             <div className="flex items-center justify-center">
@@ -642,17 +588,15 @@ export default function InvoicesPage() {
                     </div>
 
                     {/* Table Footer Pagination */}
-                    <div className="p-4 border-t border-slate-100 flex items-center justify-between flex-wrap gap-3">
-                        <div className="text-[12px] font-medium text-slate-500">
-                            Showing <span className="font-semibold text-slate-800">1 to {filteredInvoices.length}</span> of {filteredInvoices.length} invoices
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                            <button className="p-1.5 border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-400"><ChevronLeft className="w-4 h-4" /></button>
-                            <button className="px-3 py-1 bg-indigo-600 text-white rounded-lg text-[12px] font-semibold">1</button>
-                            <button className="p-1.5 border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-400"><ChevronRight className="w-4 h-4" /></button>
-                        </div>
-                    </div>
-                </div>
+                    <FinancePagination
+                        currentPage={1}
+                        totalPages={1}
+                        totalItems={filteredInvoices.length}
+                        itemsLabel="invoices"
+                        itemsPerPage={filteredInvoices.length || 10}
+                        onPageChange={() => {}}
+                    />
+                </FinanceContentCard>
 
                 {/* Side Details Panel */}
                 {isSidePanelOpen && selectedInvoice && (
@@ -714,9 +658,7 @@ export default function InvoicesPage() {
                                 </div>
                                 <div className="flex justify-between items-center py-1">
                                     <span className="text-slate-400 font-normal">Status</span>
-                                    <span className={`px-2 py-0.5 rounded text-[11px] border ${getStatusClass(selectedInvoice.status)}`}>
-                                        {selectedInvoice.status}
-                                    </span>
+                                    <FinanceStatusBadge status={selectedInvoice.status} />
                                 </div>
                             </div>
 
@@ -750,6 +692,7 @@ export default function InvoicesPage() {
                         </div>
                     </div>
                 )}
+            </div>
             </div>
 
             {/* Edit Modal */}

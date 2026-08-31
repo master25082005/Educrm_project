@@ -9,6 +9,16 @@ import React, { useState, useMemo, useRef, useEffect } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabaseClient";
 import {
+  FinancePageHeader,
+  FinanceSummaryCard,
+  FinanceContentCard,
+  FinanceTabs,
+  FinanceSearchBar,
+  FinanceStatusBadge,
+  FinanceActionButton,
+  FinancePagination
+} from "@/components/finance/FinanceComponents";
+import {
   Shield,
   Plus,
   Search,
@@ -1114,7 +1124,7 @@ export default function BankAccountsPage() {
   };
 
   return (
-    <div className="p-6 space-y-6">
+    <div className="space-y-4 font-sans text-left">
       {/* Toast Banner */}
       {showToast && (
         <div className="fixed top-20 right-6 bg-slate-900/90 text-white backdrop-blur-md px-4 py-3 rounded-2xl flex items-center gap-2.5 shadow-2xl border border-slate-700/50 z-50 animate-bounce animate-duration-1000">
@@ -1127,30 +1137,12 @@ export default function BankAccountsPage() {
       {/* 1. DASHBOARD VIEW                                    */}
       {/* ---------------------------------------------------- */}
       {view === "dashboard" && (
-        <>
-          {/* Breadcrumb & Title Header */}
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div>
-              <div className="flex items-center gap-1.5 text-slate-400 text-[11px] font-semibold">
-                <Link href="/accountant/dashboard" className="hover:text-slate-600">Dashboard</Link>
-                <span>&gt;</span>
-                <span className="text-slate-400">Finance</span>
-                <span>&gt;</span>
-                <span className="text-slate-600 font-bold">Bank Accounts</span>
-              </div>
-              <h1 className="text-2xl font-black text-slate-800 tracking-tight font-sora mt-2">Bank Accounts</h1>
-              <p className="text-[12px] text-slate-400 font-semibold mt-1">
-                Manage all bank accounts used in your organization.
-              </p>
-            </div>
-
-            
-          </div>
+        <div className="space-y-6">
+          <FinancePageHeader title="Bank Accounts" />
 
           {/* --- KPI SUMMARY METRICS ROW --- */}
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-6 gap-4">
             {dynamicKpiData.map((kpi, idx) => {
-              const IconComponent = kpi.icon;
               let hoverBorderClass = "";
               if (idx === 0) hoverBorderClass = "hover:border-indigo-300 hover:shadow-md hover:shadow-indigo-500/5";
               else if (idx === 1) hoverBorderClass = "hover:border-emerald-300 hover:shadow-md hover:shadow-emerald-500/5";
@@ -1158,94 +1150,45 @@ export default function BankAccountsPage() {
               else if (idx === 3) hoverBorderClass = "hover:border-amber-300 hover:shadow-md hover:shadow-amber-500/5";
               else if (idx === 4) hoverBorderClass = "hover:border-rose-300 hover:shadow-md hover:shadow-rose-500/5";
               else if (idx === 5) hoverBorderClass = "hover:border-blue-300 hover:shadow-md hover:shadow-blue-500/5";
-              
+
               return (
-                <div
+                <FinanceSummaryCard
                   key={idx}
-                  className={cn(
-                    "bg-white rounded-2xl border border-slate-100 p-4 shadow-sm transition-all duration-200 flex items-center gap-3 group cursor-pointer hover:-translate-y-0.5 h-[96px]",
-                    hoverBorderClass
-                  )}
-                >
-                  <div className={cn("p-2 rounded-xl border flex-shrink-0 transition-transform group-hover:scale-110", kpi.color)}>
-                    <IconComponent className="w-4 h-4" />
-                  </div>
-                  <div className="flex-1 min-w-0 flex flex-col justify-center text-left">
-                    <span className="text-[13px] font-bold text-slate-500 block leading-tight">
-                      {kpi.label}
-                    </span>
-                    <h3 className="text-[12px] font-bold text-slate-800 tracking-tight leading-none mt-1">
-                      {kpi.value}
-                    </h3>
-                    {kpi.change && (
-                      <div className="flex items-center gap-1.5 mt-1.5">
-                        <span className={cn(
-                          "flex items-center gap-0.5 text-[11px] font-medium",
-                          kpi.isUp ? "text-emerald-600" : "text-rose-600"
-                        )}>
-                          <span>{kpi.change}</span>
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                </div>
+                  label={kpi.label}
+                  value={kpi.value}
+                  icon={kpi.icon}
+                  color={kpi.color}
+                  hoverBorderClass={hoverBorderClass}
+                  change={kpi.change}
+                  isUp={kpi.isUp}
+                />
               );
             })}
           </div>
 
           {/* --- CONTENT LAYOUT CONTAINER SPLIT --- */}
           <div className="flex flex-col lg:flex-row gap-6 items-start mt-6">
-            
-            {/* Primary View Table Container */}
-            <div className={cn(
-              "bg-white border border-slate-100 rounded-xl shadow-sm overflow-hidden transition-all duration-300 flex flex-col",
-              isSidePanelOpen && selectedAccount ? "w-full lg:w-2/3" : "w-full"
-            )}>
-              
+                        {/* Primary View Table Container */}
+            <FinanceContentCard isSidePanelOpen={isSidePanelOpen && !!selectedAccount}>
               {/* Ribbon Header tabs and Search bar */}
               <div className="border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between px-4 gap-4 py-1.5 bg-slate-50/10">
-                <div className="flex items-center gap-1 overflow-x-auto scrollbar-none pt-1">
-                  {["All Accounts", "Active", "Inactive", "Overdrawn"].map((tab) => {
-                    const isSelected = activeTab === (tab === "Active" ? "Active" : tab === "Inactive" ? "Inactive" : tab === "Overdrawn" ? "Overdrawn" : "All Accounts");
-                    return (
-                      <button
-                        key={tab}
-                        onClick={() => {
-                          setActiveTab(tab === "Active" ? "Active" : tab === "Inactive" ? "Inactive" : tab === "Overdrawn" ? "Overdrawn" : "All Accounts");
-                          setCurrentPage(1);
-                        }}
-                        className={`pb-2 px-3 text-[12px] font-semibold border-b-2 whitespace-nowrap transition-colors ${
-                          isSelected ? "border-indigo-600 text-indigo-600 font-bold" : "border-transparent text-slate-400 hover:text-slate-600"
-                        }`}
-                      >
-                        {tab}
-                      </button>
-                    );
-                  })}
-                </div>
+                <FinanceTabs
+                  tabs={["All Accounts", "Active", "Inactive", "Overdrawn"]}
+                  activeTab={activeTab === "Active" ? "Active" : activeTab === "Inactive" ? "Inactive" : activeTab === "Overdrawn" ? "Overdrawn" : "All Accounts"}
+                  setActiveTab={(tab) => {
+                    setActiveTab(tab);
+                    setCurrentPage(1);
+                  }}
+                />
 
                 <div className="flex items-center gap-2 mb-1 sm:mb-0 shrink-0">
-                  <div className="relative w-44 sm:w-60">
-                    <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
-                    <input
-                      type="text"
-                      placeholder="Search accounts..."
-                      value={searchQuery}
-                      onChange={(e) => {
-                        setSearchQuery(e.target.value);
-                        setCurrentPage(1);
-                      }}
-                      className="w-full pl-9 pr-4 py-1.5 border border-slate-200 rounded-lg text-[12px] font-medium focus:outline-none focus:ring-1 focus:ring-indigo-500 bg-white"
-                    />
-                  </div>
+                  <FinanceSearchBar value={searchQuery} onChange={(s) => { setSearchQuery(s); setCurrentPage(1); }} placeholder="Search accounts..." />
                   
-                  <button
+                  <FinanceActionButton
+                    label="Add Bank Account"
                     onClick={handleOpenAdd}
-                    className="flex items-center gap-1 px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[12px] font-semibold transition shrink-0 cursor-pointer shadow-sm shadow-indigo-600/10"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add Bank Account</span>
-                  </button>
+                    icon={Plus}
+                  />
                 </div>
               </div>
 
@@ -1304,17 +1247,7 @@ export default function BankAccountsPage() {
                             ₹ {acc.balance.toLocaleString("en-IN")}
                           </td>
                           <td className="p-3">
-                            <span
-                              className={`inline-block px-2 py-0.5 rounded text-[11px] border ${
-                                acc.status === "Active"
-                                  ? "bg-green-50 text-green-700 border-green-200"
-                                  : acc.status === "Inactive"
-                                  ? "bg-slate-100 text-slate-500 border border-slate-200"
-                                  : "bg-rose-50 text-rose-700 border-rose-200"
-                              }`}
-                            >
-                              {acc.status}
-                            </span>
+                            <FinanceStatusBadge status={acc.status} />
                           </td>
                           <td className="p-3">
                             <div>
@@ -1347,31 +1280,15 @@ export default function BankAccountsPage() {
               </div>
 
               {/* Table Footer Pagination */}
-              <div className="p-4 border-t border-slate-100 flex items-center justify-between flex-wrap gap-3 mt-auto">
-                <div className="text-[12px] font-medium text-slate-500">
-                  Showing <span className="font-semibold text-slate-800">1 to {filteredAccounts.length}</span> of {filteredAccounts.length} accounts
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    disabled={currentPage === 1}
-                    onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
-                    className="p-1.5 border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-400 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-                  <button className="px-3 py-1 bg-indigo-600 text-white rounded-lg text-[12px] font-semibold">
-                    {currentPage}
-                  </button>
-                  <button
-                    disabled={currentPage * pageSize >= filteredAccounts.length}
-                    onClick={() => setCurrentPage((prev) => prev + 1)}
-                    className="p-1.5 border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-400 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            </div>
+              <FinancePagination
+                currentPage={currentPage}
+                totalPages={totalPages}
+                totalItems={filteredAccounts.length}
+                itemsLabel="accounts"
+                itemsPerPage={pageSize}
+                onPageChange={setCurrentPage}
+              />
+            </FinanceContentCard>
 
             {/* Side Details Panel */}
             {isSidePanelOpen && selectedAccount && (
@@ -1429,17 +1346,7 @@ export default function BankAccountsPage() {
                     </div>
                     <div className="flex justify-between items-center py-1">
                       <span className="text-slate-400 font-normal">Status</span>
-                      <span
-                        className={`inline-block px-2 py-0.5 rounded text-[11px] border ${
-                          selectedAccount.status === "Active"
-                            ? "bg-green-50 text-green-700 border-green-200"
-                            : selectedAccount.status === "Inactive"
-                            ? "bg-slate-100 text-slate-500 border-slate-200"
-                            : "bg-rose-50 text-rose-700 border-rose-200"
-                        }`}
-                      >
-                        {selectedAccount.status}
-                      </span>
+                      <FinanceStatusBadge status={selectedAccount.status} />
                     </div>
                   </div>
 
@@ -1483,7 +1390,7 @@ export default function BankAccountsPage() {
               </div>
             )}
           </div>
-        </>
+        </div>
       )}
 
       {/* ---------------------------------------------------- */}

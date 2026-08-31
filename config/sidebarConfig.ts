@@ -36,8 +36,6 @@ export const sidebarConfig: Record<string, SidebarItem[]> = {
     { label: "Analytics Dashboard", href: "/institution-owner/analytics-dashboard", icon: "PieChart", section: "ANALYTICS" },
     { label: "Internship", href: "/institution-owner/internship", icon: "Briefcase", section: "CAREER SERVICES" },
     { label: "Placement", href: "/institution-owner/placement", icon: "Building2", section: "CAREER SERVICES" },
-    { label: "Users & Roles", href: "/institution-owner/users-roles", icon: "Shield", section: "SETTINGS" },
-    { label: "General Settings", href: "/institution-owner/general-settings", icon: "Settings", section: "SETTINGS" },
   ],
   [ROLES.INSTITUTION_ADMIN]: [
     { label: "Dashboard", href: "/institution-admin/dashboard", icon: "LayoutDashboard", section: "ADMISSIONS" },
@@ -64,8 +62,6 @@ export const sidebarConfig: Record<string, SidebarItem[]> = {
     { label: "SMS Campaigns", href: "/institution-admin/sms-campaigns", icon: "Smartphone", section: "COMMUNICATION" },
     { label: "WhatsApp", href: "/institution-admin/whatsapp", icon: "MessagesSquare", section: "COMMUNICATION" },
     { label: "Reports & Analytics", href: "/institution-admin/reports-analytics", icon: "BarChart2", section: "REPORTS" },
-    { label: "Users & Roles", href: "/institution-admin/users-roles", icon: "Shield", section: "SETTINGS" },
-    { label: "General Settings", href: "/institution-admin/general-settings", icon: "Settings", section: "SETTINGS" },
   ],
   [ROLES.BRANCH_MANAGER]: [
     { label: "Dashboard", href: "/branch-manager/dashboard", icon: "LayoutDashboard", section: "ADMISSIONS" },
@@ -119,12 +115,8 @@ export const sidebarConfig: Record<string, SidebarItem[]> = {
     { label: "Cash Book", href: "/accountant/cash-book", icon: "BookOpen", section: "FINANCE" },
     { label: "Journal Entries", href: "/accountant/journal-entries", icon: "ScrollText", section: "FINANCE" },
     { label: "Financial Reports", href: "/accountant/financial-reports", icon: "BarChart2", section: "REPORTS" },
-    { label: "Expense Reports", href: "/accountant/expense-reports", icon: "TrendingDown", section: "REPORTS" },
-    { label: "Income Reports", href: "/accountant/income-reports", icon: "TrendingUp", section: "REPORTS" },
     { label: "Tax Reports", href: "/accountant/tax-reports", icon: "FileText", section: "REPORTS" },
     { label: "Messages", href: "/accountant/messages", icon: "MessageCircle", section: "COMMUNICATION" },
-    { label: "General Settings", href: "/accountant/general-settings", icon: "Settings", section: "SETTINGS" },
-    { label: "Users & Roles", href: "/accountant/users-roles", icon: "Shield", section: "SETTINGS" },
   ],
   [ROLES.TELECALLER]: [
     { label: "Dashboard", href: "/telecaller/dashboard", icon: "LayoutDashboard", section: "LEADS & CALLS" },

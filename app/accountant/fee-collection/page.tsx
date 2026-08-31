@@ -27,6 +27,16 @@ import {
   Download,
   X
 } from "lucide-react";
+import {
+  FinancePageHeader,
+  FinanceSummaryCard,
+  FinanceContentCard,
+  FinanceTabs,
+  FinanceSearchBar,
+  FinanceStatusBadge,
+  FinanceActionButton,
+  FinancePagination
+} from "@/components/finance/FinanceComponents";
 
 // Local class merger helper
 function cn(...classes: (string | boolean | undefined)[]) {
@@ -44,6 +54,8 @@ const kpiData = [
 ];
 
 interface FeeTransaction {
+  dbId: number;
+  transactionType: string;
   receipt: string;
   name: string;
   id: string;
@@ -69,30 +81,49 @@ export default function FeeCollectionPage() {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editData, setEditData] = useState<FeeTransaction | null>(null);
 
+  // Pagination State
+  const [currentPage, setCurrentPage] = useState(1);
+  const itemsPerPage = 10;
+
   const fetchTransactions = async () => {
     try {
       const { data, error } = await supabase
-        .from("fee_collections")
+        .from("fee_transactions")
         .select("*")
         .order("created_at", { ascending: false });
       if (error) {
-        console.warn("Could not fetch fee collections from Supabase:", error.message);
+        console.warn("Could not fetch fee transactions from Supabase:", error.message);
         return;
       }
       if (data) {
-        const mapped = data.map((item: any) => ({
-          receipt: item.receipt,
-          name: item.name,
-          id: item.student_id,
-          course: item.course,
-          batch: item.batch,
-          invoice: item.invoice,
-          mode: item.mode,
-          amount: `₹${Number(item.amount).toLocaleString("en-IN")}`,
-          date: item.date,
-          time: item.time,
-          status: item.status
-        }));
+        const mapped = data.map((item: any) => {
+          const courseBatchParts = item.course_batch ? item.course_batch.split(" / ") : ["", ""];
+          const course = courseBatchParts[0] || "";
+          const batch = courseBatchParts[1] || "";
+          
+          let dateStr = item.payment_date || "";
+          let timeStr = "";
+          if (item.created_at) {
+            const dt = new Date(item.created_at);
+            timeStr = dt.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true });
+          }
+
+          return {
+            dbId: item.id,
+            transactionType: item.transaction_type,
+            receipt: `TXN-${String(item.id).padStart(4, "0")}`,
+            name: item.student_name,
+            id: `STU-${String(item.id).padStart(4, "0")}`,
+            course,
+            batch,
+            invoice: item.invoice_no,
+            mode: item.payment_mode,
+            amount: `₹${Number(item.amount).toLocaleString("en-IN")}`,
+            date: dateStr,
+            time: timeStr,
+            status: item.status
+          };
+        });
         setTransactions(mapped);
       }
     } catch (err) {
@@ -102,7 +133,27 @@ export default function FeeCollectionPage() {
 
   useEffect(() => {
     fetchTransactions();
+
+    const channel = supabase
+      .channel("fee_transactions_realtime")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "fee_transactions" },
+        () => {
+          fetchTransactions();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
   }, []);
+
+  // Reset pagination on filter change
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [activeTab, searchQuery]);
 
   // Real-time calculations based on active transactions
   const parseAmount = (amtStr: string) => {
@@ -110,7 +161,7 @@ export default function FeeCollectionPage() {
   };
 
   const receivedSum = transactions
-    .filter(tx => tx.status === "Received")
+    .filter(tx => tx.status === "Received" && tx.transactionType !== "Refund")
     .reduce((sum, tx) => sum + parseAmount(tx.amount), 0);
 
   const pendingSum = transactions
@@ -137,7 +188,9 @@ export default function FeeCollectionPage() {
 
   const filteredTransactions = transactions.filter((tx) => {
     // 1. Tab Filter
-    if (activeTab !== "All Transactions") {
+    if (activeTab === "Refunds") {
+      if (tx.transactionType !== "Refund" && tx.status !== "Refunded") return false;
+    } else if (activeTab !== "All Transactions") {
       if (tx.status !== activeTab) return false;
     }
     
@@ -151,11 +204,18 @@ export default function FeeCollectionPage() {
       const matchBatch = tx.batch.toLowerCase().includes(q);
       const matchMode = tx.mode.toLowerCase().includes(q);
       const matchReceipt = tx.receipt.toLowerCase().includes(q);
-      return matchName || matchId || matchInvoice || matchCourse || matchBatch || matchMode || matchReceipt;
+      const matchStatus = tx.status.toLowerCase().includes(q);
+      return matchName || matchId || matchInvoice || matchCourse || matchBatch || matchMode || matchReceipt || matchStatus;
     }
     
     return true;
   });
+
+  const totalPages = Math.ceil(filteredTransactions.length / itemsPerPage);
+  const paginatedTransactions = filteredTransactions.slice(
+    (currentPage - 1) * itemsPerPage,
+    currentPage * itemsPerPage
+  );
 
   // Close dropdown on click outside
   // Handlers
@@ -169,20 +229,18 @@ export default function FeeCollectionPage() {
     setIsEditModalOpen(true);
   };
 
-  const handleDeleteLead = async (receipt: string) => {
-    if (window.confirm(`Are you sure you want to delete transaction ${receipt}?`)) {
+  const handleDeleteLead = async (dbId: number) => {
+    if (window.confirm("Are you sure you want to delete this transaction?")) {
       try {
         const { error } = await supabase
-          .from("fee_collections")
+          .from("fee_transactions")
           .delete()
-          .eq("receipt", receipt);
+          .eq("id", dbId);
         if (error) {
           alert(`Failed to delete transaction: ${error.message}`);
         } else {
-          fetchTransactions();
-          if (selectedTransaction?.receipt === receipt) {
-            setIsSidePanelOpen(false);
-          }
+          setIsSidePanelOpen(false);
+          // Let Realtime channel update the state
         }
       } catch (err) {
         console.error("Error deleting transaction:", err);
@@ -218,30 +276,28 @@ Time         : ${row.time}
 
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (editData) {
+    if (editData && editData.dbId) {
       try {
         const numericAmount = parseFloat(editData.amount.replace(/[^0-9.]/g, "")) || 0;
+        const course_batch = `${editData.course} / ${editData.batch}`;
         const { error } = await supabase
-          .from("fee_collections")
+          .from("fee_transactions")
           .update({
-            name: editData.name,
-            student_id: editData.id,
-            course: editData.course,
-            batch: editData.batch,
-            invoice: editData.invoice,
-            mode: editData.mode,
+            student_name: editData.name,
+            course_batch,
+            invoice_no: editData.invoice,
+            payment_mode: editData.mode,
             amount: numericAmount,
             status: editData.status,
-            date: editData.date,
-            time: editData.time
+            payment_date: editData.date
           })
-          .eq("receipt", editData.receipt);
+          .eq("id", editData.dbId);
         if (error) {
           alert(`Failed to save changes: ${error.message}`);
         } else {
           setIsEditModalOpen(false);
-          fetchTransactions();
-          if (selectedTransaction && selectedTransaction.receipt === editData.receipt) {
+          // Let Realtime channel update the state
+          if (selectedTransaction && selectedTransaction.dbId === editData.dbId) {
             setSelectedTransaction(editData);
           }
         }
@@ -337,21 +393,12 @@ Time         : ${row.time}
   if (!isMounted) return null;
 
   return (
-    <div className="space-y-6 text-[#000000] font-sans">
-
-      {/* --- HEADER --- */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#000000] font-sans">Fee Collection</h1>
-        </div>
-      </div>
+    <div className="space-y-4 font-sans text-left">
+      <FinancePageHeader title="Fee Collection" />
 
       {/* --- KPI SUMMARY METRICS ROW --- */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-6 gap-4">
         {dynamicKpiData.map((kpi, idx) => {
-          const IconComponent = kpi.icon;
-          
-          // Explicit hover borders matching the icon accents
           let hoverBorderClass = "";
           if (idx === 0) hoverBorderClass = "hover:border-emerald-300 hover:shadow-md hover:shadow-emerald-500/5";
           else if (idx === 1) hoverBorderClass = "hover:border-indigo-300 hover:shadow-md hover:shadow-indigo-500/5";
@@ -359,95 +406,37 @@ Time         : ${row.time}
           else if (idx === 3) hoverBorderClass = "hover:border-rose-300 hover:shadow-md hover:shadow-rose-500/5";
           else if (idx === 4) hoverBorderClass = "hover:border-purple-300 hover:shadow-md hover:shadow-purple-500/5";
           else if (idx === 5) hoverBorderClass = "hover:border-cyan-300 hover:shadow-md hover:shadow-cyan-500/5";
-          
-          return (
-            <div
-              key={idx}
-              className={cn(
-                "bg-white rounded-2xl border border-slate-100 p-4 shadow-sm transition-all duration-200 flex items-center gap-3 group cursor-pointer hover:-translate-y-0.5 h-[96px]",
-                hoverBorderClass
-              )}
-            >
-              {/* Icon on the left, vertically centered */}
-              <div className={cn("p-2 rounded-xl border flex-shrink-0 transition-transform group-hover:scale-110", kpi.color)}>
-                <IconComponent className="w-4 h-4" />
-              </div>
 
-              {/* Content on the right, title and value starting at same alignment */}
-              <div className="flex-1 min-w-0 flex flex-col justify-center">
-                <span className="text-[13px] font-bold text-slate-500 block leading-tight">
-                  {kpi.label}
-                </span>
-                <h3 className="text-[12px] font-bold text-slate-800 tracking-tight leading-none mt-1">
-                  {kpi.value}
-                </h3>
-                {kpi.change && (
-                  <div className="flex items-center gap-1.5 mt-1.5">
-                    <span className={cn(
-                      "flex items-center gap-0.5 text-[11px] font-medium",
-                      kpi.isUp ? "text-emerald-600" : "text-rose-600"
-                    )}>
-                      {kpi.isUp ? (
-                        <ArrowUpRight className="w-3 h-3 text-emerald-600 flex-shrink-0" />
-                      ) : (
-                        <ArrowDownRight className="w-3 h-3 text-rose-600 flex-shrink-0" />
-                      )}
-                      <span>{kpi.change}</span>
-                    </span>
-                  </div>
-                )}
-              </div>
-            </div>
+          return (
+            <FinanceSummaryCard
+              key={idx}
+              label={kpi.label}
+              value={kpi.value}
+              icon={kpi.icon}
+              color={kpi.color}
+              hoverBorderClass={hoverBorderClass}
+              change={kpi.change}
+              isUp={kpi.isUp}
+            />
           );
         })}
       </div>
 
       {/* --- CONTENT LAYOUT CONTAINER SPLIT --- */}
       <div className="flex flex-col lg:flex-row gap-6 items-start">
-
-        {/* Primary View Table Container */}
-        <div className={cn(
-          "bg-white border border-slate-100 rounded-xl shadow-sm overflow-hidden transition-all duration-300",
-          isSidePanelOpen ? "w-full lg:w-2/3" : "w-full"
-        )}>
+        <FinanceContentCard isSidePanelOpen={isSidePanelOpen}>
           {/* Sub-tab Selection Ribbon & Search Bar / Export Row */}
           <div className="border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between px-4 gap-4 py-1.5 bg-slate-50/10">
-            <div className="flex items-center gap-1 overflow-x-auto scrollbar-none pt-1">
-              {["All Transactions", "Received", "Pending", "Overdue", "Refunds"].map((tab) => {
-                const isSelected = activeTab === tab;
-                return (
-                  <button
-                    key={tab}
-                    onClick={() => setActiveTab(tab)}
-                    className={`pb-2 px-3 text-[12px] font-semibold border-b-2 whitespace-nowrap transition-colors ${isSelected ? "border-indigo-650 text-indigo-650 font-bold" : "border-transparent text-slate-400 hover:text-slate-600"
-                      }`}
-                  >
-                    {tab}
-                  </button>
-                );
-              })}
-            </div>
+            <FinanceTabs
+              tabs={["All Transactions", "Received", "Pending", "Overdue", "Refunds"]}
+              activeTab={activeTab}
+              setActiveTab={setActiveTab}
+            />
 
             {/* Search Bar & Export Button on the Right */}
             <div className="flex items-center gap-2 mb-1 sm:mb-0 shrink-0">
-              <div className="relative w-44 sm:w-60">
-                <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
-                <input
-                  type="text"
-                  placeholder="Search..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-9 pr-4 py-1.5 border border-slate-200 rounded-lg text-[12px] font-medium focus:outline-none focus:ring-1 focus:ring-indigo-500 bg-white"
-                />
-              </div>
-              
-              <button
-                onClick={handleExportPDF}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[12px] font-semibold transition shrink-0"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Export</span>
-              </button>
+              <FinanceSearchBar value={searchQuery} onChange={setSearchQuery} />
+              <FinanceActionButton label="Export" onClick={handleExportPDF} icon={Download} />
             </div>
           </div>
 
@@ -470,7 +459,7 @@ Time         : ${row.time}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-[12px] font-semibold">
-                {filteredTransactions.map((row) => (
+                {paginatedTransactions.map((row) => (
                   <tr 
                     key={row.receipt} 
                     onClick={() => {
@@ -507,9 +496,7 @@ Time         : ${row.time}
                       </div>
                     </td>
                     <td className="p-3">
-                      <span className={`px-2 py-0.5 rounded text-[12px] font-semibold border ${getStatusClass(row.status)}`}>
-                        {row.status}
-                      </span>
+                      <FinanceStatusBadge status={row.status} />
                     </td>
                     <td className="p-3">
                       <div className="flex items-center justify-center">
@@ -532,17 +519,15 @@ Time         : ${row.time}
           </div>
 
           {/* Table Footer Pagination */}
-          <div className="p-4 border-t border-slate-100 flex items-center justify-between flex-wrap gap-3">
-            <div className="text-[12px] font-medium text-slate-500">
-              Showing <span className="font-semibold text-slate-800">1 to {filteredTransactions.length}</span> of {filteredTransactions.length} transactions
-            </div>
-            <div className="flex items-center gap-1.5">
-              <button className="p-1.5 border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-400"><ChevronLeft className="w-4 h-4" /></button>
-              <button className="px-3 py-1 bg-indigo-600 text-white rounded-lg text-[12px] font-semibold">1</button>
-              <button className="p-1.5 border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-400"><ChevronRight className="w-4 h-4" /></button>
-            </div>
-          </div>
-        </div>
+          <FinancePagination
+            currentPage={currentPage}
+            totalPages={totalPages}
+            totalItems={filteredTransactions.length}
+            itemsLabel="transactions"
+            itemsPerPage={itemsPerPage}
+            onPageChange={setCurrentPage}
+          />
+        </FinanceContentCard>
 
         {/* Side Details Panel */}
         {isSidePanelOpen && selectedTransaction && (
@@ -630,7 +615,7 @@ Time         : ${row.time}
                 <button
                   type="button"
                   onClick={() => {
-                    handleDeleteLead(selectedTransaction.receipt);
+                    handleDeleteLead(selectedTransaction.dbId);
                   }}
                   className="flex items-center justify-center p-2 border border-slate-200 text-slate-500 hover:text-rose-600 hover:bg-slate-50 rounded-lg transition"
                 >
