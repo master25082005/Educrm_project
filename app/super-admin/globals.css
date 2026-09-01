@@ -2,6 +2,7 @@
 
 
 :root {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --color-primary: #4F46E5;
   --color-primary-light: rgba(79, 70, 229, 0.1);
   --color-border: #e2e8f0;
@@ -17,6 +18,31 @@
   --kpi-icon-container-size: 34px;
   --kpi-icon-size: 18px;
   --kpi-icon-inner-size: 18px;
+}
+
+/* Force Inter font family globally across all Super Admin elements */
+*,
+*::before,
+*::after,
+input,
+textarea,
+select,
+button,
+table,
+th,
+td,
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+p,
+span,
+div,
+label,
+a {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
 
 /* Layout styles */
@@ -44,7 +70,7 @@
 }
 
 .page-title {
-  font-family: 'Sora', sans-serif !important;
+  font-family: 'Inter', sans-serif !important;
   font-size: 1.25rem; /* 20px */
   font-weight: 800;
   color: #1e1b4b;
@@ -187,7 +213,7 @@
 }
 
 .compact-card-title {
-  font-family: 'Sora', sans-serif !important;
+  font-family: 'Inter', sans-serif !important;
   font-size: 0.75rem; /* 12px */
   font-weight: 800;
   color: #1e1b4b;

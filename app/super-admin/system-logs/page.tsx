@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
+import Link from 'next/link';
+import EduSelect from '@/components/ui/EduSelect';
 import {
   Search,
   Download,
@@ -8,8 +10,6 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ChevronsLeft,
-  ChevronsRight,
   Users,
   Database,
   Shield,
@@ -20,7 +20,8 @@ import {
   Settings,
   FileText,
   ArrowUpDown,
-  Info
+  Filter,
+  Check
 } from 'lucide-react';
 
 // Log type definition
@@ -200,11 +201,11 @@ const getModuleIcon = (module: string) => {
     case 'Plans & Billing':
       return <CreditCard className={`${className} text-amber-500`} />;
     case 'Security':
-      return <Shield className={`${className} text-red-500`} />;
+      return <Shield className={`${className} text-rose-500`} />;
     case 'Courses':
       return <BookOpen className={`${className} text-cyan-500`} />;
     default:
-      return <Database className={`${className} text-gray-500`} />;
+      return <Database className={`${className} text-slate-500`} />;
   }
 };
 
@@ -212,21 +213,18 @@ const getModuleIcon = (module: string) => {
 const getActionStatusDetails = (action: string) => {
   switch (action) {
     case 'Created':
-      return { dotColor: 'bg-emerald-500', textColor: 'text-emerald-600 font-semibold' };
     case 'Resolved':
-      return { dotColor: 'bg-emerald-500', textColor: 'text-emerald-600 font-semibold' };
+      return { dotColor: 'bg-emerald-500', textColor: 'text-emerald-700 font-bold' };
     case 'Updated':
-      return { dotColor: 'bg-blue-500', textColor: 'text-blue-600 font-semibold' };
     case 'Backup':
-      return { dotColor: 'bg-blue-500', textColor: 'text-blue-600 font-semibold' };
     case 'System Event':
-      return { dotColor: 'bg-blue-500', textColor: 'text-blue-600 font-semibold' };
+      return { dotColor: 'bg-blue-500', textColor: 'text-blue-700 font-bold' };
     case 'Deleted':
-      return { dotColor: 'bg-orange-500', textColor: 'text-orange-600 font-semibold' };
+      return { dotColor: 'bg-amber-500', textColor: 'text-amber-700 font-bold' };
     case 'Failed Login':
-      return { dotColor: 'bg-red-500', textColor: 'text-red-600 font-semibold' };
+      return { dotColor: 'bg-rose-500', textColor: 'text-rose-700 font-bold' };
     default:
-      return { dotColor: 'bg-gray-500', textColor: 'text-gray-600 font-semibold' };
+      return { dotColor: 'bg-slate-400', textColor: 'text-slate-700 font-bold' };
   }
 };
 
@@ -234,13 +232,13 @@ const getActionStatusDetails = (action: string) => {
 const getLogLevelBadgeStyles = (level: string) => {
   switch (level) {
     case 'Info':
-      return 'text-blue-600';
+      return 'bg-blue-50 text-blue-700 border-blue-200';
     case 'Warning':
-      return 'text-amber-600';
+      return 'bg-amber-50 text-amber-700 border-amber-200';
     case 'Error':
-      return 'text-red-600';
+      return 'bg-rose-50 text-rose-700 border-rose-200';
     default:
-      return 'text-gray-600';
+      return 'bg-slate-100 text-slate-700 border-slate-200';
   }
 };
 
@@ -256,20 +254,44 @@ const getUserAvatarUrl = (user: string) => {
   return `https://ui-avatars.com/api/?name=${encodeURIComponent(user)}&background=6366f1&color=fff&size=40`;
 };
 
+// ─── MAIN SYSTEM LOGS PAGE COMPONENT ──────────────────────────────────────────
 export default function SystemLogsPage() {
   const [search, setSearch] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
+  // Filter States
+  const [moduleFilter, setModuleFilter] = useState('all');
+  const [logLevelFilter, setLogLevelFilter] = useState('all');
+  const [tempModuleFilter, setTempModuleFilter] = useState('all');
+  const [tempLogLevelFilter, setTempLogLevelFilter] = useState('all');
+  const [showFilterPanel, setShowFilterPanel] = useState(false);
+
   // Filtered logs
   const filteredLogs = useMemo(() => {
     return mockLogs.filter(log => {
-      const matchSearch = log.details.toLowerCase().includes(search.toLowerCase()) ||
-                         log.user.toLowerCase().includes(search.toLowerCase()) ||
-                         log.module.toLowerCase().includes(search.toLowerCase());
-      return matchSearch;
+      // 1. Search Query
+      if (search) {
+        const searchLower = search.toLowerCase();
+        const matchesSearch =
+          log.details.toLowerCase().includes(searchLower) ||
+          log.user.toLowerCase().includes(searchLower) ||
+          log.userEmail.toLowerCase().includes(searchLower) ||
+          log.module.toLowerCase().includes(searchLower) ||
+          log.action.toLowerCase().includes(searchLower) ||
+          log.ipAddress.includes(searchLower);
+        if (!matchesSearch) return false;
+      }
+
+      // 2. Module Filter
+      if (moduleFilter !== 'all' && log.module !== moduleFilter) return false;
+
+      // 3. Log Level Filter
+      if (logLevelFilter !== 'all' && log.logLevel !== logLevelFilter) return false;
+
+      return true;
     });
-  }, [search]);
+  }, [search, moduleFilter, logLevelFilter]);
 
   const paginatedLogs = useMemo(() => {
     const start = (currentPage - 1) * pageSize;
@@ -281,233 +303,358 @@ export default function SystemLogsPage() {
   const startRecord = filteredLogs.length === 0 ? 0 : (currentPage - 1) * pageSize + 1;
   const endRecord = Math.min(currentPage * pageSize, filteredLogs.length);
 
-  return (
-    <div className="h-screen w-full bg-gray-50 flex flex-col overflow-hidden text-gray-700">
-      {/* Header */}
-      <div className="bg-white border-b border-gray-200 px-5 py-3 flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-violet-50 text-violet-600 border border-violet-100 shrink-0">
-            <FileText className="h-5 w-5" />
-          </div>
-          <div className="min-w-0">
-            <h1 className="text-[18px] font-bold text-gray-900 leading-tight">System Logs</h1>
-            <p className="text-xs text-gray-500 leading-none mt-1">View system activity logs and track all important events.</p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            className="inline-flex items-center justify-center gap-1.5 h-9 rounded-lg border border-gray-200 bg-white px-4 text-xs font-semibold text-gray-700 hover:bg-gray-50 hover:text-gray-900 transition shadow-xs cursor-pointer"
-          >
-            <Download className="h-4 w-4 text-gray-500" />
-            Export Logs
-          </button>
-          <button
-            type="button"
-            className="inline-flex items-center justify-center gap-1.5 h-9 rounded-lg bg-violet-600 px-4 text-xs font-semibold text-white hover:bg-violet-700 transition shadow-xs cursor-pointer"
-          >
-            <Trash2 className="h-4 w-4 text-white" />
-            Clear Logs
-          </button>
-        </div>
-      </div>
+  const handleExport = () => {
+    window.alert("System logs exported successfully!");
+  };
 
-      {/* Search Bar */}
-      <div className="px-5 pt-2 pb-1 shrink-0">
-        <section className="rounded-lg border border-gray-200 bg-white p-2 shadow-xs h-12 flex items-center">
-          <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" />
+  const handleClearLogs = () => {
+    if (confirm("Are you sure you want to clear system logs?")) {
+      window.alert("System logs cleared.");
+    }
+  };
+
+  return (
+    <div className="flex-grow flex flex-col bg-slate-50/40 relative font-sans min-h-screen">
+      <div className="flex-grow p-4 md:p-6 flex flex-col space-y-4 w-full max-w-7xl mx-auto">
+        
+        {/* ── 1. Page Header (No background card) ───────────────────────── */}
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 py-1 text-left">
+          <div className="flex-1 min-w-0">
+            <nav aria-label="Breadcrumb" className="flex items-center gap-1 mb-1.5 flex-wrap">
+              <div className="flex items-center text-[10px] font-bold">
+                <Link href="/super-admin/dashboard" className="text-[#613AF5] hover:text-[#4f2de8] transition-colors">
+                  Dashboard
+                </Link>
+              </div>
+              <ChevronRight className="w-3 h-3 text-[#94A3B8] mx-0.5" />
+              <span className="text-[10px] font-bold text-[#64748B]">System Logs</span>
+            </nav>
+            <h1 className="text-[20px] font-black text-[#07104d] tracking-tight leading-none">
+              System Logs
+            </h1>
+            <p className="text-[12px] font-semibold text-[#64748B] mt-1.5">
+              View system activity logs and track all important events.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 flex-shrink-0 self-end md:self-center">
+            <button
+              type="button"
+              onClick={handleExport}
+              className="h-9 px-4 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 rounded-xl text-[12px] font-semibold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
+            >
+              <Download className="w-3.5 h-3.5 text-slate-500" />
+              Export Logs
+            </button>
+            <button
+              type="button"
+              onClick={handleClearLogs}
+              className="h-9 px-4 bg-[#613AF5] hover:bg-[#4f2de8] text-white font-semibold rounded-xl text-[12px] shadow-sm hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center justify-center cursor-pointer gap-1.5"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Clear Logs
+            </button>
+          </div>
+        </div>
+
+        {/* ── 2. Search & Filter Bar ─────────────────────────────────────── */}
+        <div className="bg-white border border-slate-200/85 rounded-2xl p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shadow-sm flex-shrink-0 relative">
+          <div className="relative flex-1 min-w-[200px]">
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
             <input
               type="text"
               placeholder="Search by user, module, action or details..."
               value={search}
               onChange={(e) => { setSearch(e.target.value); setCurrentPage(1); }}
-              className="w-full rounded bg-white py-1.5 pl-8 pr-3 text-[11px] text-gray-700 placeholder-gray-400 border border-gray-200 outline-none transition focus:border-violet-400 h-8"
+              className="w-full h-9 bg-white border border-slate-200 rounded-lg pl-10 pr-3 text-[13px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] transition-colors font-medium"
             />
           </div>
-        </section>
-      </div>
 
-      {/* Table Container */}
-      <div className="px-4 py-1.5 shrink-0 flex flex-col">
-        <div className="border border-gray-200 rounded-lg bg-white overflow-hidden flex flex-col shadow-xs">
-          <div className="max-h-[440px] overflow-y-auto overflow-x-hidden">
-            <table className="w-full text-[11px] text-gray-600 border-collapse">
-              <thead className="sticky top-0 bg-white z-10">
-                <tr className="text-gray-400 font-bold uppercase tracking-wider text-[9px]">
-                  <th style={{ width: "15%" }} className="py-2.5 px-3 text-left font-bold border-b border-gray-200 bg-white select-none cursor-pointer hover:text-gray-600">
+          <div className="flex items-center gap-3 justify-between sm:justify-end">
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  if (!showFilterPanel) {
+                    setTempModuleFilter(moduleFilter);
+                    setTempLogLevelFilter(logLevelFilter);
+                  }
+                  setShowFilterPanel(!showFilterPanel);
+                }}
+                className={`h-9 px-3 border rounded-lg text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors ${
+                  showFilterPanel
+                    ? "bg-violet-50 text-[#613AF5] border-[#613AF5]/20"
+                    : "bg-white hover:bg-slate-50 text-[#613AF5] border-slate-200"
+                }`}
+              >
+                <Filter className="w-3.5 h-3.5 text-slate-400" /> Filter
+              </button>
+
+              {/* Filter Popover Dropdown */}
+              {showFilterPanel && (
+                <div className="absolute right-0 mt-2 bg-white border border-slate-200 rounded-2xl p-5 shadow-xl w-72 z-[100] space-y-4 animate-in fade-in slide-in-from-top-2 duration-150 text-left">
+                  <h4 className="text-[13px] font-bold text-slate-800 border-b border-slate-100 pb-2">
+                    Filter System Logs
+                  </h4>
+
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
+                      Module
+                    </label>
+                    <EduSelect
+                      value={tempModuleFilter}
+                      onChange={(val) => setTempModuleFilter(val)}
+                      placeholder="All Modules"
+                      options={[
+                        { value: "all", label: "All Modules" },
+                        { value: "Users", label: "Users" },
+                        { value: "Institutes", label: "Institutes" },
+                        { value: "Support Tickets", label: "Support Tickets" },
+                        { value: "Subscriptions", label: "Subscriptions" },
+                        { value: "System", label: "System" },
+                        { value: "Security", label: "Security" },
+                        { value: "Courses", label: "Courses" },
+                      ]}
+                      className="w-full"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
+                      Log Level
+                    </label>
+                    <EduSelect
+                      value={tempLogLevelFilter}
+                      onChange={(val) => setTempLogLevelFilter(val)}
+                      placeholder="All Log Levels"
+                      options={[
+                        { value: "all", label: "All Levels" },
+                        { value: "Info", label: "Info" },
+                        { value: "Warning", label: "Warning" },
+                        { value: "Error", label: "Error" },
+                        { value: "Debug", label: "Debug" },
+                      ]}
+                      className="w-full"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between pt-3 border-t border-slate-100 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTempModuleFilter("all");
+                        setTempLogLevelFilter("all");
+                        setModuleFilter("all");
+                        setLogLevelFilter("all");
+                        setShowFilterPanel(false);
+                      }}
+                      className="px-3 py-2 text-slate-500 hover:text-rose-600 font-semibold text-[12px] hover:underline cursor-pointer"
+                    >
+                      Clear Filters
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setModuleFilter(tempModuleFilter);
+                        setLogLevelFilter(tempLogLevelFilter);
+                        setShowFilterPanel(false);
+                      }}
+                      className="bg-[#613AF5] hover:bg-[#4f2de8] text-white font-bold text-[12px] px-3.5 py-2 rounded-xl shadow-sm transition-colors cursor-pointer"
+                    >
+                      Apply Filters
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="flex-shrink-0 bg-violet-50 text-[#613AF5] border border-[#613AF5]/20 rounded-lg px-3 h-9 flex items-center justify-center font-semibold text-[12px]">
+              {totalMockCount.toLocaleString()} Logs
+            </div>
+          </div>
+        </div>
+
+        {/* ── 3. System Logs Table Card ──────────────────────────────────── */}
+        <div className="bg-white border border-slate-200/80 rounded-2xl flex flex-col shadow-sm overflow-hidden">
+          <div className="overflow-x-auto w-full">
+            <table className="w-full text-left border-collapse min-w-[1000px]">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500 uppercase text-[11px] font-semibold tracking-wide bg-[#F8FAFC]">
+                  <th className="py-2.5 px-4 rounded-tl-2xl min-w-[170px]">
                     <div className="flex items-center gap-1">
                       Date &amp; Time
-                      <ArrowUpDown className="h-3 w-3 text-gray-300" />
+                      <ArrowUpDown className="h-3 w-3 text-slate-400" />
                     </div>
                   </th>
-                  <th style={{ width: "15%" }} className="py-2.5 px-3 text-left font-bold border-b border-gray-200 bg-white select-none cursor-pointer hover:text-gray-600">
+                  <th className="py-2.5 px-4 min-w-[180px]">
                     <div className="flex items-center gap-1">
                       User
-                      <ArrowUpDown className="h-3 w-3 text-gray-300" />
+                      <ArrowUpDown className="h-3 w-3 text-slate-400" />
                     </div>
                   </th>
-                  <th style={{ width: "12%" }} className="py-2.5 px-3 text-left font-bold border-b border-gray-200 bg-white">Module</th>
-                  <th style={{ width: "10%" }} className="py-2.5 px-3 text-left font-bold border-b border-gray-200 bg-white">Action</th>
-                  <th style={{ width: "28%" }} className="py-2.5 px-3 text-left font-bold border-b border-gray-200 bg-white">Details</th>
-                  <th style={{ width: "12%" }} className="py-2.5 px-3 text-left font-bold border-b border-gray-200 bg-white">IP Address</th>
-                  <th style={{ width: "8%" }} className="py-2.5 px-3 text-right font-bold border-b border-gray-200 bg-white">Log Level</th>
+                  <th className="py-2.5 px-4 min-w-[130px]">Module</th>
+                  <th className="py-2.5 px-4 min-w-[120px]">Action</th>
+                  <th className="py-2.5 px-4 min-w-[260px]">Details</th>
+                  <th className="py-2.5 px-4 min-w-[120px]">IP Address</th>
+                  <th className="py-2.5 px-4 text-right min-w-[100px] rounded-tr-2xl">Log Level</th>
                 </tr>
               </thead>
-              <tbody>
-                {paginatedLogs.map((log, index) => {
-                  const avatarUrl = getUserAvatarUrl(log.user);
-                  const actionDetails = getActionStatusDetails(log.action);
-                  return (
-                    <tr key={log.id} className={`${index % 2 === 0 ? 'bg-white' : 'bg-slate-50/40'} hover:bg-slate-50 transition-colors`}>
-                      {/* Date & Time */}
-                      <td className="py-2.5 px-3 text-gray-500 font-medium whitespace-nowrap border-b border-gray-100 text-[11px]">{log.timestamp}</td>
+              <tbody className="divide-y divide-slate-100">
+                {paginatedLogs.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
+                      No system logs match your search.
+                    </td>
+                  </tr>
+                ) : (
+                  paginatedLogs.map((log) => {
+                    const avatarUrl = getUserAvatarUrl(log.user);
+                    const actionDetails = getActionStatusDetails(log.action);
+                    return (
+                      <tr key={log.id} className="hover:bg-[#F8FAFC] transition-colors duration-150 text-[12px]">
+                        {/* Date & Time */}
+                        <td className="py-3 px-4 text-slate-600 font-medium whitespace-nowrap">
+                          {log.timestamp}
+                        </td>
 
-                      {/* User */}
-                      <td className="py-2.5 px-3 border-b border-gray-100">
-                        <div className="flex items-center gap-2">
-                          {avatarUrl ? (
-                            <img
-                              src={avatarUrl}
-                              alt={log.user}
-                              className="h-7 w-7 rounded-full object-cover border border-gray-100 shrink-0"
-                            />
-                          ) : (
-                            <div className="h-7 w-7 rounded-full bg-slate-100 flex items-center justify-center border border-slate-200 shrink-0">
-                              <Settings className="h-3.5 w-3.5 text-slate-500" />
+                        {/* User */}
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {avatarUrl ? (
+                              <img
+                                src={avatarUrl}
+                                alt={log.user}
+                                className="h-7 w-7 rounded-full object-cover border border-slate-200 shrink-0"
+                              />
+                            ) : (
+                              <div className="h-7 w-7 rounded-full bg-slate-100 flex items-center justify-center border border-slate-200 shrink-0 text-slate-500">
+                                <Settings className="h-3.5 w-3.5" />
+                              </div>
+                            )}
+                            <div className="min-w-0 flex flex-col">
+                              <strong className="text-slate-800 text-[12px] leading-tight truncate">
+                                {log.user}
+                              </strong>
+                              <span className="text-[10px] text-slate-400 leading-tight font-medium truncate">
+                                {log.userEmail}
+                              </span>
                             </div>
-                          )}
-                          <div className="min-w-0 flex flex-col">
-                            <span className="text-gray-900 font-bold text-[11px] leading-tight truncate">{log.user}</span>
-                            <span className="text-gray-400 text-[10px] leading-tight truncate">{log.userEmail}</span>
                           </div>
-                        </div>
-                      </td>
+                        </td>
 
-                      {/* Module */}
-                      <td className="py-2.5 px-3 border-b border-gray-100">
-                        <div className="flex items-center gap-1.5">
-                          {getModuleIcon(log.module)}
-                          <span className="text-gray-700 font-medium text-[11px]">{log.module}</span>
-                        </div>
-                      </td>
+                        {/* Module */}
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-1.5">
+                            {getModuleIcon(log.module)}
+                            <span className="text-slate-800 font-semibold text-[12px]">{log.module}</span>
+                          </div>
+                        </td>
 
-                      {/* Action */}
-                      <td className="py-2.5 px-3 border-b border-gray-100">
-                        <div className="flex items-center gap-1.5">
-                          <span className={`h-2 w-2 rounded-full shrink-0 ${actionDetails.dotColor}`} />
-                          <span className={`text-[11px] ${actionDetails.textColor}`}>
-                            {log.action}
+                        {/* Action */}
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-1.5">
+                            <span className={`h-2 w-2 rounded-full shrink-0 ${actionDetails.dotColor}`} />
+                            <span className={`text-[12px] ${actionDetails.textColor}`}>
+                              {log.action}
+                            </span>
+                          </div>
+                        </td>
+
+                        {/* Details */}
+                        <td className="py-3 px-4 text-slate-600 font-medium truncate max-w-[280px]" title={log.details}>
+                          {log.details}
+                        </td>
+
+                        {/* IP Address */}
+                        <td className="py-3 px-4 text-slate-500 font-mono text-[11px] whitespace-nowrap">
+                          {log.ipAddress}
+                        </td>
+
+                        {/* Log Level */}
+                        <td className="py-3 px-4 text-right">
+                          <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${getLogLevelBadgeStyles(log.logLevel)}`}>
+                            {log.logLevel}
                           </span>
-                        </div>
-                      </td>
-
-                      {/* Details */}
-                      <td className="py-2.5 px-3 text-gray-600 font-medium border-b border-gray-100 truncate max-w-[280px] text-[11px]" title={log.details}>
-                        {log.details}
-                      </td>
-
-                      {/* IP Address */}
-                      <td className="py-2.5 px-3 text-gray-500 font-mono text-[11px] whitespace-nowrap border-b border-gray-100">{log.ipAddress}</td>
-
-                      {/* Log Level */}
-                      <td className="py-2.5 px-3 text-right border-b border-gray-100">
-                        <span className={`text-[11px] font-bold ${getLogLevelBadgeStyles(log.logLevel)}`}>
-                          {log.logLevel}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
               </tbody>
             </table>
           </div>
 
-          {/* Pagination Footer */}
-          <div className="bg-white border-t border-gray-200 px-4 py-2.5 flex items-center justify-between shrink-0">
-            <div className="text-[11px] text-gray-400 font-medium">
+          {/* ── 4. Pagination Footer ────────────────────────────────────────── */}
+          <div className="flex items-center justify-between px-4 py-2.5 border-t border-slate-100 bg-[#F8FAFC] rounded-b-2xl flex-shrink-0 flex-wrap gap-2">
+            <span className="text-[12px] font-semibold text-slate-500">
               Showing {startRecord} to {endRecord} of {totalMockCount.toLocaleString()} logs
-            </div>
+            </span>
 
             <div className="flex items-center gap-1.5">
               <button
+                type="button"
                 disabled={currentPage === 1}
                 onClick={() => setCurrentPage(1)}
-                className="flex h-7 w-7 items-center justify-center rounded border border-gray-200 bg-white text-gray-400 hover:bg-violet-50 hover:text-violet-600 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed text-[11px] font-bold"
+                className="p-1.5 border border-slate-200 bg-white rounded-xl hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors shadow-xs"
               >
-                «
-              </button>
-              <button
-                disabled={currentPage === 1}
-                onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
-                className="flex h-7 w-7 items-center justify-center rounded border border-gray-200 bg-white text-gray-400 hover:bg-violet-50 hover:text-violet-600 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed text-[11px] font-bold"
-              >
-                ‹
+                <ChevronLeft className="w-4 h-4 text-slate-600" />
               </button>
 
               {/* Page numbers: 1 2 3 4 ... 125 */}
               {[1, 2, 3, 4].map(pageNum => (
                 <button
                   key={pageNum}
+                  type="button"
                   onClick={() => setCurrentPage(pageNum)}
-                  className={`flex h-7 w-7 items-center justify-center rounded text-[11px] font-bold transition cursor-pointer ${
+                  className={`w-7 h-7 rounded-lg text-[11px] font-extrabold flex items-center justify-center cursor-pointer transition-colors ${
                     pageNum === currentPage
-                      ? 'bg-violet-600 text-white shadow-xs'
-                      : 'border border-gray-200 bg-white text-gray-500 hover:bg-violet-50 hover:text-violet-600'
+                      ? 'bg-violet-600 text-white shadow-md shadow-violet-100'
+                      : 'text-slate-500 hover:bg-slate-100'
                   }`}
                 >
                   {pageNum}
                 </button>
               ))}
-              <span className="text-gray-400 text-[11px] font-bold px-0.5">…</span>
+              <span className="text-slate-400 text-[10px] font-bold px-0.5">...</span>
               <button
+                type="button"
                 onClick={() => setCurrentPage(125)}
-                className="flex h-7 w-7 items-center justify-center rounded text-[11px] font-bold transition cursor-pointer border border-gray-200 bg-white text-gray-500 hover:bg-violet-50 hover:text-violet-600"
+                className={`w-7 h-7 rounded-lg text-[11px] font-extrabold flex items-center justify-center cursor-pointer transition-colors ${
+                  currentPage === 125 ? "bg-violet-600 text-white shadow-md shadow-violet-100" : "text-slate-500 hover:bg-slate-100"
+                }`}
               >
                 125
               </button>
 
               <button
+                type="button"
                 disabled={currentPage === totalPages}
                 onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
-                className="flex h-7 w-7 items-center justify-center rounded border border-gray-200 bg-white text-gray-400 hover:bg-violet-50 hover:text-violet-600 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed text-[11px] font-bold"
+                className="p-1.5 border border-slate-200 bg-white rounded-xl hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors shadow-xs"
               >
-                ›
-              </button>
-              <button
-                disabled={currentPage === totalPages}
-                onClick={() => setCurrentPage(totalPages)}
-                className="flex h-7 w-7 items-center justify-center rounded border border-gray-200 bg-white text-gray-400 hover:bg-violet-50 hover:text-violet-600 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed text-[11px] font-bold"
-              >
-                »
+                <ChevronRight className="w-4 h-4 text-slate-600" />
               </button>
 
               {/* Page Size Selector */}
-              <div className="relative ml-1">
-                <select
-                  value={pageSize}
-                  onChange={(e) => {
-                    setPageSize(Number(e.target.value));
+              <div className="w-24 ml-1">
+                <EduSelect
+                  value={String(pageSize)}
+                  onChange={(val) => {
+                    setPageSize(Number(val));
                     setCurrentPage(1);
                   }}
-                  className="appearance-none rounded border border-gray-200 bg-white pl-2 pr-6 py-0.5 text-[10px] font-semibold text-gray-600 hover:bg-gray-50 hover:text-violet-600 transition cursor-pointer outline-none h-7"
-                >
-                  <option value={5}>5 / page</option>
-                  <option value={10}>10 / page</option>
-                  <option value={25}>25 / page</option>
-                  <option value={50}>50 / page</option>
-                </select>
-                <ChevronDown className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 h-3 w-3 text-gray-400" />
+                  options={[
+                    { value: "5", label: "5 / page" },
+                    { value: "10", label: "10 / page" },
+                    { value: "25", label: "25 / page" },
+                    { value: "50", label: "50 / page" }
+                  ]}
+                  size="sm"
+                />
               </div>
             </div>
           </div>
         </div>
-      </div>
-
-      {/* Info Footer Bar */}
-      <div className="flex items-center gap-2 rounded-lg bg-blue-50/70 border border-blue-100 px-3 py-1.5 text-[11px] text-blue-700 shrink-0 mx-4 mb-3">
-        <Info className="h-4 w-4 text-blue-600 shrink-0" />
-        <span>Logs are retained for 180 days. Older logs are automatically archived and can be exported if needed.</span>
       </div>
     </div>
   );

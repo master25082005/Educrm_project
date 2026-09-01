@@ -2,7 +2,6 @@
 
 import React, { useSyncExternalStore, useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
-import Link from "next/link";
 import {
   ResponsiveContainer,
   AreaChart,
@@ -53,25 +52,30 @@ export function ChartHeader({
 
 function DonutLegend({
   items,
-  formatValue
+  formatValue,
+  vertical = false
 }: {
   items: { name: string; value: number; color: string }[];
   formatValue?: (v: number) => string;
+  vertical?: boolean;
 }) {
   const total = items.reduce((s, i) => s + i.value, 0);
   return (
-    <div className="min-w-0 space-y-1.5">
-      {items.map((item) => (
-        <div key={item.name} className="grid grid-cols-[1fr_auto] items-center gap-2 text-[10px]">
-          <span className="flex min-w-0 items-center gap-1.5 text-[var(--color-text-secondary)]">
-            <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: item.color }} />
-            <span className="truncate">{item.name}</span>
-          </span>
-          <span className="shrink-0 font-semibold text-[var(--color-text)]">
-            {formatValue ? formatValue(item.value) : item.value.toLocaleString('en-IN')} ({((item.value / total) * 100).toFixed(1)}%)
-          </span>
-        </div>
-      ))}
+    <div className={vertical ? "w-full space-y-1.5" : "min-w-0 space-y-1.5"}>
+      {items.map((item) => {
+        const pct = total > 0 ? ((item.value / total) * 100).toFixed(1) : "0.0";
+        return (
+          <div key={item.name} className="grid grid-cols-[1fr_auto] items-center gap-2 text-[10px]">
+            <span className="flex min-w-0 items-center gap-1.5 text-[var(--color-text-secondary)]">
+              <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: item.color }} />
+              <span className="truncate">{item.name}</span>
+            </span>
+            <span className="shrink-0 font-semibold text-[var(--color-text)]">
+              {formatValue ? formatValue(item.value) : item.value.toLocaleString('en-IN')} ({pct}%)
+            </span>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -357,43 +361,47 @@ export function InstituteStatusChart() {
     };
   }, []);
 
+  // Safe chart data: prevent blank SVG when all values are 0
+  const safeStatusData = statusData.every(d => d.value === 0)
+    ? [{ name: "No Data", value: 1, color: "#E2E8F0" }]
+    : statusData;
+
   return (
-    <div className="crm-card crm-card--compact flex flex-col gap-1.5 h-full">
+    <div className="crm-card crm-card--compact flex flex-col gap-3 h-full">
       <ChartHeader title="Institute Status" filter={false} />
-      <div className="flex-1 flex flex-col justify-center">
-        <div className="grid grid-cols-[116px_minmax(0,1fr)] items-center gap-1">
-          <div className="relative mx-auto flex h-[110px] w-[110px] items-center justify-center rounded-lg bg-slate-50">
-            {chartReady ? (
-              <PieChart width={110} height={110}>
-                <Pie
-                  data={statusData}
-                  cx="50%"
-                  cy="50%"
-                  innerRadius={34}
-                  outerRadius={50}
-                  paddingAngle={2}
-                  dataKey="value"
-                >
-                  {statusData.map((entry, index) => (
-                    <Cell key={`cell-${index}`} fill={entry.color} />
-                  ))}
-                </Pie>
-              </PieChart>
-            ) : (
-              <div className="h-[110px] w-[110px] rounded-full border-[6px] border-slate-200" />
-            )}
-            <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-              <span className="text-base font-bold text-[var(--color-text)]">{total}</span>
-              <span className="text-[9px] text-[var(--color-text-secondary)]">Total Institutes</span>
-            </div>
+      <div className="flex flex-col items-center gap-3 flex-1">
+        {/* Donut chart — centered at top */}
+        <div className="relative flex items-center justify-center" style={{ width: 140, height: 140 }}>
+          {chartReady ? (
+            <PieChart width={140} height={140}>
+              <Pie
+                data={safeStatusData}
+                cx="50%"
+                cy="50%"
+                innerRadius={44}
+                outerRadius={62}
+                paddingAngle={2}
+                dataKey="value"
+              >
+                {safeStatusData.map((entry, index) => (
+                  <Cell key={`cell-${index}`} fill={entry.color} />
+                ))}
+              </Pie>
+            </PieChart>
+          ) : (
+            <div className="rounded-full border-[7px] border-slate-200" style={{ width: 124, height: 124 }} />
+          )}
+          <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
+            <span className="text-lg font-black text-[var(--color-text)]">{total}</span>
+            <span className="text-[9px] font-semibold text-[var(--color-text-secondary)] leading-tight max-w-[68px] text-center">Total Institutes</span>
           </div>
-          <DonutLegend items={statusData} />
         </div>
-      </div>
-      <div className="compact-divider mt-auto">
-        <Link href="/super-admin/institutes" prefetch className="compact-action-btn text-[var(--color-primary)] font-semibold">
-          View All Institutes →
-        </Link>
+        {/* Divider */}
+        <div className="w-full border-t border-[var(--color-border)]" />
+        {/* Legend — full width below chart */}
+        <div className="w-full">
+          <DonutLegend items={statusData} vertical />
+        </div>
       </div>
     </div>
   );
@@ -659,16 +667,21 @@ export function SupportTicketSummaryChart() {
     };
   }, []);
 
+  // Safe chart data: prevent blank SVG when all ticket values are 0
+  const safeTicketData = ticketData.every(d => d.value === 0)
+    ? [{ name: "No Data", value: 1, color: "#E2E8F0" }]
+    : ticketData;
+
   return (
     <div className="crm-card crm-card--compact flex min-w-0 flex-col gap-1.5 h-full">
       <ChartHeader title="Support Ticket Summary" filter={false} />
       <div className="flex-1 flex flex-col justify-center">
         <div className="grid min-w-0 grid-cols-[106px_minmax(0,1fr)] items-center gap-1.5">
-          <div className="relative mx-auto flex h-[100px] w-[100px] items-center justify-center rounded-lg bg-slate-50">
+          <div className="relative mx-auto flex h-[100px] w-[100px] items-center justify-center">
             {chartReady ? (
               <PieChart width={100} height={100}>
-                <Pie data={ticketData} cx="50%" cy="50%" innerRadius={32} outerRadius={46} paddingAngle={2} dataKey="value">
-                  {ticketData.map((entry, index) => (
+                <Pie data={safeTicketData} cx="50%" cy="50%" innerRadius={32} outerRadius={46} paddingAngle={2} dataKey="value">
+                  {safeTicketData.map((entry, index) => (
                     <Cell key={`cell-${index}`} fill={entry.color} />
                   ))}
                 </Pie>
@@ -676,19 +689,13 @@ export function SupportTicketSummaryChart() {
             ) : (
               <div className="h-[100px] w-[100px] rounded-full border-[6px] border-slate-200" />
             )}
-            <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+            <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
               <span className="text-base font-bold text-[var(--color-text)]">{totalTickets}</span>
               <span className="text-[9px] text-[var(--color-text-secondary)]">Total Tickets</span>
-  
             </div>
           </div>
           <DonutLegend items={ticketData} />
         </div>
-      </div>
-      <div className="compact-divider mt-auto">
-        <Link href="/super-admin/support-tickets" prefetch className="compact-action-btn text-[var(--color-primary)] font-semibold">
-          View All Tickets →
-        </Link>
       </div>
     </div>
   );

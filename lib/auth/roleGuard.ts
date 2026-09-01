@@ -32,6 +32,24 @@ export function isRoleAllowedForPath(role: string, pathname: string): boolean {
     return normRole.includes("admissionmanager") || normRole.includes("branchmanager") || normRole.includes("institutionadmin") || normRole.includes("instituteadmin");
   }
   if (cleanPath.startsWith("/branch-manager")) {
+    const removedBranchManagerPaths = [
+      "/branch-manager/leads",
+      "/branch-manager/follow-ups",
+      "/branch-manager/counsellors",
+      "/branch-manager/documents",
+      "/branch-manager/branch-reports",
+      "/branch-manager/counsellor-reports",
+      "/branch-manager/lead-reports",
+      "/branch-manager/branch-settings",
+      "/branch-manager/users",
+      "/branch-manager/users-permissions",
+      "/branch-manager/admission-settings"
+    ];
+    if (normRole.includes("branchmanager") && !normRole.includes("superadmin") && !normRole.includes("institutionadmin") && !normRole.includes("instituteadmin")) {
+      if (removedBranchManagerPaths.some(p => cleanPath.startsWith(p))) {
+        return false;
+      }
+    }
     return normRole.includes("branchmanager") || normRole.includes("institutionadmin") || normRole.includes("instituteadmin");
   }
   if (cleanPath.startsWith("/accountant")) {

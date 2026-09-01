@@ -18,7 +18,7 @@ import {
   SupportTicketSummaryChart
 } from "./ChartsSection";
 
-import { Calendar, Download, ChevronDown } from "lucide-react";
+import { Calendar, ChevronDown } from "lucide-react";
 
 export default function DashboardPage() {
   return (
@@ -37,10 +37,6 @@ export default function DashboardPage() {
               </span>
               <ChevronDown className="h-4 w-4 text-[var(--color-text-secondary)]" />
             </button>
-            <Link href="/super-admin/transactions" prefetch className="btn-primary">
-              <Download className="h-4 w-4" />
-              Transactions Ledger
-            </Link>
           </div>
         </header>
 

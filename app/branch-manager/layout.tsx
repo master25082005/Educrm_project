@@ -41,5 +41,9 @@ export default async function BranchManagerLayout({
     console.warn("[Branch Manager Layout] Server auth check fallback to client:", e);
   }
 
-  return <RoleLayout userProfile={userProfile}>{children}</RoleLayout>;
+  return (
+    <div className="font-inter font-sans">
+      <RoleLayout userProfile={userProfile}>{children}</RoleLayout>
+    </div>
+  );
 }

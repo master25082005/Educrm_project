@@ -1,14 +1,12 @@
 "use client";
 
 import React, { useState, useMemo, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
+import EduSelect from "@/components/ui/EduSelect";
 import {
   Search,
-  Plus,
-  Users,
-  Eye,
-  Pencil,
-  Trash2,
+  ChevronRight,
+  ChevronLeft,
   Check
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
@@ -23,10 +21,12 @@ interface StaffRow {
 }
 
 export default function StaffPage() {
-  const router = useRouter();
   const [staff, setStaff] = useState<StaffRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("All Status");
+  const [currentPage, setCurrentPage] = useState(1);
+  const itemsPerPage = 10;
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const fetchStaff = async () => {
@@ -70,116 +70,184 @@ export default function StaffPage() {
     return () => { supabase.removeChannel(channel); };
   }, []);
 
-  const triggerToast = (msg: string) => {
-    setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 3000);
-  };
+  const filteredStaff = useMemo(() => {
+    return staff.filter((s) => {
+      const q = searchQuery.toLowerCase().trim();
+      const matchesSearch =
+        !q ||
+        s.name.toLowerCase().includes(q) ||
+        s.email.toLowerCase().includes(q) ||
+        s.department.toLowerCase().includes(q) ||
+        s.role.toLowerCase().includes(q);
 
-  const handleDeleteStaff = async (id: string) => {
-    if (confirm("Are you sure you want to remove this staff member?")) {
-      try {
-        await supabase.from("staff").delete().eq("id", id);
-      } catch (err) {
-        console.warn("Delete error:", err);
-      }
-      setStaff((prev) => prev.filter((s) => s.id !== id));
-      triggerToast("Staff member removed successfully.");
+      const matchesStatus = statusFilter === "All Status" || s.status === statusFilter;
+
+      return matchesSearch && matchesStatus;
+    });
+  }, [staff, searchQuery, statusFilter]);
+
+  // Reset page on search or filter change
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, statusFilter]);
+
+  const paginatedStaff = useMemo(() => {
+    const start = (currentPage - 1) * itemsPerPage;
+    return filteredStaff.slice(start, start + itemsPerPage);
+  }, [filteredStaff, currentPage, itemsPerPage]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredStaff.length / itemsPerPage));
+
+  const getStatusBadgeStyle = (status: StaffRow["status"]) => {
+    switch (status) {
+      case "Active":
+        return "bg-emerald-50 text-emerald-700 border-emerald-200";
+      case "Inactive":
+        return "bg-rose-50 text-rose-700 border-rose-200";
+      default:
+        return "bg-slate-50 text-slate-600 border-slate-200";
     }
   };
 
-  const filteredStaff = useMemo(() => {
-    return staff.filter((s) => {
-      const isAllowedRole = s.role === "Admission Manager" || s.role === "Trainer";
-      if (!isAllowedRole) return false;
-      return (
-        s.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        s.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        s.department.toLowerCase().includes(searchQuery.toLowerCase())
-      );
-    });
-  }, [staff, searchQuery]);
-
   return (
-    <div className="flex flex-col bg-[#f8fafc] px-6 py-4 gap-4 font-sans text-slate-800 select-none overflow-y-auto min-h-0">
+    <div className="w-full bg-slate-50/40 relative font-sans">
+      {/* Toast Notification */}
       {toastMsg && (
-        <div className="fixed top-4 right-4 z-50 bg-blue-50 border border-blue-200 text-blue-800 px-4 py-2 rounded-lg flex items-center gap-2 shadow-md text-xs font-semibold">
-          <Check className="h-4 w-4 text-emerald-500" />
+        <div className="fixed bottom-4 right-4 z-50 flex items-center gap-2 px-3 py-2 rounded-xl shadow-md border text-xs font-bold bg-emerald-50 border-emerald-200 text-emerald-800 pointer-events-auto">
+          <Check className="h-3.5 w-3.5 bg-emerald-500 text-white rounded-full p-0.5" />
           <span>{toastMsg}</span>
         </div>
       )}
 
-      {/* Header */}
-      <div className="flex justify-between items-center">
-        <div>
-          <h2 className="text-base font-bold text-slate-900 tracking-tight">Staff & Faculty Directory</h2>
-          <p className="text-xs text-slate-500 mt-0.5">Manage branch staff and trainers with Supabase realtime integration.</p>
-        </div>
-        <button
-          onClick={() => router.push("/branch-manager/staff/add")}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-[#5c24ff] text-white rounded-lg text-xs font-semibold hover:bg-[#4f1ee0]"
-        >
-          <Plus className="h-4 w-4" />
-          <span>Add Staff</span>
-        </button>
-      </div>
-
-      {/* Controls & Table */}
-      <div className="bg-white rounded-xl border border-slate-200/80 shadow-xs flex flex-col flex-1 overflow-hidden">
-        <div className="p-3 border-b border-slate-100 flex justify-between">
-          <div className="relative w-full md:w-80">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Search staff by name, department..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium outline-none focus:border-indigo-500"
-            />
+      <div className="p-4 md:p-6 flex flex-col space-y-4 w-full max-w-7xl mx-auto">
+        
+        {/* ── 1. Page Header (No background card) ───────────────────────── */}
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 py-1 text-left">
+          <div className="flex-1 min-w-0">
+            <nav aria-label="Breadcrumb" className="flex items-center gap-1 mb-1.5 flex-wrap">
+              <div className="flex items-center text-[10px] font-bold">
+                <Link href="/branch-manager/dashboard" className="text-[#613AF5] hover:text-[#4f2de8] transition-colors">
+                  Dashboard
+                </Link>
+              </div>
+              <ChevronRight className="w-3 h-3 text-[#94A3B8] mx-0.5" />
+              <span className="text-[10px] font-bold text-[#64748B]">Staff & Faculty</span>
+            </nav>
+            <h1 className="text-[20px] font-black text-[#07104d] tracking-tight leading-none">
+              Staff & Faculty Directory
+            </h1>
+            <p className="text-[12px] font-semibold text-[#64748B] mt-1.5">
+              Manage branch staff and trainers with Supabase realtime integration.
+            </p>
           </div>
         </div>
 
-        {/* Table */}
-        <div className="flex-1 overflow-y-auto min-h-0">
+        {/* ── 2. Search & Filter Bar ─────────────────────────────────────── */}
+        <div className="bg-white border border-slate-200/85 rounded-2xl p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shadow-sm flex-shrink-0 relative">
+          <div className="relative flex-1 min-w-[200px]">
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
+            <input
+              type="text"
+              placeholder="Search staff by name, department, role..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full h-9 bg-white border border-slate-200 rounded-lg pl-10 pr-3 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/15 focus:border-[#613AF5] transition-colors font-medium"
+            />
+          </div>
+
+          <div className="flex items-center gap-3 justify-between sm:justify-end">
+            <div className="w-44 shrink-0">
+              <EduSelect
+                value={statusFilter}
+                onChange={(val) => setStatusFilter(val)}
+                options={[
+                  { value: "All Status", label: "All Statuses" },
+                  { value: "Active", label: "Active" },
+                  { value: "Inactive", label: "Inactive" }
+                ]}
+                size="sm"
+              />
+            </div>
+
+            <div className="flex-shrink-0 bg-violet-50 text-[#613AF5] border border-[#613AF5]/20 rounded-lg px-3 h-9 flex items-center justify-center font-semibold text-xs">
+              {filteredStaff.length} Staff Members
+            </div>
+          </div>
+        </div>
+
+        {/* ── 3. Staff Table Card (Content-driven height) ───────────────── */}
+        <div className="bg-white border border-slate-200/80 rounded-2xl flex flex-col shadow-sm overflow-hidden h-auto">
           {loading ? (
-            <div className="p-10 text-center text-xs text-slate-400 font-semibold">Loading staff records from Supabase...</div>
-          ) : filteredStaff.length === 0 ? (
-            <div className="p-12 text-center text-xs text-slate-400 font-medium">No staff records found in Supabase.</div>
+            <div className="p-10 text-center text-xs text-slate-400 font-semibold">
+              Loading staff records from Supabase...
+            </div>
+          ) : paginatedStaff.length === 0 ? (
+            <div className="p-10 text-center text-xs text-slate-400 font-medium">
+              No staff records found.
+            </div>
           ) : (
-            <table className="w-full text-left border-collapse text-xs">
-              <thead className="bg-slate-50 text-[10px] font-bold text-slate-400 uppercase border-b border-slate-100">
-                <tr>
-                  <th className="py-2.5 px-4">Staff Name</th>
-                  <th className="py-2.5 px-4">Department</th>
-                  <th className="py-2.5 px-4">Role</th>
-                  <th className="py-2.5 px-4 text-center">Status</th>
-                  <th className="py-2.5 px-4 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredStaff.map((s) => (
-                  <tr key={s.id} className="hover:bg-slate-50/60">
-                    <td className="py-2.5 px-4">
-                      <div className="font-bold text-slate-900">{s.name}</div>
-                      <div className="text-[10px] text-slate-400">{s.email}</div>
-                    </td>
-                    <td className="py-2.5 px-4 font-semibold text-slate-700">{s.department}</td>
-                    <td className="py-2.5 px-4 font-medium text-slate-600">{s.role}</td>
-                    <td className="py-2.5 px-4 text-center">
-                      <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold border ${
-                        s.status === "Active" ? "bg-emerald-50 text-emerald-600 border-emerald-100" : "bg-slate-50 text-slate-600 border-slate-100"
-                      }`}>
-                        {s.status}
-                      </span>
-                    </td>
-                    <td className="py-2.5 px-4 text-right">
-                      <button onClick={() => handleDeleteStaff(s.id)} className="hover:text-rose-600 p-1 text-slate-400">
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </td>
+            <div className="overflow-x-auto w-full">
+              <table className="w-full text-left border-collapse min-w-[750px]">
+                <thead>
+                  <tr className="bg-[#F8FAFC] border-b border-slate-200/80 text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                    <th className="py-3 px-4 rounded-tl-2xl">Staff Name</th>
+                    <th className="py-3 px-4">Department</th>
+                    <th className="py-3 px-4">Role</th>
+                    <th className="py-3 px-4 text-center rounded-tr-2xl">Status</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-xs">
+                  {paginatedStaff.map((s) => (
+                    <tr key={s.id} className="hover:bg-[#F8FAFC] transition-colors duration-150">
+                      <td className="py-3 px-4">
+                        <strong className="font-bold text-slate-800 leading-tight block">{s.name}</strong>
+                        <span className="text-[10px] text-slate-400 font-medium block">{s.email}</span>
+                      </td>
+                      <td className="py-3 px-4 text-slate-600 font-semibold">{s.department}</td>
+                      <td className="py-3 px-4 text-slate-600 font-medium">{s.role}</td>
+                      <td className="py-3 px-4 text-center">
+                        <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${getStatusBadgeStyle(s.status)}`}>
+                          {s.status}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* Pagination Footer */}
+          {!loading && paginatedStaff.length > 0 && (
+            <div className="flex items-center justify-between px-4 py-2.5 border-t border-slate-100 bg-[#F8FAFC] rounded-b-2xl flex-shrink-0 flex-wrap gap-2 text-xs font-medium text-slate-500">
+              <span>
+                Showing {(currentPage - 1) * itemsPerPage + 1} to {Math.min(currentPage * itemsPerPage, filteredStaff.length)} of {filteredStaff.length} staff members
+              </span>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={currentPage === 1}
+                  onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+                  className="p-1.5 border border-slate-200 bg-white rounded-xl hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors shadow-xs"
+                >
+                  <ChevronLeft className="w-4 h-4 text-slate-600" />
+                </button>
+
+                <span className="px-3 py-1 bg-[#613AF5] text-white rounded-lg text-xs font-bold shadow-xs">
+                  {currentPage} / {totalPages}
+                </span>
+
+                <button
+                  type="button"
+                  disabled={currentPage === totalPages}
+                  onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
+                  className="p-1.5 border border-slate-200 bg-white rounded-xl hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors shadow-xs"
+                >
+                  <ChevronRight className="w-4 h-4 text-slate-600" />
+                </button>
+              </div>
+            </div>
           )}
         </div>
       </div>

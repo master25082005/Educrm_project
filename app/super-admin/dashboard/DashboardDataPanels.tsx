@@ -282,46 +282,68 @@ export function TopPerformingInstitutes() {
   }, []);
 
   return (
-    <div className="crm-card p-4 flex flex-col gap-3">
-      <div className="flex items-center justify-between gap-2 border-b border-[var(--color-border)] pb-2">
-        <h3 className="compact-card-title text-[12px] font-semibold text-[var(--color-text)]">Top Performing Institutes</h3>
-        <Link href="/super-admin/institutes" className="text-[10px] font-semibold text-[var(--color-primary)] hover:underline">View All</Link>
+    <div className="bg-white rounded-2xl border border-slate-100 shadow-sm/5 overflow-hidden">
+      {/* Card Header */}
+      <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-100">
+        <h3 className="text-[13px] font-bold text-slate-800 tracking-tight">Top Performing Institutes</h3>
+        <Link href="/super-admin/institutes" className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-700 transition-colors">
+          View All →
+        </Link>
       </div>
-      <div className="flex flex-col gap-1.5">
-        <div className="grid grid-cols-[minmax(0,1fr)_70px_80px_50px] items-center gap-2 px-1 py-1 text-[9px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)] border-b border-[var(--color-border)]">
-          <span>Institute</span>
-          <span>Students</span>
-          <span>Revenue</span>
-          <span className="text-right">Growth</span>
-        </div>
-        {loading ? (
-          <div className="text-center py-4 text-slate-400 text-[10px]">Loading institutes...</div>
-        ) : topInsts.length === 0 ? (
-          <div className="text-center py-4 text-slate-400 text-[10px]">No active institutes found.</div>
-        ) : (
-          topInsts.map((item) => (
-            <div
-              key={item.name}
-              className="grid grid-cols-[minmax(0,1fr)_70px_80px_50px] items-center gap-2 rounded-xl border border-[var(--color-border)] bg-slate-50 py-1.5 px-2 text-[10px] hover:shadow-sm transition-all"
-            >
-              <span className="flex min-w-0 items-center gap-2">
-                <span
-                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg"
-                  style={{ background: item.bg, color: item.color }}
+      {/* Responsive table wrapper */}
+      <div className="overflow-x-auto">
+        <table className="w-full border-separate border-spacing-0 text-left">
+          <thead>
+            <tr className="bg-slate-50">
+              <th className="px-4 py-2.5 text-[10px] font-bold uppercase tracking-wider text-slate-500 border-b border-slate-100">Institute</th>
+              <th className="px-4 py-2.5 text-[10px] font-bold uppercase tracking-wider text-slate-500 border-b border-slate-100 text-right">Students</th>
+              <th className="px-4 py-2.5 text-[10px] font-bold uppercase tracking-wider text-slate-500 border-b border-slate-100 text-right">Revenue</th>
+              <th className="px-4 py-2.5 text-[10px] font-bold uppercase tracking-wider text-slate-500 border-b border-slate-100 text-right">Growth</th>
+            </tr>
+          </thead>
+          <tbody>
+            {loading ? (
+              <tr>
+                <td colSpan={4} className="px-4 py-6 text-center text-[11px] text-slate-400">Loading institutes...</td>
+              </tr>
+            ) : topInsts.length === 0 ? (
+              <tr>
+                <td colSpan={4} className="px-4 py-6 text-center text-[11px] text-slate-400">No active institutes found.</td>
+              </tr>
+            ) : (
+              topInsts.map((item) => (
+                <tr
+                  key={item.name}
+                  className="hover:bg-slate-50/60 transition-colors group"
                 >
-                  <Building2 className="h-3.5 w-3.5" />
-                </span>
-                <span className="truncate text-[10px] font-semibold leading-tight text-[var(--color-text)]">{item.name}</span>
-              </span>
-              <span className="shrink-0 text-[10px] text-[var(--color-text-secondary)]">{item.students}</span>
-              <span className="shrink-0 text-[10px] font-semibold text-[var(--color-text)]">{item.revenue}</span>
-              <span className="flex shrink-0 items-center justify-end gap-0.5 font-bold text-[var(--color-success)] text-right">
-                <ArrowUp className="h-2.5 w-2.5" />
-                {item.growth}
-              </span>
-            </div>
-          ))
-        )}
+                  <td className="px-4 py-3 border-b border-slate-100">
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
+                        style={{ background: item.bg, color: item.color }}
+                      >
+                        <Building2 className="h-3.5 w-3.5" />
+                      </span>
+                      <span className="text-[11px] font-semibold text-slate-800 truncate max-w-[200px]">{item.name}</span>
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 border-b border-slate-100 text-right">
+                    <span className="text-[11px] text-slate-500">{item.students}</span>
+                  </td>
+                  <td className="px-4 py-3 border-b border-slate-100 text-right">
+                    <span className="text-[11px] font-semibold text-slate-800">{item.revenue}</span>
+                  </td>
+                  <td className="px-4 py-3 border-b border-slate-100 text-right">
+                    <span className="inline-flex items-center justify-end gap-0.5 text-[11px] font-bold text-emerald-600">
+                      <ArrowUp className="h-3 w-3" />
+                      {item.growth}
+                    </span>
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
       </div>
     </div>
   );

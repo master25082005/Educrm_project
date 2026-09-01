@@ -1,27 +1,27 @@
 'use client';
 
 import React, { useState, useMemo, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { supabase } from '@/lib/supabase';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import EduSelect from '@/components/ui/EduSelect';
 import {
   Search,
   Eye,
   MoreVertical,
   Plus,
   BarChart3,
-  Calendar,
-  RotateCcw,
   Ticket,
   CheckCircle2,
   Clock,
   XCircle,
-  ChevronDown,
-  ChevronsLeft,
-  ChevronLeft,
   ChevronRight,
-  ChevronsRight,
-  Info
+  ChevronLeft,
+  Filter,
+  Info,
+  Sliders,
+  X
 } from 'lucide-react';
 
 const LOCAL_STORAGE_KEY = 'educrm_support_tickets_v3';
@@ -81,6 +81,83 @@ const DEFAULT_SUPER_ADMIN_TICKETS = [
   }
 ];
 
+// Ticket detail modal
+function TicketDetailModal({ ticket, onClose }: { ticket: any; onClose: () => void }) {
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
+
+  if (!ticket) return null;
+
+  return (
+    <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-[2px]" onClick={onClose} />
+      <div className="relative z-10 bg-white rounded-2xl shadow-2xl w-full max-w-md p-6 animate-in fade-in zoom-in-95 duration-150 text-left">
+        <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
+          <div className="flex items-center gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-violet-50 text-[#613AF5] border border-violet-100 font-bold">
+              <Ticket className="h-4.5 w-4.5" />
+            </span>
+            <div>
+              <h3 className="text-[15px] font-extrabold text-slate-800">{ticket.id}</h3>
+              <p className="text-[11px] text-slate-400 font-semibold">{ticket.category}</p>
+            </div>
+          </div>
+          <button
+            onClick={onClose}
+            className="p-1.5 rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition-colors"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="space-y-3 text-[13px] font-semibold">
+          <div className="flex flex-col gap-1 border-b border-slate-100 pb-2">
+            <span className="text-slate-400">Subject</span>
+            <span className="text-slate-800 font-bold text-[14px]">{ticket.subject}</span>
+          </div>
+          <div className="flex justify-between border-b border-slate-100 pb-2">
+            <span className="text-slate-400">Requester</span>
+            <span className="text-slate-800 font-bold">{ticket.requester} ({ticket.institute})</span>
+          </div>
+          <div className="flex justify-between border-b border-slate-100 pb-2">
+            <span className="text-slate-400">Priority</span>
+            <span className="text-slate-800 font-bold">{ticket.priority}</span>
+          </div>
+          <div className="flex justify-between border-b border-slate-100 pb-2">
+            <span className="text-slate-400">Status</span>
+            <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+              ticket.status === 'Open' || ticket.status === 'Resolved' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
+              ticket.status === 'In Progress' ? 'bg-blue-50 text-blue-700 border-blue-200' :
+              'bg-slate-100 text-slate-600 border-slate-200'
+            }`}>
+              {ticket.status}
+            </span>
+          </div>
+          <div className="flex flex-col gap-1 border-b border-slate-100 pb-2">
+            <span className="text-slate-400">Description</span>
+            <span className="text-slate-800 font-normal">{ticket.desc}</span>
+          </div>
+        </div>
+
+        <div className="flex justify-end pt-4 mt-4 border-t border-slate-100">
+          <button
+            onClick={onClose}
+            className="h-9 px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 text-[12px] font-semibold rounded-xl transition-colors cursor-pointer"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── MAIN SUPPORT TICKETS PAGE COMPONENT ───────────────────────────────────────
 export default function SupportTicketsPage() {
   const router = useRouter();
   const [tickets, setTickets] = useState<any[]>([]);
@@ -95,10 +172,20 @@ export default function SupportTicketsPage() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [priorityFilter, setPriorityFilter] = useState('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
-  const [channelFilter, setChannelFilter] = useState('all');
-  const [selectedTickets, setSelectedTickets] = useState<string[]>([]);
+  
+  const [tempStatusFilter, setTempStatusFilter] = useState('all');
+  const [tempPriorityFilter, setTempPriorityFilter] = useState('all');
+  const [tempCategoryFilter, setTempCategoryFilter] = useState('all');
+  const [showFilterPanel, setShowFilterPanel] = useState(false);
+
   const [pageSize, setPageSize] = useState(10);
   const [page, setPage] = useState(1);
+
+  // Selected ticket modal & 3-dot action menu
+  const [selectedTicketModal, setSelectedTicketModal] = useState<any | null>(null);
+  const [activeMenuTicketId, setActiveMenuTicketId] = useState<string | null>(null);
+  const [menuCoords, setMenuCoords] = useState<{ top: number; left: number } | null>(null);
+  const [mounted, setMounted] = useState(false);
 
   const loadLocalTickets = () => {
     try {
@@ -149,6 +236,20 @@ export default function SupportTicketsPage() {
       closed: closed.toString()
     });
   };
+
+  useEffect(() => {
+    setMounted(true);
+    const handleScrollOrResize = () => {
+      setActiveMenuTicketId(null);
+      setMenuCoords(null);
+    };
+    window.addEventListener("scroll", handleScrollOrResize, true);
+    window.addEventListener("resize", handleScrollOrResize);
+    return () => {
+      window.removeEventListener("scroll", handleScrollOrResize, true);
+      window.removeEventListener("resize", handleScrollOrResize);
+    };
+  }, []);
 
   useEffect(() => {
     async function loadTickets() {
@@ -217,30 +318,21 @@ export default function SupportTicketsPage() {
     }
   }, []);
 
-  const handleReset = () => {
-    setSearchTerm('');
-    setStatusFilter('all');
-    setPriorityFilter('all');
-    setCategoryFilter('all');
-    setChannelFilter('all');
-    setSelectedTickets([]);
-  };
-
   const getAvatarColors = (initials: string) => {
     switch (initials) {
-      case 'RJ': case 'MS': return { bg: 'rgba(99, 102, 241, 0.08)', text: '#6366f1' }; // Indigo
-      case 'PP': case 'NK': case 'DK': case 'SS': return { bg: 'rgba(59, 130, 246, 0.08)', text: '#3b82f6' }; // Blue
-      case 'AS': case 'PS': return { bg: 'rgba(16, 185, 129, 0.08)', text: '#10b981' }; // Emerald
-      default: return { bg: 'rgba(148, 163, 184, 0.08)', text: '#64748b' }; // Slate
+      case 'RJ': case 'MS': return { bg: 'rgba(99, 102, 241, 0.1)', text: '#6366f1' };
+      case 'PP': case 'NK': case 'DK': case 'SS': return { bg: 'rgba(59, 130, 246, 0.1)', text: '#3b82f6' };
+      case 'AS': case 'PS': return { bg: 'rgba(16, 185, 129, 0.1)', text: '#10b981' };
+      default: return { bg: 'rgba(148, 163, 184, 0.12)', text: '#475569' };
     }
   };
 
   const getPriorityDotColor = (priority: string) => {
     switch (priority) {
-      case 'High': return 'bg-red-500';
+      case 'High': return 'bg-rose-500';
       case 'Medium': return 'bg-amber-500';
       case 'Low': return 'bg-emerald-500';
-      default: return 'bg-slate-500';
+      default: return 'bg-slate-400';
     }
   };
 
@@ -260,13 +352,13 @@ export default function SupportTicketsPage() {
   };
 
   // Filtered tickets calculation
-  // Filtered tickets calculation
   const filteredTickets = useMemo(() => {
     return tickets.filter(ticket => {
       const matchSearch = 
         ticket.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
         ticket.subject.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        ticket.requester.toLowerCase().includes(searchTerm.toLowerCase());
+        ticket.requester.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        ticket.category.toLowerCase().includes(searchTerm.toLowerCase());
       
       const matchStatus = 
         statusFilter === 'all' || 
@@ -284,6 +376,11 @@ export default function SupportTicketsPage() {
     });
   }, [tickets, searchTerm, statusFilter, priorityFilter, categoryFilter]);
 
+  // Reset page on filter change
+  useEffect(() => {
+    setPage(1);
+  }, [searchTerm, statusFilter, priorityFilter, categoryFilter]);
+
   const totalPages = Math.max(1, Math.ceil(filteredTickets.length / pageSize));
   const currentPage = Math.min(page, totalPages);
   const visibleTickets = filteredTickets.slice(
@@ -291,328 +388,521 @@ export default function SupportTicketsPage() {
     currentPage * pageSize
   );
 
-  const totalMockCount = 48; // Total mock count matching footer label
-  const startRecord = 1;
-  const endRecord = 8;
+  const handleMenuToggle = (e: React.MouseEvent<HTMLButtonElement>, ticketId: string) => {
+    e.stopPropagation();
+    if (activeMenuTicketId === ticketId) {
+      setActiveMenuTicketId(null);
+      setMenuCoords(null);
+    } else {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const popoverWidth = 144;
+      const popoverHeight = 88;
+      const left = Math.min(rect.right - popoverWidth, window.innerWidth - popoverWidth - 12);
+      const top = rect.bottom + popoverHeight > window.innerHeight
+        ? rect.top - popoverHeight - 4
+        : rect.bottom + 4;
+      setMenuCoords({ top, left });
+      setActiveMenuTicketId(ticketId);
+    }
+  };
+
+  const renderPaginationLinks = () => {
+    const links: React.ReactNode[] = [];
+    if (totalPages <= 5) {
+      for (let i = 1; i <= totalPages; i++) {
+        links.push(
+          <button
+            key={i}
+            type="button"
+            onClick={() => setPage(i)}
+            className={`w-7 h-7 rounded-lg text-[11px] font-extrabold flex items-center justify-center cursor-pointer transition-colors ${
+              currentPage === i ? "bg-violet-600 text-white shadow-md shadow-violet-100" : "text-slate-500 hover:bg-slate-100"
+            }`}
+          >
+            {i}
+          </button>
+        );
+      }
+    } else {
+      for (let i = 1; i <= 3; i++) {
+        links.push(
+          <button
+            key={i}
+            type="button"
+            onClick={() => setPage(i)}
+            className={`w-7 h-7 rounded-lg text-[11px] font-extrabold flex items-center justify-center cursor-pointer transition-colors ${
+              currentPage === i ? "bg-violet-600 text-white shadow-md shadow-violet-100" : "text-slate-500 hover:bg-slate-100"
+            }`}
+          >
+            {i}
+          </button>
+        );
+      }
+      if (currentPage > 3 && currentPage < totalPages) {
+        links.push(<span key="ell1" className="text-slate-400 text-[10px] font-bold px-0.5">...</span>);
+        links.push(
+          <button
+            key={currentPage}
+            type="button"
+            onClick={() => setPage(currentPage)}
+            className="w-7 h-7 rounded-lg text-[11px] font-extrabold flex items-center justify-center bg-violet-600 text-white shadow-md shadow-violet-100 cursor-pointer"
+          >
+            {currentPage}
+          </button>
+        );
+      } else {
+        links.push(<span key="ell1" className="text-slate-400 text-[10px] font-bold px-0.5">...</span>);
+      }
+      links.push(
+        <button
+          key={totalPages}
+          type="button"
+          onClick={() => setPage(totalPages)}
+          className={`w-7 h-7 rounded-lg text-[11px] font-extrabold flex items-center justify-center cursor-pointer transition-colors ${
+            currentPage === totalPages ? "bg-violet-600 text-white shadow-md shadow-violet-100" : "text-slate-500 hover:bg-slate-100"
+          }`}
+        >
+          {totalPages}
+        </button>
+      );
+    }
+    return links;
+  };
 
   return (
-    <div className="h-screen w-full bg-gray-50 flex flex-col overflow-hidden text-gray-700">
-      {/* Header */}
-      <div className="bg-white border-b border-gray-200 px-5 py-3 flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-violet-50 text-violet-600 border border-violet-100 shrink-0">
-            <Ticket className="h-5 w-5" />
+    <div className="flex-grow flex flex-col bg-slate-50/40 relative font-sans min-h-screen">
+      {/* Ticket detail modal */}
+      {selectedTicketModal && (
+        <TicketDetailModal
+          ticket={selectedTicketModal}
+          onClose={() => setSelectedTicketModal(null)}
+        />
+      )}
+
+      <div className="flex-grow p-4 md:p-6 flex flex-col space-y-4 w-full max-w-7xl mx-auto">
+        
+        {/* ── 1. Page Header (No background card) ───────────────────────── */}
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 py-1 text-left">
+          <div className="flex-1 min-w-0">
+            <nav aria-label="Breadcrumb" className="flex items-center gap-1 mb-1.5 flex-wrap">
+              <div className="flex items-center text-[10px] font-bold">
+                <Link href="/super-admin/dashboard" className="text-[#613AF5] hover:text-[#4f2de8] transition-colors">
+                  Dashboard
+                </Link>
+              </div>
+              <ChevronRight className="w-3 h-3 text-[#94A3B8] mx-0.5" />
+              <span className="text-[10px] font-bold text-[#64748B]">Support Tickets</span>
+            </nav>
+            <h1 className="text-[20px] font-black text-[#07104d] tracking-tight leading-none">
+              Support Tickets
+            </h1>
+            <p className="text-[12px] font-semibold text-[#64748B] mt-1.5">
+              Manage and resolve customer support requests.
+            </p>
           </div>
-          <div className="min-w-0">
-            <h1 className="text-[18px] font-bold text-gray-900 leading-tight">Support Tickets</h1>
-            <p className="text-xs text-gray-500 leading-none mt-1">Manage and resolve customer support requests.</p>
+
+          <div className="flex items-center gap-2 flex-shrink-0 self-end md:self-center">
+            <button
+              type="button"
+              onClick={() => window.alert("Support reports generated")}
+              className="h-9 px-4 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 rounded-xl text-[12px] font-semibold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
+            >
+              <BarChart3 className="w-3.5 h-3.5 text-slate-500" />
+              View Reports
+            </button>
+            <Link
+              href="/super-admin/support-tickets/new"
+              className="h-9 px-4 bg-[#613AF5] hover:bg-[#4f2de8] text-white font-semibold rounded-xl text-[12px] shadow-sm hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center justify-center cursor-pointer gap-1.5"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              New Ticket
+            </Link>
           </div>
         </div>
-        <div className="flex items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            className="inline-flex items-center justify-center gap-1.5 h-9 rounded-lg border border-gray-200 bg-white px-4 text-xs font-semibold text-gray-700 hover:bg-gray-50 hover:text-gray-900 transition shadow-xs cursor-pointer"
-          >
-            <BarChart3 className="h-4 w-4 text-gray-500" />
-            View Reports
-          </button>
-          <Link
-            href="/super-admin/support-tickets/new"
-            className="inline-flex items-center justify-center gap-1.5 h-9 rounded-lg bg-violet-600 px-4 text-xs font-semibold text-white hover:bg-violet-700 transition shadow-xs cursor-pointer"
-          >
-            <Plus className="h-4 w-4 text-white" />
-            New Ticket
-          </Link>
+
+        {/* ── 2. KPI Cards ───────────────────────────────────────────────── */}
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 flex-shrink-0">
+          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md">
+            <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 flex-shrink-0">
+              <Ticket className="w-4.5 h-4.5" />
+            </div>
+            <div>
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.total}</span>
+              <span className="text-[12px] font-semibold text-slate-500 block">Total Tickets</span>
+            </div>
+          </div>
+
+          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md">
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0">
+              <CheckCircle2 className="w-4.5 h-4.5" />
+            </div>
+            <div>
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.open}</span>
+              <span className="text-[12px] font-semibold text-slate-500 block">Open Tickets</span>
+            </div>
+          </div>
+
+          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-amber-300 hover:shadow-md">
+            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100/60 flex-shrink-0">
+              <Clock className="w-4.5 h-4.5" />
+            </div>
+            <div>
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.inProgress}</span>
+              <span className="text-[12px] font-semibold text-slate-500 block">In Progress</span>
+            </div>
+          </div>
+
+          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-blue-300 hover:shadow-md">
+            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 flex-shrink-0">
+              <CheckCircle2 className="w-4.5 h-4.5" />
+            </div>
+            <div>
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.resolved}</span>
+              <span className="text-[12px] font-semibold text-slate-500 block">Resolved</span>
+            </div>
+          </div>
+
+          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-rose-300 hover:shadow-md">
+            <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center border border-rose-100/60 flex-shrink-0">
+              <XCircle className="w-4.5 h-4.5" />
+            </div>
+            <div>
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.closed}</span>
+              <span className="text-[12px] font-semibold text-slate-500 block">Closed</span>
+            </div>
+          </div>
         </div>
-      </div>
 
-      {/* Metrics Cards */}
-      <div className="px-5 pt-3 shrink-0">
-        <section className="grid gap-4 grid-cols-5">
-          {/* Card 1: Total Tickets */}
-          <div className="flex items-center gap-2.5 rounded-xl border border-gray-200 bg-white p-3 shadow-sm hover:border-violet-300 hover:shadow-[0_10px_20px_-5px_rgba(124,58,237,0.2)] transition-all duration-200 ease-in-out h-[82px]">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border bg-violet-50 text-violet-600 border-violet-100">
-              <Ticket className="h-4.5 w-4.5" strokeWidth={2} />
-            </div>
-            <div className="min-w-0 flex-1 text-left">
-              <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block leading-none">Total Tickets</p>
-              <p className="text-base font-bold text-slate-800 leading-tight block mt-1">{stats.total}</p>
-              <p className="text-[10px] font-medium text-slate-400 leading-none mt-1 block truncate">All time</p>
-            </div>
-          </div>
-
-          {/* Card 2: Open Tickets */}
-          <div className="flex items-center gap-2.5 rounded-xl border border-gray-200 bg-white p-3 shadow-sm hover:border-emerald-300 hover:shadow-[0_10px_20px_-5px_rgba(16,185,129,0.2)] transition-all duration-200 ease-in-out h-[82px]">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border bg-emerald-50 text-emerald-600 border-emerald-100">
-              <CheckCircle2 className="h-4.5 w-4.5" strokeWidth={2} />
-            </div>
-            <div className="min-w-0 flex-1 text-left">
-              <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block leading-none">Open Tickets</p>
-              <p className="text-base font-bold text-slate-800 leading-tight block mt-1">{stats.open}</p>
-              <p className="text-[10px] font-medium text-slate-400 leading-none mt-1 block truncate">Need attention</p>
-            </div>
-          </div>
-
-          {/* Card 3: In Progress */}
-          <div className="flex items-center gap-2.5 rounded-xl border border-gray-200 bg-white p-3 shadow-sm hover:border-amber-300 hover:shadow-[0_10px_20px_-5px_rgba(245,158,11,0.2)] transition-all duration-200 ease-in-out h-[82px]">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border bg-amber-50 text-amber-600 border-amber-100">
-              <Clock className="h-4.5 w-4.5" strokeWidth={2} />
-            </div>
-            <div className="min-w-0 flex-1 text-left">
-              <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block leading-none">In Progress</p>
-              <p className="text-base font-bold text-slate-800 leading-tight block mt-1">{stats.inProgress}</p>
-              <p className="text-[10px] font-medium text-slate-400 leading-none mt-1 block truncate">Being worked on</p>
-            </div>
-          </div>
-
-          {/* Card 4: Resolved */}
-          <div className="flex items-center gap-2.5 rounded-xl border border-gray-200 bg-white p-3 shadow-sm hover:border-violet-300 hover:shadow-[0_10px_20px_-5px_rgba(124,58,237,0.2)] transition-all duration-200 ease-in-out h-[82px]">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border bg-violet-50 text-violet-600 border-violet-100">
-              <CheckCircle2 className="h-4.5 w-4.5" strokeWidth={2} />
-            </div>
-            <div className="min-w-0 flex-1 text-left">
-              <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block leading-none">Resolved</p>
-              <p className="text-base font-bold text-slate-800 leading-tight block mt-1">{stats.resolved}</p>
-              <p className="text-[10px] font-medium text-slate-400 leading-none mt-1 block truncate">This month</p>
-            </div>
-          </div>
-
-          {/* Card 5: Closed */}
-          <div className="flex items-center gap-2.5 rounded-xl border border-gray-200 bg-white p-3 shadow-sm hover:border-rose-300 hover:shadow-[0_10px_20px_-5px_rgba(244,63,94,0.2)] transition-all duration-200 ease-in-out h-[82px]">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border bg-rose-50 text-rose-500 border-rose-100">
-              <XCircle className="h-4.5 w-4.5" strokeWidth={2} />
-            </div>
-            <div className="min-w-0 flex-1 text-left">
-              <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block leading-none">Closed</p>
-              <p className="text-base font-bold text-slate-800 leading-tight block mt-1">{stats.closed}</p>
-              <p className="text-[10px] font-medium text-slate-400 leading-none mt-1 block truncate">This month</p>
-            </div>
-          </div>
-        </section>
-      </div>
-
-      {/* Filters bar */}
-      <div className="px-5 pt-3 shrink-0">
-        <section className="rounded-lg border border-gray-200 bg-white p-2 shadow-xs flex items-center justify-between gap-2 flex-wrap h-12">
+        {/* ── 3. Search & Filter Bar ─────────────────────────────────────── */}
+        <div className="bg-white border border-slate-200/85 rounded-2xl p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shadow-sm flex-shrink-0 relative">
           <div className="relative flex-1 min-w-[200px]">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" />
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
             <input
               type="text"
               placeholder="Search tickets by ID, subject or requester..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full rounded bg-white py-1.5 pl-8 pr-3 text-[11px] text-gray-700 placeholder-gray-400 border border-gray-200 outline-none transition focus:border-violet-400 h-8"
+              className="w-full h-9 bg-white border border-slate-200 rounded-lg pl-10 pr-3 text-[13px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] transition-colors font-medium"
             />
           </div>
-        </section>
-      </div>
 
-      {/* Table Container */}
-      <div className="flex-1 px-5 py-2 overflow-hidden flex flex-col">
-        <div className="flex-1 border border-gray-200 rounded-lg bg-white overflow-hidden flex flex-col shadow-xs">
-          <div className="max-h-[520px] overflow-y-auto overflow-x-hidden">
-            <table className="w-full text-[11px] text-gray-600 border-collapse">
-              <thead className="sticky top-0 bg-white z-10 border-b border-gray-200">
-                <tr className="text-gray-400 font-bold uppercase tracking-wider text-[9px] h-9">
-                  <th style={{ width: "3%" }} className="py-2.5 px-3 text-center border-b border-gray-200">
-                    <input
-                      type="checkbox"
-                      className="h-3.5 w-3.5 rounded border-gray-300 text-violet-600 focus:ring-violet-500 cursor-pointer"
-                      checked={selectedTickets.length === filteredTickets.length && filteredTickets.length > 0}
-                      onChange={(e) => {
-                        if (e.target.checked) {
-                          setSelectedTickets(filteredTickets.map(t => t.id));
-                        } else {
-                          setSelectedTickets([]);
-                        }
-                      }}
+          <div className="flex items-center gap-3 justify-between sm:justify-end">
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  if (!showFilterPanel) {
+                    setTempStatusFilter(statusFilter);
+                    setTempPriorityFilter(priorityFilter);
+                    setTempCategoryFilter(categoryFilter);
+                  }
+                  setShowFilterPanel(!showFilterPanel);
+                }}
+                className={`h-9 px-3 border rounded-lg text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors ${
+                  showFilterPanel
+                    ? "bg-violet-50 text-[#613AF5] border-[#613AF5]/20"
+                    : "bg-white hover:bg-slate-50 text-[#613AF5] border-slate-200"
+                }`}
+              >
+                <Filter className="w-3.5 h-3.5 text-slate-400" /> Filter
+              </button>
+
+              {/* Filter Popover Dropdown */}
+              {showFilterPanel && (
+                <div className="absolute right-0 mt-2 bg-white border border-slate-200 rounded-2xl p-5 shadow-xl w-72 z-[100] space-y-4 animate-in fade-in slide-in-from-top-2 duration-150 text-left">
+                  <h4 className="text-[13px] font-bold text-slate-800 border-b border-slate-100 pb-2">
+                    Filter Support Tickets
+                  </h4>
+
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
+                      Status
+                    </label>
+                    <EduSelect
+                      value={tempStatusFilter}
+                      onChange={(val) => setTempStatusFilter(val)}
+                      placeholder="All Statuses"
+                      options={[
+                        { value: "all", label: "All Statuses" },
+                        { value: "open", label: "Open" },
+                        { value: "inprogress", label: "In Progress" },
+                        { value: "resolved", label: "Resolved" },
+                        { value: "closed", label: "Closed" },
+                      ]}
+                      className="w-full"
                     />
-                  </th>
-                  <th style={{ width: "10%" }} className="py-2.5 px-3 text-left font-bold border-b border-gray-200">Ticket ID</th>
-                  <th style={{ width: "28%" }} className="py-2.5 px-3 text-left font-bold border-b border-gray-200">Subject</th>
-                  <th style={{ width: "18%" }} className="py-2.5 px-3 text-left font-bold border-b border-gray-200">Requester</th>
-                  <th style={{ width: "12%" }} className="py-2.5 px-3 text-left font-bold border-b border-gray-200">Category</th>
-                  <th style={{ width: "10%" }} className="py-2.5 px-3 text-left font-bold border-b border-gray-200">Priority</th>
-                  <th style={{ width: "8%" }} className="py-2.5 px-3 text-left font-bold border-b border-gray-200">Status</th>
-                  <th style={{ width: "13%" }} className="py-2.5 px-3 text-left font-bold border-b border-gray-200">Updated</th>
-                  <th style={{ width: "8%" }} className="py-2.5 px-3 text-center font-bold border-b border-gray-200">Actions</th>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
+                      Priority
+                    </label>
+                    <EduSelect
+                      value={tempPriorityFilter}
+                      onChange={(val) => setTempPriorityFilter(val)}
+                      placeholder="All Priorities"
+                      options={[
+                        { value: "all", label: "All Priorities" },
+                        { value: "high", label: "High" },
+                        { value: "medium", label: "Medium" },
+                        { value: "low", label: "Low" },
+                      ]}
+                      className="w-full"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
+                      Category
+                    </label>
+                    <EduSelect
+                      value={tempCategoryFilter}
+                      onChange={(val) => setTempCategoryFilter(val)}
+                      placeholder="All Categories"
+                      options={[
+                        { value: "all", label: "All Categories" },
+                        { value: "Certificates", label: "Certificates" },
+                        { value: "Payments", label: "Payments" },
+                        { value: "Exams", label: "Exams & Results" },
+                        { value: "Profile", label: "Profile" },
+                      ]}
+                      className="w-full"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between pt-3 border-t border-slate-100 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTempStatusFilter("all");
+                        setTempPriorityFilter("all");
+                        setTempCategoryFilter("all");
+                        setStatusFilter("all");
+                        setPriorityFilter("all");
+                        setCategoryFilter("all");
+                        setShowFilterPanel(false);
+                      }}
+                      className="px-3 py-2 text-slate-500 hover:text-rose-600 font-semibold text-[12px] hover:underline cursor-pointer"
+                    >
+                      Clear Filters
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStatusFilter(tempStatusFilter);
+                        setPriorityFilter(tempPriorityFilter);
+                        setCategoryFilter(tempCategoryFilter);
+                        setShowFilterPanel(false);
+                      }}
+                      className="bg-[#613AF5] hover:bg-[#4f2de8] text-white font-bold text-[12px] px-3.5 py-2 rounded-xl shadow-sm transition-colors cursor-pointer"
+                    >
+                      Apply Filters
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="flex-shrink-0 bg-violet-50 text-[#613AF5] border border-[#613AF5]/20 rounded-lg px-3 h-9 flex items-center justify-center font-semibold text-[12px]">
+              {filteredTickets.length} Tickets
+            </div>
+          </div>
+        </div>
+
+        {/* ── 4. Tickets Table Card (Checkboxes completely removed) ─────── */}
+        <div className="bg-white border border-slate-200/80 rounded-2xl flex flex-col shadow-sm overflow-hidden">
+          <div className="overflow-x-auto w-full">
+            <table className="w-full text-left border-collapse min-w-[1000px]">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500 uppercase text-[11px] font-semibold tracking-wide bg-[#F8FAFC]">
+                  <th className="py-2.5 px-4 rounded-tl-2xl min-w-[110px]">Ticket ID</th>
+                  <th className="py-2.5 px-4 min-w-[260px]">Subject</th>
+                  <th className="py-2.5 px-4 min-w-[180px]">Requester</th>
+                  <th className="py-2.5 px-4 min-w-[130px]">Category</th>
+                  <th className="py-2.5 px-4 min-w-[110px]">Priority</th>
+                  <th className="py-2.5 px-4 min-w-[110px]">Status</th>
+                  <th className="py-2.5 px-4 min-w-[130px]">Updated</th>
+                  <th className="py-2.5 px-4 text-center min-w-[60px] rounded-tr-2xl">Actions</th>
                 </tr>
               </thead>
-              <tbody>
-                {visibleTickets.map((ticket, index) => {
-                  const avatarColors = getAvatarColors(ticket.avatar);
-                  return (
-                    <tr key={ticket.id} className={`${index % 2 === 0 ? 'bg-white' : 'bg-slate-50/30'} hover:bg-slate-50 transition-colors h-12`}>
-                      {/* Checkbox */}
-                      <td className="py-2 px-3 text-center border-b border-gray-100">
-                        <input
-                          type="checkbox"
-                          checked={selectedTickets.includes(ticket.id)}
-                          onChange={(e) => {
-                            if (e.target.checked) {
-                              setSelectedTickets([...selectedTickets, ticket.id]);
-                            } else {
-                              setSelectedTickets(selectedTickets.filter(id => id !== ticket.id));
-                            }
-                          }}
-                          className="h-3.5 w-3.5 rounded border-gray-300 text-violet-600 focus:ring-violet-500 cursor-pointer"
-                        />
-                      </td>
+              <tbody className="divide-y divide-slate-100">
+                {visibleTickets.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
+                      No support tickets match your search.
+                    </td>
+                  </tr>
+                ) : (
+                  visibleTickets.map((ticket) => {
+                    const avatarColors = getAvatarColors(ticket.avatar);
+                    return (
+                      <tr key={ticket.id} className="hover:bg-[#F8FAFC] transition-colors duration-150 text-[12px]">
+                        {/* Ticket ID */}
+                        <td className="py-3 px-4 font-bold text-[#613AF5] whitespace-nowrap">
+                          {ticket.id}
+                        </td>
 
-                      {/* Ticket ID */}
-                      <td className="py-2 px-3 font-bold text-blue-600 border-b border-gray-100 whitespace-nowrap">
-                        {ticket.id}
-                      </td>
+                        {/* Subject & Description */}
+                        <td className="py-3 px-4">
+                          <strong className="text-slate-800 text-[12px] leading-tight block truncate max-w-[280px]">
+                            {ticket.subject}
+                          </strong>
+                          <span className="text-[10px] text-slate-400 mt-0.5 block truncate max-w-[320px] font-medium">
+                            {ticket.desc}
+                          </span>
+                        </td>
 
-                      {/* Subject & Description */}
-                      <td className="py-2 px-3 border-b border-gray-100">
-                        <div className="text-[11px] font-bold text-gray-900 leading-snug">{ticket.subject}</div>
-                        <div className="text-[10px] text-gray-400 mt-0.5 max-w-[320px] truncate leading-normal">{ticket.desc}</div>
-                      </td>
+                        {/* Requester */}
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-2.5">
+                            <div
+                              className="h-7 w-7 rounded-full flex items-center justify-center text-[9px] font-extrabold shrink-0"
+                              style={{ backgroundColor: avatarColors.bg, color: avatarColors.text }}
+                            >
+                              {ticket.avatar}
+                            </div>
+                            <div className="min-w-0 flex flex-col">
+                              <strong className="text-slate-800 text-[12px] leading-tight truncate">
+                                {ticket.requester}
+                              </strong>
+                              <span className="text-[10px] text-slate-400 leading-tight font-medium truncate">
+                                {ticket.institute}
+                              </span>
+                            </div>
+                          </div>
+                        </td>
 
-                      {/* Requester name, avatar & institute */}
-                      <td className="py-2 px-3 border-b border-gray-100">
-                        <div className="flex items-center gap-2">
-                          <div
-                            className="h-7 w-7 rounded-full flex items-center justify-center text-[9px] font-extrabold shrink-0"
-                            style={{ backgroundColor: avatarColors.bg, color: avatarColors.text }}
+                        {/* Category */}
+                        <td className="py-3 px-4">
+                          <span className="inline-block bg-slate-100 border border-slate-200 rounded-full px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
+                            {ticket.category}
+                          </span>
+                        </td>
+
+                        {/* Priority */}
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-1.5 text-[12px] font-bold text-slate-700">
+                            <span className={`h-2 w-2 rounded-full shrink-0 ${getPriorityDotColor(ticket.priority)}`} />
+                            {ticket.priority}
+                          </div>
+                        </td>
+
+                        {/* Status */}
+                        <td className="py-3 px-4">
+                          <span className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${getStatusBadgeClass(ticket.status)}`}>
+                            {ticket.status}
+                          </span>
+                        </td>
+
+                        {/* Updated Date */}
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          <strong className="text-slate-700 text-[12px] leading-tight block font-semibold">
+                            {ticket.updatedDate}
+                          </strong>
+                          <span className="text-[10px] text-slate-400 leading-none mt-0.5 block font-medium">
+                            {ticket.updatedTime}
+                          </span>
+                        </td>
+
+                        {/* Actions — 3-dot dropdown menu trigger */}
+                        <td className="py-3 px-4 text-center">
+                          <button
+                            type="button"
+                            aria-label={`Actions for ticket ${ticket.id}`}
+                            onClick={(e) => handleMenuToggle(e, ticket.id)}
+                            className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
                           >
-                            {ticket.avatar}
-                          </div>
-                          <div className="min-w-0 text-left">
-                            <div className="text-[11px] font-bold text-gray-900 leading-tight">{ticket.requester}</div>
-                            <div className="text-[9px] text-gray-400 truncate leading-none mt-0.5">{ticket.institute}</div>
-                          </div>
-                        </div>
-                      </td>
-
-                      {/* Category */}
-                      <td className="py-2 px-3 border-b border-gray-100">
-                        <span className="inline-block bg-slate-50 border border-slate-100 rounded px-1.5 py-0.5 text-[9px] font-bold text-slate-500 leading-none">
-                          {ticket.category}
-                        </span>
-                      </td>
-
-                      {/* Priority dot & label */}
-                      <td className="py-2 px-3 border-b border-gray-100">
-                        <div className="flex items-center gap-1.5 text-[10.5px] font-bold text-slate-600">
-                          <span className={`h-1.5 w-1.5 rounded-full ${getPriorityDotColor(ticket.priority)}`} />
-                          {ticket.priority}
-                        </div>
-                      </td>
-
-                      {/* Status badge */}
-                      <td className="py-2 px-3 border-b border-gray-100">
-                        <span className={`inline-flex rounded px-2 py-0.5 text-[9px] font-bold leading-none ${getStatusBadgeClass(ticket.status)}`}>
-                          {ticket.status}
-                        </span>
-                      </td>
-
-                      {/* Updated Date & Time */}
-                      <td className="py-2 px-3 border-b border-gray-100 whitespace-nowrap">
-                        <div className="text-[10px] font-semibold text-slate-600 leading-tight">
-                          {ticket.updatedDate}
-                        </div>
-                        <div className="text-[9px] text-slate-400 leading-none mt-0.5">
-                          {ticket.updatedTime}
-                        </div>
-                      </td>
-
-                      {/* Actions */}
-                      <td className="py-2 px-3 border-b border-gray-100 text-center">
-                        <div className="flex items-center justify-center gap-1">
-                          <button className="h-6 w-6 inline-flex items-center justify-center rounded border border-gray-200 bg-white text-gray-400 hover:border-violet-300 hover:text-violet-600 hover:bg-violet-50 transition cursor-pointer">
-                            <Eye className="h-3 w-3" />
+                            <MoreVertical className="w-4 h-4" />
                           </button>
-                          <button className="h-6 w-6 inline-flex items-center justify-center rounded border border-gray-200 bg-white text-gray-400 hover:border-violet-300 hover:text-violet-600 hover:bg-violet-50 transition cursor-pointer">
-                            <MoreVertical className="h-3 w-3" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
               </tbody>
             </table>
           </div>
 
-          {/* Pagination Footer */}
-          <div className="bg-white border-t border-gray-200 px-4 py-2 flex items-center justify-between shrink-0 h-11">
-            <div className="text-[11px] text-gray-400 font-medium">
-              Showing {visibleTickets.length > 0 ? (currentPage - 1) * pageSize + 1 : 0} to {Math.min(currentPage * pageSize, filteredTickets.length)} of {filteredTickets.length} tickets
-            </div>
-
+          {/* ── 5. Pagination Footer ────────────────────────────────────────── */}
+          <div className="flex items-center justify-between px-4 py-2.5 border-t border-slate-100 bg-[#F8FAFC] rounded-b-2xl flex-shrink-0 flex-wrap gap-2">
+            <span className="text-[12px] font-semibold text-slate-500">
+              Showing {filteredTickets.length === 0 ? 0 : (currentPage - 1) * pageSize + 1} to{" "}
+              {Math.min(currentPage * pageSize, filteredTickets.length)} of {filteredTickets.length} tickets
+            </span>
             <div className="flex items-center gap-1.5">
               <button
+                type="button"
+                onClick={() => setPage(currentPage - 1)}
                 disabled={currentPage === 1}
-                onClick={() => setPage(1)}
-                className="flex h-6 w-6 items-center justify-center rounded border border-gray-200 bg-white text-gray-400 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed text-[11px] font-bold hover:bg-violet-50 hover:text-violet-600"
+                className="p-1.5 border border-slate-200 bg-white rounded-xl hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors shadow-xs"
               >
-                «
+                <ChevronLeft className="w-4 h-4 text-slate-600" />
               </button>
+              <div className="flex items-center gap-1">{renderPaginationLinks()}</div>
               <button
-                disabled={currentPage === 1}
-                onClick={() => setPage(p => Math.max(1, p - 1))}
-                className="flex h-6 w-6 items-center justify-center rounded border border-gray-200 bg-white text-gray-400 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed text-[11px] font-bold hover:bg-violet-50 hover:text-violet-600"
+                type="button"
+                onClick={() => setPage(currentPage + 1)}
+                disabled={currentPage === totalPages || totalPages === 0}
+                className="p-1.5 border border-slate-200 bg-white rounded-xl hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors shadow-xs"
               >
-                ‹
+                <ChevronRight className="w-4 h-4 text-slate-600" />
               </button>
-
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map(pageNum => (
-                <button
-                  key={pageNum}
-                  onClick={() => setPage(pageNum)}
-                  className={`flex h-6 w-6 items-center justify-center rounded text-[11px] font-bold transition cursor-pointer ${
-                    pageNum === currentPage
-                      ? 'bg-violet-600 text-white shadow-xs'
-                      : 'border border-gray-200 bg-white text-gray-500 hover:bg-violet-50 hover:text-violet-600'
-                  }`}
-                >
-                  {pageNum}
-                </button>
-              ))}
-
-              <button
-                disabled={currentPage === totalPages}
-                onClick={() => setPage(p => Math.min(totalPages, p + 1))}
-                className="flex h-6 w-6 items-center justify-center rounded border border-gray-200 bg-white text-gray-400 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed text-[11px] font-bold hover:bg-violet-50 hover:text-violet-600"
-              >
-                ›
-              </button>
-              <button
-                disabled={currentPage === totalPages}
-                onClick={() => setPage(totalPages)}
-                className="flex h-6 w-6 items-center justify-center rounded border border-gray-200 bg-white text-gray-400 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed text-[11px] font-bold hover:bg-violet-50 hover:text-violet-600"
-              >
-                »
-              </button>
-
-              {/* Page Size Selector */}
-              <div className="relative ml-1">
-                <select
-                  value={pageSize}
-                  onChange={(e) => {
-                    setPageSize(Number(e.target.value));
+              <div className="w-24 ml-1">
+                <EduSelect
+                  value={String(pageSize)}
+                  onChange={(val) => {
+                    setPageSize(Number(val));
                     setPage(1);
                   }}
-                  className="appearance-none rounded border border-gray-200 bg-white pl-2 pr-6 py-0.5 text-[10px] font-semibold text-gray-600 hover:bg-gray-50 hover:text-violet-600 transition cursor-pointer outline-none h-6"
-                >
-                  <option value={10}>10 / page</option>
-                  <option value={20}>20 / page</option>
-                  <option value={50}>50 / page</option>
-                </select>
-                <ChevronDown className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-400" />
+                  options={[
+                    { value: "10", label: "10 / page" },
+                    { value: "20", label: "20 / page" },
+                    { value: "50", label: "50 / page" }
+                  ]}
+                  size="sm"
+                />
               </div>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Info Footer Bar */}
-      <div className="flex items-center gap-2 rounded-lg bg-blue-50/70 border border-blue-100 px-3.5 py-1.5 text-[11px] text-blue-700 shrink-0 mx-5 mb-3 text-left">
-        <Info className="h-4 w-4 text-blue-600 shrink-0" />
-        <span>Need help? Create a new ticket and our support team will get back to you as soon as possible.</span>
-      </div>
+      {/* ── 3-dot action menu portal ────────────────────────────────────────── */}
+      {mounted && activeMenuTicketId && menuCoords && createPortal(
+        <div
+          style={{ position: "fixed", top: menuCoords.top, left: menuCoords.left, zIndex: 9999 }}
+          onMouseDown={(e) => e.stopPropagation()}
+        >
+          <div className="w-36 bg-white border border-slate-200 rounded-xl shadow-lg py-1 overflow-hidden animate-in fade-in slide-in-from-top-1 duration-100 text-left">
+            <button
+              type="button"
+              onClick={() => {
+                const tkt = tickets.find(t => t.id === activeMenuTicketId);
+                setSelectedTicketModal(tkt);
+                setActiveMenuTicketId(null);
+                setMenuCoords(null);
+              }}
+              className="w-full flex items-center gap-2.5 px-3.5 py-2 text-[12px] font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+            >
+              <Eye className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
+              View Ticket
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                window.alert(`Managing ticket: ${activeMenuTicketId}`);
+                setActiveMenuTicketId(null);
+                setMenuCoords(null);
+              }}
+              className="w-full flex items-center gap-2.5 px-3.5 py-2 text-[12px] font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+            >
+              <Sliders className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
+              Open / Manage
+            </button>
+          </div>
+        </div>,
+        document.body
+      )}
     </div>
   );
 }

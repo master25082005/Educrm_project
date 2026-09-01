@@ -52,7 +52,7 @@ export default function Sidebar({ onLinkClick }: SidebarProps) {
           <img src={LOGO_BASE64} alt="EduCRM AI Logo" className="w-8 h-8 object-contain" />
         </div>
         <div>
-          <h1 className="text-lg font-extrabold tracking-tight text-[#1E1B4B] font-sora flex items-center gap-1.5">
+          <h1 className="text-lg font-extrabold tracking-tight text-[#1E1B4B] font-inter flex items-center gap-1.5">
             EduCRM <span className="text-violet-600 font-bold text-xs px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-100 font-inter">AI</span>
           </h1>
           <p className="text-[9px] text-slate-400 font-bold uppercase tracking-wider font-inter">Smart Education CRM</p>

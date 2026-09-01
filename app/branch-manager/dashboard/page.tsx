@@ -250,36 +250,14 @@ export default function DashboardPage() {
 
   const kpis: KPIData[] = [
     { 
-      label: "Total Leads", 
-      value: totalLeadsCount.toLocaleString(), 
-      icon: "users", 
+      label: "Admissions", 
+      value: stats.admissions.toLocaleString(), 
+      icon: "usercheck", 
       bgIcon: "bg-indigo-50", 
       colorIcon: "text-indigo-600",
       bgCard: "bg-white",
       borderCard: "border-slate-200/80",
       hoverBorderCard: "hover:border-[#5c24ff]",
-      path: "/branch-manager/leads"
-    },
-    { 
-      label: "New Enquiries", 
-      value: stats.newEnquiries.toLocaleString(), 
-      icon: "help", 
-      bgIcon: "bg-emerald-50", 
-      colorIcon: "text-emerald-600",
-      bgCard: "bg-white",
-      borderCard: "border-slate-200/80",
-      hoverBorderCard: "hover:border-emerald-500",
-      path: "/branch-manager/leads"
-    },
-    { 
-      label: "Admissions", 
-      value: stats.admissions.toLocaleString(), 
-      icon: "usercheck", 
-      bgIcon: "bg-amber-50", 
-      colorIcon: "text-amber-600",
-      bgCard: "bg-white",
-      borderCard: "border-slate-200/80",
-      hoverBorderCard: "hover:border-amber-500",
       path: "/branch-manager/admissions"
     },
     { 
@@ -294,6 +272,17 @@ export default function DashboardPage() {
       path: "/branch-manager/students"
     },
     { 
+      label: "Staff Members", 
+      value: "24", 
+      icon: "users", 
+      bgIcon: "bg-emerald-50", 
+      colorIcon: "text-emerald-600",
+      bgCard: "bg-white",
+      borderCard: "border-slate-200/80",
+      hoverBorderCard: "hover:border-emerald-500",
+      path: "/branch-manager/staff"
+    },
+    { 
       label: "Fee Collection", 
       value: `₹ ${stats.feeCollected.toLocaleString()}`, 
       icon: "rupee", 
@@ -303,6 +292,17 @@ export default function DashboardPage() {
       borderCard: "border-slate-200/80",
       hoverBorderCard: "hover:border-rose-500",
       path: "/branch-manager/fee-collection"
+    },
+    { 
+      label: "Expenses", 
+      value: "₹ 45,000", 
+      icon: "help", 
+      bgIcon: "bg-amber-50", 
+      colorIcon: "text-amber-600",
+      bgCard: "bg-white",
+      borderCard: "border-slate-200/80",
+      hoverBorderCard: "hover:border-amber-500",
+      path: "/branch-manager/expenses"
     }
   ];
 
@@ -495,8 +495,8 @@ export default function DashboardPage() {
               )}
             </div>
 
-            <Link href="/branch-manager/branch-reports" className="block flex-shrink-0 text-center pt-1 border-t border-slate-100 text-[8.5px] font-bold text-[#5c24ff] hover:text-[#4f1ee0] w-full">
-              View Full Report
+            <Link href="/branch-manager/analytics" className="block flex-shrink-0 text-center pt-1 border-t border-slate-100 text-[8.5px] font-bold text-[#5c24ff] hover:text-[#4f1ee0] w-full">
+              View Full Analytics
             </Link>
           </div>
 
@@ -553,27 +553,26 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* Bottom Row: Recent Leads, Top Performing Telecallers, and Quick Actions */}
+        {/* Bottom Row: Recent Admissions, Top Performing Telecallers, and Quick Actions */}
         <div className="grid grid-cols-12 gap-6">
-          {/* Recent Leads Table (5 cols) */}
+          {/* Recent Admissions Table (5 cols) */}
           <div className="bg-white p-4.5 rounded-2xl border border-slate-200/80 shadow-3xs col-span-12 lg:col-span-5 flex flex-col justify-between overflow-hidden min-h-[235px]">
             <div className="pb-0.5 flex-shrink-0">
               <h3 className="text-[10px] font-extrabold text-slate-700 uppercase tracking-wider">
-                Recent Leads
+                Recent Admissions
               </h3>
             </div>
 
             <div className="flex-1 min-h-0 mt-0.5 overflow-hidden">
               {leads.length === 0 ? (
                 <div className="text-center py-10 text-xs text-slate-400 font-medium">
-                  No recent leads in Supabase.
+                  No recent admissions in Supabase.
                 </div>
               ) : (
                 <table className="w-full text-left border-collapse h-full">
                   <thead>
                     <tr className="text-[8px] font-bold text-slate-400 uppercase tracking-wider leading-none">
-                      <th className="pb-0.5 text-left">LEAD NAME</th>
-                      <th className="pb-0.5 text-left">SOURCE</th>
+                      <th className="pb-0.5 text-left">STUDENT NAME</th>
                       <th className="pb-0.5 text-left">COURSE</th>
                       <th className="pb-0.5 text-left">COUNSELLOR</th>
                       <th className="pb-0.5 text-center">STATUS</th>
@@ -581,10 +580,9 @@ export default function DashboardPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100/70 text-[9.5px] leading-none">
-                    {leads.map((lead) => (
+                    {leads.slice(0, 4).map((lead) => (
                       <tr key={lead.id} className="hover:bg-slate-50/50 transition-colors">
                         <td className="py-1 font-bold text-slate-800">{lead.name}</td>
-                        <td className="py-1 text-slate-500 font-medium">{lead.source}</td>
                         <td className="py-1 text-slate-500 font-medium">{lead.course}</td>
                         <td className="py-1 text-slate-500 font-medium">{lead.counsellor}</td>
                         <td className="py-1 text-center">
@@ -594,7 +592,7 @@ export default function DashboardPage() {
                         </td>
                         <td className="py-1 text-right">
                           <div className="flex items-center justify-end gap-2 pr-2 text-slate-400">
-                            <Link href={`/branch-manager/leads?search=${lead.name}`} className="hover:text-[#5c24ff] transition-colors p-0.5 rounded-sm hover:bg-slate-50 cursor-pointer" title="View Details">
+                            <Link href="/branch-manager/admissions" className="hover:text-[#5c24ff] transition-colors p-0.5 rounded-sm hover:bg-slate-50 cursor-pointer" title="View Details">
                               <Eye className="h-3 w-3" />
                             </Link>
                           </div>
@@ -606,8 +604,8 @@ export default function DashboardPage() {
               )}
             </div>
 
-            <Link href="/branch-manager/leads" className="block flex-shrink-0 text-center pt-1.5 border-t border-slate-100 text-[8.5px] font-bold text-[#5c24ff] hover:text-[#4f1ee0] w-full mt-1">
-              View All Leads
+            <Link href="/branch-manager/admissions" className="block flex-shrink-0 text-center pt-1.5 border-t border-slate-100 text-[8.5px] font-bold text-[#5c24ff] hover:text-[#4f1ee0] w-full mt-1">
+              View All Admissions
             </Link>
           </div>
 
