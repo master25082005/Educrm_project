@@ -317,6 +317,13 @@ export default function BankAccountsPage() {
 
   useEffect(() => {
     fetchAccounts();
+    if (typeof window !== "undefined") {
+      const msg = localStorage.getItem("toast_success_message");
+      if (msg) {
+        triggerToast(msg);
+        localStorage.removeItem("toast_success_message");
+      }
+    }
   }, []);
 
   const [isSidePanelOpen, setIsSidePanelOpen] = useState(false);
@@ -1184,11 +1191,12 @@ export default function BankAccountsPage() {
                 <div className="flex items-center gap-2 mb-1 sm:mb-0 shrink-0">
                   <FinanceSearchBar value={searchQuery} onChange={(s) => { setSearchQuery(s); setCurrentPage(1); }} placeholder="Search accounts..." />
                   
-                  <FinanceActionButton
-                    label="Add Bank Account"
-                    onClick={handleOpenAdd}
-                    icon={Plus}
-                  />
+                  <Link href="/accountant/bank-accounts/add">
+                    <FinanceActionButton
+                      label="Add Bank Account"
+                      icon={Plus}
+                    />
+                  </Link>
                 </div>
               </div>
 
