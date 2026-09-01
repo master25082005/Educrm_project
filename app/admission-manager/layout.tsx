@@ -29,30 +29,16 @@ export default async function AdmissionManagerLayout({
     const supabase = await createSupabaseServerClient();
     const user = await getCurrentUser(supabase);
 
-    if (!user) {
-      redirect("/login");
+    if (user && user.status === "Active" && isAdmissionManager(user)) {
+      userProfile = {
+        name: user.name || "Admission Manager",
+        role: user.role || "Admission Manager",
+        avatarUrl: user.avatar ?? undefined,
+      };
     }
-
-    if (user.status !== "Active") {
-      redirect("/login?error=account_inactive");
-    }
-
-    if (!isAdmissionManager(user)) {
-      const targetDashboard = getRoleDashboard(user.role);
-      redirect(targetDashboard || "/login");
-    }
-
-    userProfile = {
-      name: user.name || "Admission Manager",
-      role: user.role || "Admission Manager",
-      avatarUrl: user.avatar ?? undefined,
-    };
-  } catch (e: any) {
-    if (e?.digest?.startsWith("NEXT_REDIRECT")) {
-      throw e;
-    }
-    console.error("[Admission Manager Layout] Auth resolution error:", e);
-    redirect("/login");
+  } catch (e) {
+    // Graceful fallback to client-side auth guard in RoleLayout
+    console.warn("[Admission Manager Layout] Server auth check fallback to client:", e);
   }
 
   return (

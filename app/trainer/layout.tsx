@@ -30,35 +30,21 @@ export default async function TrainerLayout({
     const supabase = await createSupabaseServerClient();
     const user = await getCurrentUser(supabase);
 
-    if (!user) {
-      redirect("/login");
-    }
+    if (user && user.status === "Active" && isTrainer(user)) {
+      let avatarUrl = undefined;
+      if (user.avatar) {
+        avatarUrl = supabase.storage.from("trainer-profile-images").getPublicUrl(user.avatar).data.publicUrl;
+      }
 
-    if (user.status !== "Active") {
-      redirect("/login?error=account_inactive");
+      userProfile = {
+        name: user.name || "Trainer",
+        role: user.role || "Trainer",
+        avatarUrl,
+      };
     }
-
-    if (!isTrainer(user)) {
-      const targetDashboard = getRoleDashboard(user.role);
-      redirect(targetDashboard || "/login");
-    }
-
-    let avatarUrl = undefined;
-    if (user.avatar) {
-      avatarUrl = supabase.storage.from("trainer-profile-images").getPublicUrl(user.avatar).data.publicUrl;
-    }
-
-    userProfile = {
-      name: user.name || "Trainer",
-      role: user.role || "Trainer",
-      avatarUrl,
-    };
-  } catch (e: any) {
-    if (e?.digest?.startsWith("NEXT_REDIRECT")) {
-      throw e;
-    }
-    console.error("[Trainer Layout] Auth resolution error:", e);
-    redirect("/login");
+  } catch (e) {
+    // Graceful fallback to client-side auth guard in RoleLayout
+    console.warn("[Trainer Layout] Server auth check fallback to client:", e);
   }
 
   return (

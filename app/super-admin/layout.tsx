@@ -29,31 +29,17 @@ export default async function SuperAdminLayout({
     const supabase = await createSupabaseServerClient();
     const user = await getCurrentUser(supabase);
 
-    if (!user) {
-      redirect("/login");
+    const normRole = (user?.role || "").toLowerCase().replace(/[\s_\-]/g, "");
+    if (user && user.status === "Active" && normRole === "superadmin") {
+      userProfile = {
+        name: user.name || "Super Admin",
+        role: user.role || "Super Admin",
+        avatarUrl: user.avatar ?? undefined,
+      };
     }
-
-    if (user.status !== "Active") {
-      redirect("/login?error=account_inactive");
-    }
-
-    const normRole = (user.role || "").toLowerCase().replace(/[\s_\-]/g, "");
-    if (normRole !== "superadmin") {
-      const targetDashboard = getRoleDashboard(user.role);
-      redirect(targetDashboard || "/login");
-    }
-
-    userProfile = {
-      name: user.name || "Super Admin",
-      role: user.role || "Super Admin",
-      avatarUrl: user.avatar ?? undefined,
-    };
-  } catch (e: any) {
-    if (e?.digest?.startsWith("NEXT_REDIRECT")) {
-      throw e;
-    }
-    console.error("[Super Admin Layout] Auth resolution error:", e);
-    redirect("/login");
+  } catch (e) {
+    // Graceful fallback to client-side auth guard in RoleLayout
+    console.warn("[Super Admin Layout] Server auth check fallback to client:", e);
   }
 
   return <RoleLayout userProfile={userProfile}>{children}</RoleLayout>;

@@ -4,9 +4,7 @@ import React from "react";
 import RoleLayout from "@/components/layout/RoleLayout";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getCurrentUser } from "@/lib/auth/serverAuth";
-import { getRoleDashboard } from "@/lib/auth/roleGuard";
 import { isAccountant } from "@/lib/auth/accountantAuth";
-import { redirect } from "next/navigation";
 
 /**
  * Server-side Accountant portal layout & route protection.

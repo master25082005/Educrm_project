@@ -29,30 +29,16 @@ export default async function InstitutionOwnerLayout({
     const supabase = await createSupabaseServerClient();
     const user = await getCurrentUser(supabase);
 
-    if (!user) {
-      redirect("/login");
+    if (user && user.status === "Active" && isInstitutionOwner(user)) {
+      userProfile = {
+        name: user.name || "Institute Owner",
+        role: user.role || "Institute Owner",
+        avatarUrl: user.avatar ?? undefined,
+      };
     }
-
-    if (user.status !== "Active") {
-      redirect("/login?error=account_inactive");
-    }
-
-    if (!isInstitutionOwner(user)) {
-      const targetDashboard = getRoleDashboard(user.role);
-      redirect(targetDashboard || "/login");
-    }
-
-    userProfile = {
-      name: user.name || "Institute Owner",
-      role: user.role || "Institute Owner",
-      avatarUrl: user.avatar ?? undefined,
-    };
-  } catch (e: any) {
-    if (e?.digest?.startsWith("NEXT_REDIRECT")) {
-      throw e;
-    }
-    console.error("[Institute Owner Layout] Auth resolution error:", e);
-    redirect("/login");
+  } catch (e) {
+    // Graceful fallback to client-side auth guard in RoleLayout
+    console.warn("[Institute Owner Layout] Server auth check fallback to client:", e);
   }
 
   return <RoleLayout userProfile={userProfile}>{children}</RoleLayout>;
