@@ -29,30 +29,16 @@ export default async function AccountantLayout({
     const supabase = await createSupabaseServerClient();
     const user = await getCurrentUser(supabase);
 
-    if (!user) {
-      redirect("/login");
+    if (user && user.status === "Active" && isAccountant(user)) {
+      userProfile = {
+        name: user.name || "Accountant",
+        role: user.role || "Accountant",
+        avatarUrl: user.avatar ?? undefined,
+      };
     }
-
-    if (user.status !== "Active") {
-      redirect("/login?error=account_inactive");
-    }
-
-    if (!isAccountant(user)) {
-      const targetDashboard = getRoleDashboard(user.role);
-      redirect(targetDashboard || "/login");
-    }
-
-    userProfile = {
-      name: user.name || "Accountant",
-      role: user.role || "Accountant",
-      avatarUrl: user.avatar ?? undefined,
-    };
-  } catch (e: any) {
-    if (e?.digest?.startsWith("NEXT_REDIRECT")) {
-      throw e;
-    }
-    console.error("[Accountant Layout] Auth resolution error:", e);
-    redirect("/login");
+  } catch (e) {
+    // Graceful fallback to client-side auth guard in RoleLayout
+    console.warn("[Accountant Layout] Server auth check fallback to client:", e);
   }
 
   return <RoleLayout userProfile={userProfile}>{children}</RoleLayout>;
