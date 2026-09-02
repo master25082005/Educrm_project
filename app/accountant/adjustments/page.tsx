@@ -43,6 +43,19 @@ import {
 } from "lucide-react";
 
 // --- Types ---
+export type AdjustmentReasonCategory =
+  | "Registration Fees"
+  | "Tuition Fees"
+  | "Lab Fees"
+  | "Exam Fees"
+  | "Fee concession / Scholarship"
+  | "Late Fee"
+  | "Refund"
+  | "Extra Payment"
+  | "Other"
+  | "Others"
+  | string;
+
 interface Adjustment {
   id: string;
   studentName: string;
@@ -51,7 +64,7 @@ interface Adjustment {
   date: string; // YYYY-MM-DD
   time: string; // HH:MM AM/PM
   type: "Credit" | "Debit";
-  reasonCategory: "Fee concession / Scholarship" | "Late Fee" | "Refund" | "Extra Payment" | "Others";
+  reasonCategory: AdjustmentReasonCategory;
   reasonDetails: string;
   amount: number;
   affects: "Invoice" | "Receipt" | "Payment" | "None";
@@ -657,9 +670,7 @@ export default function AdjustmentsPage() {
   const [formAmount, setFormAmount] = useState("");
   const [formAffects, setFormAffects] = useState<"Invoice" | "Receipt" | "Payment" | "None">("Invoice");
   const [formInvoiceNo, setFormInvoiceNo] = useState("");
-  const [formReasonCategory, setFormReasonCategory] = useState<
-    "Fee concession / Scholarship" | "Late Fee" | "Refund" | "Extra Payment" | "Others"
-  >("Fee concession / Scholarship");
+  const [formReasonCategory, setFormReasonCategory] = useState<AdjustmentReasonCategory>("Registration Fees");
   const [formDescription, setFormDescription] = useState("");
   const [formRefNo, setFormRefNo] = useState("");
   const [formTagsString, setFormTagsString] = useState("");
@@ -715,21 +726,14 @@ export default function AdjustmentsPage() {
   // --- Dynamic Donut Chart Breakdown & Percentages ---
   // Using active month data to calculate the breakdown
   const donutBreakdown = useMemo(() => {
-    // Fee concession, Late Fee, Refund, Extra Payment, Others
-    const categories: Record<string, number> = {
-      "Fee concession / Scholarship": 0,
-      "Late Fee": 0,
-      "Refund": 0,
-      "Extra Payment": 0,
-      "Others": 0
-    };
+    const categories: Record<string, number> = {};
 
     // Filter to this month's adjustments (May 2025)
     const thisMonthAdjustments = adjustments.filter((a) => a.date.startsWith("2025-05"));
     let totalThisMonthAmount = 0;
 
     thisMonthAdjustments.forEach((a) => {
-      categories[a.reasonCategory] += a.amount;
+      categories[a.reasonCategory] = (categories[a.reasonCategory] || 0) + a.amount;
       totalThisMonthAmount += a.amount;
     });
 
@@ -848,7 +852,7 @@ export default function AdjustmentsPage() {
     setFormAmount("");
     setFormAffects("Invoice");
     setFormInvoiceNo(MOCK_INVOICES[0].invoiceNo);
-    setFormReasonCategory("Fee concession / Scholarship");
+    setFormReasonCategory("Registration Fees");
     setFormDescription("");
     setFormRefNo("");
     setFormTagsString("");
@@ -1595,14 +1599,19 @@ export default function AdjustmentsPage() {
                     </label>
                     <select
                       value={formReasonCategory}
-                      onChange={(e) => setFormReasonCategory(e.target.value as any)}
+                      onChange={(e) => setFormReasonCategory(e.target.value as AdjustmentReasonCategory)}
                       className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-[12px] text-slate-700 focus:outline-none focus:bg-white focus:border-violet-500 transition-all font-semibold"
                     >
+                      <option value="Registration Fees">Registration Fees</option>
+                      <option value="Tuition Fees">Tuition Fees</option>
+                      <option value="Lab Fees">Lab Fees</option>
+                      <option value="Exam Fees">Exam Fees</option>
                       <option value="Fee concession / Scholarship">Fee concession / Scholarship</option>
                       <option value="Late Fee">Late Fee</option>
                       <option value="Refund">Refund</option>
                       <option value="Extra Payment">Extra Payment</option>
-                      <option value="Others">Others</option>
+                      <option value="Other">Other</option>
+                      {formReasonCategory === "Others" && <option value="Others">Others</option>}
                     </select>
                   </div>
 
