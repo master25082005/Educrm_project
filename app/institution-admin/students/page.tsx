@@ -113,7 +113,7 @@ export default function StudentsManagementPage() {
   return (
     <div className="space-y-5 text-slate-800 font-sans text-xs">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-white p-4 border border-slate-200 rounded-xl shadow-sm">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 py-1">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">Student Profiles</h1>
           <p className="text-xs font-medium text-slate-500 mt-0.5">Manage directory of enrolled students and academic performance.</p>

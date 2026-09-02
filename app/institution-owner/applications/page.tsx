@@ -57,239 +57,6 @@ export interface ApplicationItem {
   notes?: string;
 }
 
-const initial10: ApplicationItem[] = [
-  {
-    id: 1,
-    applicationNo: "APP-2025-2458",
-    applicantName: "Ananya Gupta",
-    email: "ananya.gupta@gmail.com",
-    phone: "+91 98765 43210",
-    courseInterested: "B.Tech (CSE)",
-    source: "Website",
-    status: "New",
-    assignedTo: { name: "Neha Sharma", avatar: "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150" },
-    applicationDate: "18 May 2025",
-    dob: "2003-05-15",
-    gender: "Female",
-    address: "123 Park Street",
-    city: "Delhi",
-    state: "Delhi",
-    country: "India",
-    pincode: "110001",
-    branch: "Delhi HO",
-    priority: "High",
-    nextFollowUpDate: "2025-05-20",
-    notes: "Keen on Computer Science with AI specialisation."
-  },
-  {
-    id: 2,
-    applicationNo: "APP-2025-2457",
-    applicantName: "Rohan Mehta",
-    email: "rohan.mehta@gmail.com",
-    phone: "+91 87654 32109",
-    courseInterested: "MBA",
-    source: "Facebook",
-    status: "In Progress",
-    assignedTo: { name: "Rahul Verma", avatar: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150" },
-    applicationDate: "17 May 2025",
-    dob: "2001-09-22",
-    gender: "Male",
-    address: "456 Rose Lane",
-    city: "Noida",
-    state: "Uttar Pradesh",
-    country: "India",
-    pincode: "201301",
-    branch: "Noida",
-    priority: "Medium",
-    nextFollowUpDate: "2025-05-22",
-    notes: "Wants information about working professional options."
-  },
-  {
-    id: 3,
-    applicationNo: "APP-2025-2456",
-    applicantName: "Priya Patel",
-    email: "priya.patel@gmail.com",
-    phone: "+91 91234 56789",
-    courseInterested: "BBA",
-    source: "Walk-in",
-    status: "Shortlisted",
-    assignedTo: { name: "Pooja Mehta", avatar: "https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=150" },
-    applicationDate: "16 May 2025",
-    dob: "2004-01-10",
-    gender: "Female",
-    address: "789 Pine Road",
-    city: "Jaipur",
-    state: "Rajasthan",
-    country: "India",
-    pincode: "302001",
-    branch: "Jaipur",
-    priority: "Low",
-    nextFollowUpDate: "2025-05-25",
-    notes: "Requested scholarship options based on merit."
-  },
-  {
-    id: 4,
-    applicationNo: "APP-2025-2455",
-    applicantName: "Karan Malhotra",
-    email: "karan.malhotra@gmail.com",
-    phone: "+91 90123 45678",
-    courseInterested: "B.Sc (Data Science)",
-    source: "Instagram",
-    status: "In Progress",
-    assignedTo: { name: "Vikram Patel", avatar: "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150" },
-    applicationDate: "16 May 2025",
-    dob: "2003-12-05",
-    gender: "Male",
-    address: "101 Lotus Blvd",
-    city: "Bangalore",
-    state: "Karnataka",
-    country: "India",
-    pincode: "560001",
-    branch: "Bangalore",
-    priority: "High",
-    nextFollowUpDate: "2025-05-19",
-    notes: "Enquired about industrial ties and placements."
-  },
-  {
-    id: 5,
-    applicationNo: "APP-2025-2454",
-    applicantName: "Vivek Kumar",
-    email: "vivek.kumar@gmail.com",
-    phone: "+91 93456 78901",
-    courseInterested: "B.Tech (ECE)",
-    source: "Google Ads",
-    status: "Shortlisted",
-    assignedTo: { name: "Neha Sharma", avatar: "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150" },
-    applicationDate: "15 May 2025",
-    dob: "2003-11-18",
-    gender: "Male",
-    address: "12 Green Valley",
-    city: "Lucknow",
-    state: "Uttar Pradesh",
-    country: "India",
-    pincode: "226001",
-    branch: "Lucknow",
-    priority: "Medium",
-    nextFollowUpDate: "2025-05-24",
-    notes: "Needs college hostel facility details."
-  },
-  {
-    id: 6,
-    applicationNo: "APP-2025-2453",
-    applicantName: "Aarav Singh",
-    email: "aarav.singh@gmail.com",
-    phone: "+91 87612 34567",
-    courseInterested: "B.Tech (CSE)",
-    source: "Referral",
-    status: "New",
-    assignedTo: { name: "Rahul Verma", avatar: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150" },
-    applicationDate: "15 May 2025",
-    dob: "2004-03-30",
-    gender: "Male",
-    address: "88 Orchid Enclave",
-    city: "Delhi",
-    state: "Delhi",
-    country: "India",
-    pincode: "110015",
-    branch: "Delhi HO",
-    priority: "High",
-    nextFollowUpDate: "2025-05-20",
-    notes: "Recommended by alumnus Aarav's cousin."
-  },
-  {
-    id: 7,
-    applicationNo: "APP-2025-2452",
-    applicantName: "Sneha Reddy",
-    email: "sneha.reddy@gmail.com",
-    phone: "+91 90123 45678",
-    courseInterested: "B.Com (Hons.)",
-    source: "Website",
-    status: "In Progress",
-    assignedTo: { name: "Pooja Mehta", avatar: "https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=150" },
-    applicationDate: "14 May 2025",
-    dob: "2004-07-14",
-    gender: "Female",
-    address: "55 Sector 15",
-    city: "Mumbai",
-    state: "Maharashtra",
-    country: "India",
-    pincode: "400053",
-    branch: "Mumbai",
-    priority: "Low",
-    nextFollowUpDate: "2025-05-21",
-    notes: "Wants detail package on tuition fee schedule."
-  },
-  {
-    id: 8,
-    applicationNo: "APP-2025-2451",
-    applicantName: "Aditya Sharma",
-    email: "aditya.sharma@gmail.com",
-    phone: "+91 90987 65432",
-    courseInterested: "MBA",
-    source: "Facebook",
-    status: "Rejected",
-    assignedTo: { name: "Vikram Patel", avatar: "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150" },
-    applicationDate: "14 May 2025",
-    dob: "2001-04-05",
-    gender: "Male",
-    address: "33 Tulip Apts",
-    city: "Noida",
-    state: "Uttar Pradesh",
-    country: "India",
-    pincode: "201303",
-    branch: "Noida",
-    priority: "Medium",
-    nextFollowUpDate: "2025-05-20",
-    notes: "Did not meet basic eligibility criteria."
-  },
-  {
-    id: 9,
-    applicationNo: "APP-2025-2450",
-    applicantName: "Megha Jain",
-    email: "megha.jain@gmail.com",
-    phone: "+91 81234 56780",
-    courseInterested: "BBA",
-    source: "Walk-in",
-    status: "Shortlisted",
-    assignedTo: { name: "Neha Sharma", avatar: "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150" },
-    applicationDate: "13 May 2025",
-    dob: "2004-08-19",
-    gender: "Female",
-    address: "19 Tulip Lane",
-    city: "Jaipur",
-    state: "Rajasthan",
-    country: "India",
-    pincode: "302001",
-    branch: "Jaipur",
-    priority: "Low",
-    nextFollowUpDate: "2025-05-22",
-    notes: "Very interested. Will confirm by next week."
-  },
-  {
-    id: 10,
-    applicationNo: "APP-2025-2449",
-    applicantName: "Ishita Verma",
-    email: "ishita.verma@gmail.com",
-    phone: "+91 92345 67890",
-    courseInterested: "B.Sc (Biotech)",
-    source: "Instagram",
-    status: "Admitted",
-    assignedTo: { name: "Rahul Verma", avatar: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150" },
-    applicationDate: "13 May 2025",
-    dob: "2003-02-12",
-    gender: "Female",
-    address: "90 Hill View",
-    city: "Pune",
-    state: "Maharashtra",
-    country: "India",
-    pincode: "411001",
-    branch: "Pune",
-    priority: "High",
-    nextFollowUpDate: "2025-05-20",
-    notes: "Offered seat. Admission fee paid."
-  }
-];
-
 export default function ApplicationsPage() {
   const [mounted, setMounted] = useState(false);
   const [applications, setApplications] = useState<ApplicationItem[]>([]);
@@ -316,23 +83,36 @@ export default function ApplicationsPage() {
     try {
       setLoading(true);
       const { data, error } = await supabase.from("admissions").select("*").order("id", { ascending: false });
+      if (error) {
+        console.error("Supabase error fetching applications:", error);
+        setApplications([]);
+        return;
+      }
       if (data && data.length > 0) {
         const mapped = data.map((item: any) => ({
           id: item.id,
-          applicationNo: item.application_no || item.admission_no || `APP-2025-${item.id}`,
-          applicantName: item.student_name || item.applicant_name || "Applicant",
-          email: item.email || "N/A",
-          phone: item.phone || "N/A",
-          courseInterested: item.course_name || item.course || "B.Tech",
-          branch: item.branch || item.branch_name || "Head Office",
-          applicationDate: item.created_at ? new Date(item.created_at).toLocaleDateString() : "Today",
-          source: item.source || "Website",
+          applicationNo: item.application_no || item.admission_no || "-",
+          applicantName: item.student_name || item.applicant_name || "-",
+          email: item.email || "-",
+          phone: item.phone || item.mobile || "-",
+          courseInterested: item.course_name || item.course || "-",
+          branch: item.branch || item.branch_name || "-",
+          applicationDate: item.created_at ? new Date(item.created_at).toLocaleDateString() : "-",
+          source: item.source || "-",
           assignedTo: {
-            name: item.assigned_to || "Neha Sharma",
-            avatar: "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150"
+            name: item.assigned_to || "-",
+            avatar: ""
           },
           status: (item.status || "New") as any,
-          priority: item.priority || "Medium"
+          priority: item.priority || "-",
+          dob: item.dob || "",
+          gender: item.gender || "",
+          address: item.address || "",
+          city: item.city || "",
+          state: item.state || "",
+          country: item.country || "",
+          pincode: item.pincode || "",
+          notes: item.notes || ""
         }));
         setApplications(mapped);
       } else {
@@ -340,6 +120,7 @@ export default function ApplicationsPage() {
       }
     } catch (err) {
       console.error("Error fetching applications:", err);
+      setApplications([]);
     } finally {
       setLoading(false);
     }
@@ -375,12 +156,12 @@ export default function ApplicationsPage() {
     downloadAnchor.remove();
   };
 
-  const handleImportFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImportFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = (event) => {
+    reader.onload = async (event) => {
       const text = event.target?.result;
       if (typeof text !== "string") return;
 
@@ -397,53 +178,37 @@ export default function ApplicationsPage() {
           }
           const headers = lines[0].toLowerCase().split(",").map(h => h.trim().replace(/^["']|["']$/g, ""));
           const dataLines = lines.slice(1);
-
           importedList = dataLines.map(line => {
             const values = line.split(",").map(v => v.trim().replace(/^["']|["']$/g, ""));
             const item: any = {};
             headers.forEach((header, index) => {
-              if (values[index] !== undefined) {
-                item[header] = values[index];
-              }
+              if (values[index] !== undefined) item[header] = values[index];
             });
             return item;
           });
         }
 
-        const currentMaxId = applications.length > 0 ? Math.max(...applications.map(a => a.id)) : 0;
-        const newApps = importedList.map((item, idx) => {
-          const num = currentMaxId + idx + 1;
-          return {
-            id: num,
-            applicationNo: item.applicationno || `APP-2025-${2458 + num}`,
-            applicantName: item.name || item.applicantname || "Imported Applicant",
-            email: item.email || "no-email@example.com",
-            phone: item.phone || "+91 99999 99999",
-            courseInterested: item.course || item.courseinterested || "B.Tech (CSE)",
-            source: item.source || "Website",
-            branch: item.branch || "Delhi HO",
-            status: (item.status || "New") as ApplicationItem["status"],
-            assignedTo: {
-              name: item.assignedto || "Neha Sharma",
-              avatar: "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150"
-            },
-            applicationDate: item.date || "19 May 2025",
-            dob: item.dob || "2003-01-01",
-            gender: item.gender || "Male",
-            address: item.address || "",
-            city: item.city || "",
-            state: item.state || "",
-            country: item.country || "India",
-            pincode: item.pincode || "",
-            priority: item.priority || "Medium",
-            nextFollowUpDate: item.nextfollowupdate || ""
-          };
-        });
+        const newAppsToInsert = importedList.map((item) => ({
+          student_name: item.name || item.applicantname || null,
+          email: item.email || null,
+          phone: item.phone || null,
+          course: item.course || item.courseinterested || null,
+          source: item.source || null,
+          branch: item.branch || null,
+          status: item.status || "New",
+          assigned_to: item.assignedto || null,
+          notes: item.notes || null
+        }));
 
-        if (newApps.length > 0) {
-          const updated = [...applications, ...newApps];
-          saveToLocalStorage(updated);
-          alert(`Successfully imported ${newApps.length} applications!`);
+        if (newAppsToInsert.length > 0) {
+          const { error } = await supabase.from("admissions").insert(newAppsToInsert);
+          if (error) {
+            console.error("Import insert error:", error);
+            alert("Failed to import applications into database.");
+          } else {
+            alert(`Successfully imported ${newAppsToInsert.length} applications!`);
+            fetchApplications();
+          }
         } else {
           alert("No valid applications found in file.");
         }
@@ -482,19 +247,13 @@ export default function ApplicationsPage() {
     currentPage * pageSize
   );
 
-  // Dynamic Metrics
-  const currentNew = applications.filter((a) => a.status === "New").length;
-  const currentInProgress = applications.filter((a) => a.status === "In Progress").length;
-  const currentShortlisted = applications.filter((a) => a.status === "Shortlisted").length;
-  const currentRejected = applications.filter((a) => a.status === "Rejected").length;
-  const currentAdmitted = applications.filter((a) => a.status === "Admitted").length;
-
-  const newCount = 256 + (currentNew - 2);
-  const inProgressCount = 312 + (currentInProgress - 3);
-  const shortlistedCount = 1256 + (currentShortlisted - 3);
-  const rejectedCount = 66 + (currentRejected - 1);
-  const admittedCount = 312 + (currentAdmitted - 1);
-  const totalCount = newCount + inProgressCount + shortlistedCount + rejectedCount + admittedCount;
+  // KPI: computed directly from real application data — no offsets or fabricated numbers
+  const totalCount = applications.length;
+  const newCount = applications.filter((a) => a.status === "New").length;
+  const inProgressCount = applications.filter((a) => a.status === "In Progress").length;
+  const shortlistedCount = applications.filter((a) => a.status === "Shortlisted").length;
+  const rejectedCount = applications.filter((a) => a.status === "Rejected").length;
+  const admittedCount = applications.filter((a) => a.status === "Admitted").length;
 
   const handleToggleActions = (e: React.MouseEvent<HTMLButtonElement>, item: any) => {
     e.stopPropagation();
@@ -809,12 +568,12 @@ export default function ApplicationsPage() {
                         </td>
                         <td className="py-3 px-3">
                           <div className="flex items-center gap-1.5 truncate">
-                            <img
-                              src={app.assignedTo.avatar}
-                              alt={app.assignedTo.name}
-                              className="w-5 h-5 rounded-full object-cover shrink-0"
-                            />
-                            <span className="text-[12px] font-semibold text-slate-750 truncate">{app.assignedTo.name}</span>
+                            {app.assignedTo.name && app.assignedTo.name !== "-" ? (
+                              <div className="w-5 h-5 rounded-full bg-indigo-50 text-[#613AF5] text-[9px] font-bold flex items-center justify-center shrink-0 border border-indigo-100">
+                                {app.assignedTo.name.charAt(0).toUpperCase()}
+                              </div>
+                            ) : null}
+                            <span className="text-[12px] font-semibold text-slate-750 truncate">{app.assignedTo.name || "-"}</span>
                           </div>
                         </td>
                         <td className="py-3 px-3 text-[12px] font-medium text-slate-600">
@@ -836,10 +595,19 @@ export default function ApplicationsPage() {
                       </tr>
                     );
                   })
+                ) : loading ? (
+                  <tr>
+                    <td colSpan={9} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
+                      <div className="flex items-center justify-center gap-2">
+                        <svg className="animate-spin w-4 h-4 text-[#613AF5]" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/></svg>
+                        <span>Loading applications...</span>
+                      </div>
+                    </td>
+                  </tr>
                 ) : (
                   <tr>
                     <td colSpan={9} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
-                      No applications found matching current filters.
+                      No application records found.
                     </td>
                   </tr>
                 )}
@@ -935,8 +703,12 @@ export default function ApplicationsPage() {
                 <div>
                   <span className="text-slate-400 font-bold uppercase text-[9.5px] tracking-wider block mb-0.5">Assigned Counselor</span>
                   <div className="flex items-center gap-1.5 mt-0.5">
-                    <img src={currentApp.assignedTo.avatar} className="w-4.5 h-4.5 rounded-full object-cover shrink-0" />
-                    <span className="font-semibold text-slate-800">{currentApp.assignedTo.name}</span>
+                    {currentApp.assignedTo?.name && currentApp.assignedTo.name !== "-" ? (
+                      <div className="w-5 h-5 rounded-full bg-indigo-50 text-[#613AF5] text-[9px] font-bold flex items-center justify-center shrink-0 border border-indigo-100">
+                        {currentApp.assignedTo.name.charAt(0).toUpperCase()}
+                      </div>
+                    ) : null}
+                    <span className="font-semibold text-slate-800">{currentApp.assignedTo?.name || "-"}</span>
                   </div>
                 </div>
                 <div>
@@ -996,10 +768,31 @@ export default function ApplicationsPage() {
 
             {/* Form Body */}
             <form
-              onSubmit={(e) => {
+              onSubmit={async (e) => {
                 e.preventDefault();
-                const updated = applications.map((a) => (a.id === currentApp.id ? { ...a, ...editFormData } : a));
-                saveToLocalStorage(updated as ApplicationItem[]);
+                try {
+                  const { error } = await supabase.from("admissions").update({
+                    student_name: editFormData.applicantName || null,
+                    email: editFormData.email || null,
+                    phone: editFormData.phone || null,
+                    course: editFormData.courseInterested || null,
+                    source: editFormData.source || null,
+                    branch: editFormData.branch || null,
+                    status: editFormData.status || null,
+                    assigned_to: editFormData.assignedTo?.name || null,
+                    notes: editFormData.notes || null
+                  }).eq("id", currentApp.id);
+                  if (error) {
+                    console.error("Error updating application:", error);
+                    alert("Failed to save changes.");
+                    return;
+                  }
+                  await fetchApplications();
+                } catch (err) {
+                  console.error(err);
+                  alert("An error occurred while saving.");
+                  return;
+                }
                 setIsEditModalOpen(false);
                 setCurrentApp(null);
               }}
@@ -1104,31 +897,13 @@ export default function ApplicationsPage() {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Assigned Counselor</label>
-                    <div className="relative">
-                      <select
-                        value={editFormData.assignedTo?.name || ""}
-                        onChange={(e) => {
-                          const name = e.target.value;
-                          const avatars: Record<string, string> = {
-                            "Neha Sharma": "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150",
-                            "Rahul Verma": "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150",
-                            "Pooja Mehta": "https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=150",
-                            "Vikram Patel": "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150"
-                          };
-                          setEditFormData({
-                            ...editFormData,
-                            assignedTo: { name, avatar: avatars[name] || avatars["Neha Sharma"] }
-                          });
-                        }}
-                        className="w-full pl-3 pr-8 py-1.5 border border-slate-200 bg-white rounded-lg text-[12px] font-semibold text-slate-600 focus:outline-none hover:bg-slate-50 cursor-pointer appearance-none"
-                      >
-                        <option value="Neha Sharma">Neha Sharma</option>
-                        <option value="Rahul Verma">Rahul Verma</option>
-                        <option value="Pooja Mehta">Pooja Mehta</option>
-                        <option value="Vikram Patel">Vikram Patel</option>
-                      </select>
-                      <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
-                    </div>
+                    <input
+                      type="text"
+                      value={editFormData.assignedTo?.name || ""}
+                      onChange={(e) => setEditFormData({ ...editFormData, assignedTo: { name: e.target.value, avatar: "" } })}
+                      placeholder="Enter counselor name"
+                      className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-[12px] text-slate-800 focus:outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-[#613AF5]"
+                    />
                   </div>
                   <div>
                     <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Source</label>
@@ -1237,10 +1012,18 @@ export default function ApplicationsPage() {
                   </button>
                   <div className="border-t border-slate-100 my-1" />
                   <button
-                    onClick={() => {
-                      if (confirm(`Are you sure you want to delete application ${app.applicationNo}?`)) {
-                        const updated = applications.filter((a) => a.id !== app.id);
-                        saveToLocalStorage(updated);
+                    onClick={async () => {
+                      if (!confirm(`Are you sure you want to delete application "${app.applicationNo}"?`)) return;
+                      try {
+                        const { error } = await supabase.from("admissions").delete().eq("id", app.id);
+                        if (error) {
+                          console.error("Error deleting application:", error);
+                          alert("Failed to delete application from database.");
+                        } else {
+                          setApplications((prev) => prev.filter((a) => a.id !== app.id));
+                        }
+                      } catch (err) {
+                        console.error(err);
                       }
                       setActiveDropdownId(null);
                       setDropdownCoords(null);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import {
@@ -19,27 +19,23 @@ import {
   GraduationCap,
   ClipboardCheck,
   Download,
-  Check
+  Check,
+  Loader2
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { supabase } from "@/lib/supabase";
 import { jsPDF } from "jspdf";
 
-// Mock Data for Branchwise Profit & Loss
-const branchProfitLossData = [
-  { branch: "Delhi Main", revenue: 680000, expenses: 152500, netProfit: 527500, margin: 77.6, status: "Highly Profitable" },
-  { branch: "Mumbai", revenue: 450000, expenses: 112000, netProfit: 338000, margin: 75.1, status: "Highly Profitable" },
-  { branch: "Noida", revenue: 320000, expenses: 82300, netProfit: 237700, margin: 74.3, status: "Highly Profitable" },
-  { branch: "Pune", revenue: 280000, expenses: 74500, netProfit: 205500, margin: 73.4, status: "Profitable" },
-  { branch: "Bangalore", revenue: 240000, expenses: 68400, netProfit: 171600, margin: 71.5, status: "Profitable" },
-  { branch: "Hyderabad", revenue: 180000, expenses: 49200, netProfit: 130800, margin: 72.7, status: "Profitable" },
-  { branch: "Chennai", revenue: 140000, expenses: 38600, netProfit: 101400, margin: 72.4, status: "Profitable" },
-  { branch: "Ahmedabad", revenue: 95000, expenses: 24500, netProfit: 70500, margin: 74.2, status: "Profitable" },
-  { branch: "Jaipur", revenue: 65000, expenses: 18200, netProfit: 46800, margin: 72.0, status: "Profitable" },
-  { branch: "Kolkata", revenue: 35600, expenses: 15000, netProfit: 20600, margin: 57.9, status: "Profitable" }
-];
+export interface BranchProfitLossItem {
+  branch: string;
+  revenue: number;
+  expenses: number;
+  netProfit: number;
+  margin: number;
+  status: "Highly Profitable" | "Profitable" | "Loss-making";
+}
 
-interface RecentReportItem {
+export interface RecentReportItem {
   id: string;
   name: string;
   category: string;
@@ -48,109 +44,16 @@ interface RecentReportItem {
   format: "PDF" | "Excel";
 }
 
-const initialRecentReports: RecentReportItem[] = [
-  {
-    id: "REP-01",
-    name: "Fee Collection Summary (May 2025)",
-    category: "Finance",
-    generatedBy: "Rajesh Sharma",
-    generatedOn: "31 May 2025, 11:20 AM",
-    format: "PDF"
-  },
-  {
-    id: "REP-02",
-    name: "Student Enrollment Report",
-    category: "Student",
-    generatedBy: "Rajesh Sharma",
-    generatedOn: "31 May 2025, 09:45 AM",
-    format: "Excel"
-  },
-  {
-    id: "REP-03",
-    name: "Expense Summary (May 2025)",
-    category: "Finance",
-    generatedBy: "Rajesh Sharma",
-    generatedOn: "30 May 2025, 06:15 PM",
-    format: "PDF"
-  },
-  {
-    id: "REP-04",
-    name: "Admission Conversion Report",
-    category: "Admissions",
-    generatedBy: "Rajesh Sharma",
-    generatedOn: "30 May 2025, 03:30 PM",
-    format: "Excel"
-  },
-  {
-    id: "REP-05",
-    name: "Course Performance Report",
-    category: "Academics",
-    generatedBy: "Rajesh Sharma",
-    generatedOn: "29 May 2025, 04:10 PM",
-    format: "PDF"
-  },
-  {
-    id: "REP-06",
-    name: "Lead Generation Statistics",
-    category: "Admissions",
-    generatedBy: "Rajesh Sharma",
-    generatedOn: "29 May 2025, 11:30 AM",
-    format: "Excel"
-  },
-  {
-    id: "REP-07",
-    name: "Outstanding Fees Aging Analysis",
-    category: "Finance",
-    generatedBy: "Rajesh Sharma",
-    generatedOn: "28 May 2025, 05:20 PM",
-    format: "PDF"
-  },
-  {
-    id: "REP-08",
-    name: "Staff Performance & Attendance",
-    category: "Academics",
-    generatedBy: "Rajesh Sharma",
-    generatedOn: "28 May 2025, 02:15 PM",
-    format: "PDF"
-  },
-  {
-    id: "REP-09",
-    name: "Batch Wise Progress Summary",
-    category: "Academics",
-    generatedBy: "Rajesh Sharma",
-    generatedOn: "27 May 2025, 10:40 AM",
-    format: "Excel"
-  },
-  {
-    id: "REP-10",
-    name: "Scholarship Disbursement Log",
-    category: "Finance",
-    generatedBy: "Rajesh Sharma",
-    generatedOn: "26 May 2025, 04:50 PM",
-    format: "PDF"
-  },
-  {
-    id: "REP-11",
-    name: "Library Books Inventory Report",
-    category: "Academics",
-    generatedBy: "Rajesh Sharma",
-    generatedOn: "25 May 2025, 01:10 PM",
-    format: "Excel"
-  },
-  {
-    id: "REP-12",
-    name: "Campaign ROI Assessment",
-    category: "Admissions",
-    generatedBy: "Rajesh Sharma",
-    generatedOn: "24 May 2025, 09:30 AM",
-    format: "PDF"
-  }
-];
-
 export default function ReportsPage() {
   const [mounted, setMounted] = useState(false);
-  const [recentReports] = useState<RecentReportItem[]>(initialRecentReports);
-  
+  const [students, setStudents] = useState<any[]>([]);
+  const [admissions, setAdmissions] = useState<any[]>([]);
+  const [feeCollections, setFeeCollections] = useState<any[]>([]);
+  const [expenses, setExpenses] = useState<any[]>([]);
+  const [branchesList, setBranchesList] = useState<any[]>([]);
+  const [reportsList, setReportsList] = useState<RecentReportItem[]>([]);
+  const [loading, setLoading] = useState(true);
+
   // Independent Pagination states
   const [reportsPage, setReportsPage] = useState(1);
   const [branchesPage, setBranchesPage] = useState(1);
@@ -163,13 +66,59 @@ export default function ReportsPage() {
   const [selectedFilter, setSelectedFilter] = useState("This Month");
   const filterOptions = ["Today", "Yesterday", "This Week", "This Month", "Custom Range"];
 
+  const fetchReportsData = async () => {
+    try {
+      setLoading(true);
+      const [stuRes, admRes, feeRes, expRes, brRes, repRes] = await Promise.all([
+        supabase.from("students").select("*"),
+        supabase.from("admissions").select("*"),
+        supabase.from("fee_collections").select("*"),
+        supabase.from("expenses").select("*"),
+        supabase.from("branches").select("*"),
+        supabase.from("reports").select("*")
+      ]);
+
+      setStudents(stuRes.data || []);
+      setAdmissions(admRes.data || []);
+      setFeeCollections(feeRes.data || []);
+      setExpenses(expRes.data || []);
+      setBranchesList(brRes.data || []);
+
+      if (repRes.data && repRes.data.length > 0) {
+        const mappedReports = repRes.data.map((r: any) => ({
+          id: r.id || `REP-${r.report_no || "01"}`,
+          name: r.name || r.title || "Report",
+          category: r.category || "General",
+          generatedBy: r.generated_by || r.created_by || "-",
+          generatedOn: r.created_at ? new Date(r.created_at).toLocaleDateString() : "-",
+          format: (r.format || "PDF") as "PDF" | "Excel"
+        }));
+        setReportsList(mappedReports);
+      } else {
+        setReportsList([]);
+      }
+    } catch (err) {
+      console.error("Error fetching reports data:", err);
+      setStudents([]);
+      setAdmissions([]);
+      setFeeCollections([]);
+      setExpenses([]);
+      setBranchesList([]);
+      setReportsList([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
     setMounted(true);
+    fetchReportsData();
 
     const channel = supabase
       .channel("realtime-reports-owner")
-      .on("postgres_changes", { event: "*", schema: "public", table: "admissions" }, () => {})
-      .on("postgres_changes", { event: "*", schema: "public", table: "fee_collections" }, () => {})
+      .on("postgres_changes", { event: "*", schema: "public", table: "admissions" }, () => fetchReportsData())
+      .on("postgres_changes", { event: "*", schema: "public", table: "fee_collections" }, () => fetchReportsData())
+      .on("postgres_changes", { event: "*", schema: "public", table: "expenses" }, () => fetchReportsData())
       .subscribe();
 
     return () => {
@@ -177,11 +126,124 @@ export default function ReportsPage() {
     };
   }, []);
 
+  // Date Boundaries Calculation based on Filter
+  const { dateRangeLabel, startDate, endDate } = useMemo(() => {
+    const now = new Date();
+    let start = new Date();
+    let end = new Date();
+
+    if (selectedFilter === "Today") {
+      start.setHours(0, 0, 0, 0);
+      end.setHours(23, 59, 59, 999);
+    } else if (selectedFilter === "Yesterday") {
+      start.setDate(start.getDate() - 1);
+      start.setHours(0, 0, 0, 0);
+      end.setDate(end.getDate() - 1);
+      end.setHours(23, 59, 59, 999);
+    } else if (selectedFilter === "This Week") {
+      const day = now.getDay();
+      start.setDate(now.getDate() - day);
+      start.setHours(0, 0, 0, 0);
+      end.setHours(23, 59, 59, 999);
+    } else if (selectedFilter === "This Month") {
+      start = new Date(now.getFullYear(), now.getMonth(), 1);
+      end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
+    } else {
+      start = new Date(now.getFullYear(), now.getMonth(), 1);
+      end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
+    }
+
+    const formatDateStr = (d: Date) =>
+      d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+
+    return {
+      dateRangeLabel: `${formatDateStr(start)} - ${formatDateStr(end)}`,
+      startDate: start,
+      endDate: end
+    };
+  }, [selectedFilter]);
+
+  // Filter collections and expenses by date
+  const filteredCollections = useMemo(() => {
+    return feeCollections.filter((item) => {
+      const dStr = item.payment_date || item.created_at;
+      if (!dStr) return true;
+      const d = new Date(dStr);
+      return d >= startDate && d <= endDate;
+    });
+  }, [feeCollections, startDate, endDate]);
+
+  const filteredExpenses = useMemo(() => {
+    return expenses.filter((item) => {
+      const dStr = item.date || item.created_at;
+      if (!dStr) return true;
+      const d = new Date(dStr);
+      return d >= startDate && d <= endDate;
+    });
+  }, [expenses, startDate, endDate]);
+
+  // Calculated Real KPIs
+  const totalStudentsCount = students.length;
+  const totalAdmissionsCount = admissions.length;
+
+  const totalFeeCollected = useMemo(() => {
+    return filteredCollections.reduce((sum, item) => sum + Number(item.amount || item.amount_paid || 0), 0);
+  }, [filteredCollections]);
+
+  const totalExpensesAmount = useMemo(() => {
+    return filteredExpenses.reduce((sum, item) => sum + Number(item.amount || 0), 0);
+  }, [filteredExpenses]);
+
+  const netIncome = totalFeeCollected - totalExpensesAmount;
+
+  const totalOutstanding = useMemo(() => {
+    return admissions.reduce((sum, item) => {
+      const fee = Number(item.fee_amount || item.total_fee || 0);
+      const paid = Number(item.amount_paid || 0);
+      return sum + Math.max(0, fee - paid);
+    }, 0);
+  }, [admissions]);
+
+  // Calculated Branchwise Profit & Loss
+  const branchProfitLossData = useMemo<BranchProfitLossItem[]>(() => {
+    // Unique list of branches from DB branches table or transactions
+    const branchNames = new Set<string>();
+    branchesList.forEach((b) => { if (b.name || b.branch_name) branchNames.add(b.name || b.branch_name); });
+    feeCollections.forEach((c) => { if (c.branch && c.branch !== "-") branchNames.add(c.branch); });
+    expenses.forEach((e) => { if (e.branch && e.branch !== "-") branchNames.add(e.branch); });
+
+    if (branchNames.size === 0) return [];
+
+    return Array.from(branchNames).map((branchName) => {
+      const bRevenue = feeCollections
+        .filter((c) => c.branch === branchName)
+        .reduce((sum, c) => sum + Number(c.amount || 0), 0);
+
+      const bExpenses = expenses
+        .filter((e) => e.branch === branchName)
+        .reduce((sum, e) => sum + Number(e.amount || 0), 0);
+
+      const bNetProfit = bRevenue - bExpenses;
+      const margin = bRevenue > 0 ? Number(((bNetProfit / bRevenue) * 100).toFixed(1)) : 0;
+      const status: BranchProfitLossItem["status"] =
+        bNetProfit > 500000 ? "Highly Profitable" : bNetProfit >= 0 ? "Profitable" : "Loss-making";
+
+      return {
+        branch: branchName,
+        revenue: bRevenue,
+        expenses: bExpenses,
+        netProfit: bNetProfit,
+        margin,
+        status
+      };
+    });
+  }, [branchesList, feeCollections, expenses]);
+
   // Pagination bounds - 5 entries per page
   const reportsPageSize = 5;
-  const totalReportsItems = recentReports.length;
+  const totalReportsItems = reportsList.length;
   const totalReportsPages = Math.ceil(totalReportsItems / reportsPageSize) || 1;
-  const paginatedReports = recentReports.slice(
+  const paginatedReports = reportsList.slice(
     (reportsPage - 1) * reportsPageSize,
     reportsPage * reportsPageSize
   );
@@ -204,11 +266,11 @@ export default function ReportsPage() {
         
         doc.setFont("helvetica", "bold");
         doc.setFontSize(18);
-        doc.setTextColor(97, 58, 245); // EduCRM violet theme accent
+        doc.setTextColor(97, 58, 245);
         doc.text("EduCRM Generated Report", 15, 20);
 
         doc.setFontSize(13);
-        doc.setTextColor(15, 23, 42); // slate-900
+        doc.setTextColor(15, 23, 42);
         doc.text(report.name, 15, 30);
 
         doc.setDrawColor(226, 232, 240);
@@ -217,7 +279,7 @@ export default function ReportsPage() {
 
         doc.setFont("helvetica", "normal");
         doc.setFontSize(9.5);
-        doc.setTextColor(100, 116, 139); // slate-500
+        doc.setTextColor(100, 116, 139);
         doc.text(`Report ID: ${report.id}`, 15, 46);
         doc.text(`Category: ${report.category}`, 15, 53);
         doc.text(`Generated By: ${report.generatedBy}`, 15, 60);
@@ -233,17 +295,9 @@ export default function ReportsPage() {
         doc.setTextColor(51, 65, 85);
         let contentY = 90;
 
-        if (report.category === "Finance") {
-          doc.text("Total Collections Summary: INR 2,485,600", 15, contentY);
-          doc.text("Total Expenses Recorded: INR 635,200", 15, contentY + 8);
-          doc.text("Net Profit Margin calculated: 74.4%", 15, contentY + 16);
-        } else if (report.category === "Admissions") {
-          doc.text("Total Student Enrollment Volume: 312 Admissions", 15, contentY);
-          doc.text("Conversion success rate margin: +12.4% vs last period", 15, contentY + 8);
-        } else {
-          doc.text("Student Population Density: 1,248 Active Students", 15, contentY);
-          doc.text("Allocation density: 48 Trainers/Lecturers across divisions", 15, contentY + 8);
-        }
+        doc.text(`Total Fee Collected: INR ${totalFeeCollected.toLocaleString()}`, 15, contentY);
+        doc.text(`Total Expenses Recorded: INR ${totalExpensesAmount.toLocaleString()}`, 15, contentY + 8);
+        doc.text(`Net Profit: INR ${netIncome.toLocaleString()}`, 15, contentY + 16);
 
         doc.line(15, 255, 195, 255);
         doc.setFontSize(8);
@@ -253,7 +307,6 @@ export default function ReportsPage() {
         doc.save(filename);
         alert(`PDF Report downloaded successfully: ${filename}`);
       } else {
-        // Excel-compatible xls spreadsheet file
         const tableData = `
           <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
           <head><meta charset="utf-8" /></head>
@@ -297,7 +350,6 @@ export default function ReportsPage() {
 
   const handleToggleActions = (e: React.MouseEvent<HTMLButtonElement>, report: RecentReportItem) => {
     e.stopPropagation();
-    setIsFilterDropdownOpen(false);
     
     if (activeDropdownId === report.id) {
       setActiveDropdownId(null);
@@ -317,8 +369,6 @@ export default function ReportsPage() {
       setActiveDropdownId(report.id);
     }
   };
-
-  const [isFilterDropdownOpen, setIsFilterDropdownOpen] = useState(false);
 
   useEffect(() => {
     if (activeDropdownId !== null) {
@@ -365,7 +415,7 @@ export default function ReportsPage() {
               type="button"
               className="flex items-center justify-center gap-2 px-3 h-9 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 transition-colors"
             >
-              <span>01 May 2025 - 31 May 2025</span>
+              <span>{dateRangeLabel}</span>
               <Calendar className="w-4 h-4 text-slate-400" />
             </button>
 
@@ -387,7 +437,7 @@ export default function ReportsPage() {
                       <button
                         key={opt}
                         onClick={() => { setSelectedFilter(opt); setFilterOpen(false); }}
-                        className={`w-full text-left px-3 py-2 text-[12px] font-semibold hover:bg-slate-50 transition-colors ${selectedFilter === opt ? "text-indigo-650 font-bold" : "text-slate-700"}`}
+                        className={`w-full text-left px-3 py-2 text-[12px] font-semibold hover:bg-slate-50 transition-colors ${selectedFilter === opt ? "text-indigo-600 font-bold" : "text-slate-700"}`}
                       >
                         {opt}
                       </button>
@@ -408,11 +458,8 @@ export default function ReportsPage() {
             </div>
             <div className="min-w-0 leading-tight">
               <span className="text-[12px] font-bold text-slate-400 block truncate">Total Students</span>
-              <span className="text-[16px] font-black text-slate-800 block mt-0.5 leading-none">1,248</span>
-              <span className="text-[10.5px] text-emerald-600 font-extrabold flex items-center gap-0.5 mt-1 leading-none">
-                <TrendingUp className="w-2.5 h-2.5" />
-                8.6% <span className="text-slate-400 font-medium font-sans">vs Apr</span>
-              </span>
+              <span className="text-[16px] font-black text-slate-800 block mt-0.5 leading-none">{totalStudentsCount.toLocaleString()}</span>
+              <span className="text-[10.5px] text-slate-400 font-medium font-sans block mt-1 leading-none">Registered</span>
             </div>
           </div>
 
@@ -423,11 +470,8 @@ export default function ReportsPage() {
             </div>
             <div className="min-w-0 leading-tight">
               <span className="text-[12px] font-bold text-slate-400 block truncate">Total Admissions</span>
-              <span className="text-[16px] font-black text-slate-800 block mt-0.5 leading-none">312</span>
-              <span className="text-[10.5px] text-emerald-600 font-extrabold flex items-center gap-0.5 mt-1 leading-none">
-                <TrendingUp className="w-2.5 h-2.5" />
-                12.4% <span className="text-slate-400 font-medium font-sans">vs Apr</span>
-              </span>
+              <span className="text-[16px] font-black text-slate-800 block mt-0.5 leading-none">{totalAdmissionsCount.toLocaleString()}</span>
+              <span className="text-[10.5px] text-slate-400 font-medium font-sans block mt-1 leading-none">Total applications</span>
             </div>
           </div>
 
@@ -438,11 +482,10 @@ export default function ReportsPage() {
             </div>
             <div className="min-w-0 leading-tight">
               <span className="text-[12px] font-bold text-slate-400 block truncate">Fee Collected</span>
-              <span className="text-[16px] font-black text-slate-800 block mt-0.5 leading-none">₹24.85L</span>
-              <span className="text-[10.5px] text-emerald-600 font-extrabold flex items-center gap-0.5 mt-1 leading-none">
-                <TrendingUp className="w-2.5 h-2.5" />
-                18.6% <span className="text-slate-400 font-medium font-sans">vs Apr</span>
+              <span className="text-[16px] font-black text-slate-800 block mt-0.5 leading-none">
+                {totalFeeCollected >= 100000 ? `₹${(totalFeeCollected / 100000).toFixed(2)}L` : `₹${totalFeeCollected.toLocaleString()}`}
               </span>
+              <span className="text-[10.5px] text-slate-400 font-medium font-sans block mt-1 leading-none">In selected period</span>
             </div>
           </div>
 
@@ -453,11 +496,10 @@ export default function ReportsPage() {
             </div>
             <div className="min-w-0 leading-tight">
               <span className="text-[12px] font-bold text-slate-400 block truncate">Total Expenses</span>
-              <span className="text-[16px] font-black text-slate-800 block mt-0.5 leading-none">₹6.35L</span>
-              <span className="text-[10.5px] text-red-500 font-extrabold flex items-center gap-0.5 mt-1 leading-none">
-                <TrendingUp className="w-2.5 h-2.5" />
-                8.6% <span className="text-slate-400 font-medium font-sans">vs Apr</span>
+              <span className="text-[16px] font-black text-slate-800 block mt-0.5 leading-none">
+                {totalExpensesAmount >= 100000 ? `₹${(totalExpensesAmount / 100000).toFixed(2)}L` : `₹${totalExpensesAmount.toLocaleString()}`}
               </span>
+              <span className="text-[10.5px] text-slate-400 font-medium font-sans block mt-1 leading-none">In selected period</span>
             </div>
           </div>
 
@@ -468,11 +510,10 @@ export default function ReportsPage() {
             </div>
             <div className="min-w-0 leading-tight">
               <span className="text-[12px] font-bold text-slate-400 block truncate">Net Income</span>
-              <span className="text-[16px] font-black text-slate-800 block mt-0.5 leading-none">₹18.50L</span>
-              <span className="text-[10.5px] text-emerald-600 font-extrabold flex items-center gap-0.5 mt-1 leading-none">
-                <TrendingUp className="w-2.5 h-2.5" />
-                25.3% <span className="text-slate-400 font-medium font-sans">vs Apr</span>
+              <span className="text-[16px] font-black text-slate-800 block mt-0.5 leading-none">
+                {Math.abs(netIncome) >= 100000 ? `₹${(netIncome / 100000).toFixed(2)}L` : `₹${netIncome.toLocaleString()}`}
               </span>
+              <span className="text-[10.5px] text-slate-400 font-medium font-sans block mt-1 leading-none">Revenue - Expenses</span>
             </div>
           </div>
 
@@ -483,11 +524,10 @@ export default function ReportsPage() {
             </div>
             <div className="min-w-0 leading-tight">
               <span className="text-[12px] font-bold text-slate-400 block truncate">Outstanding</span>
-              <span className="text-[16px] font-black text-slate-800 block mt-0.5 leading-none">₹19.75L</span>
-              <span className="text-[10.5px] text-red-500 font-extrabold flex items-center gap-0.5 mt-1 leading-none">
-                <TrendingDown className="w-2.5 h-2.5" />
-                4.3% <span className="text-slate-400 font-medium font-sans">vs Apr</span>
+              <span className="text-[16px] font-black text-slate-800 block mt-0.5 leading-none">
+                {totalOutstanding >= 100000 ? `₹${(totalOutstanding / 100000).toFixed(2)}L` : `₹${totalOutstanding.toLocaleString()}`}
               </span>
+              <span className="text-[10.5px] text-slate-400 font-medium font-sans block mt-1 leading-none">Pending dues</span>
             </div>
           </div>
         </div>
@@ -499,9 +539,6 @@ export default function ReportsPage() {
           <div className="bg-white border border-slate-200/80 rounded-2xl shadow-sm overflow-hidden flex flex-col w-full text-left">
             <div className="flex justify-between items-center border-b border-slate-200 p-4 bg-white">
               <span className="text-[14px] font-extrabold text-slate-850">Recent Reports</span>
-              <button onClick={() => alert("Viewing all generated reports...")} className="text-[12px] font-bold text-[#613AF5] hover:underline cursor-pointer">
-                View All &rarr;
-              </button>
             </div>
 
             <div className="w-full overflow-x-auto">
@@ -517,52 +554,69 @@ export default function ReportsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 bg-white">
-                  {paginatedReports.map((report) => (
-                    <tr key={report.id} className="hover:bg-[#F8FAFC] transition-colors duration-150 text-[12px] h-[52px] align-middle">
-                      <td className="py-3 px-4 font-bold text-slate-800 truncate max-w-[300px]" title={report.name}>
-                        {report.name}
-                      </td>
-                      <td className="py-3 px-3">
-                        <span className={cn(
-                          "inline-flex items-center justify-center px-2.5 py-0.5 rounded-full text-[10px] font-bold border leading-none uppercase tracking-wide",
-                          report.category === "Finance" && "bg-indigo-50 text-indigo-700 border-indigo-100",
-                          report.category === "Student" && "bg-blue-50 text-blue-700 border-blue-100",
-                          report.category === "Admissions" && "bg-emerald-50 text-emerald-700 border-emerald-100",
-                          report.category === "Academics" && "bg-violet-50 text-violet-750 border-violet-100"
-                        )}>
-                          {report.category}
-                        </span>
-                      </td>
-                      <td className="py-3 px-3 text-slate-700 font-semibold truncate max-w-[150px]" title={report.generatedBy}>
-                        {report.generatedBy}
-                      </td>
-                      <td className="py-3 px-3 text-slate-500 font-medium">{report.generatedOn}</td>
-                      <td className="py-3 px-3 text-center">
-                        <span className={cn(
-                          "px-1.5 py-0.5 rounded-sm uppercase font-sans font-extrabold tracking-wide leading-none text-white text-[9.5px]",
-                          report.format === "PDF" ? "bg-rose-500" : "bg-emerald-500"
-                        )}>
-                          {report.format}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-center" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center justify-center">
-                          <button
-                            type="button"
-                            onClick={(e) => handleToggleActions(e, report)}
-                            className={cn(
-                              "w-8 h-8 rounded-lg border flex items-center justify-center cursor-pointer transition-all bg-white",
-                              activeDropdownId === report.id
-                                ? "border-[#613AF5] text-[#613AF5] bg-violet-50/50"
-                                : "border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-700"
-                            )}
-                          >
-                            <MoreVertical className="w-3.5 h-3.5" />
-                          </button>
+                  {paginatedReports.length > 0 ? (
+                    paginatedReports.map((report) => (
+                      <tr key={report.id} className="hover:bg-[#F8FAFC] transition-colors duration-150 text-[12px] h-[52px] align-middle">
+                        <td className="py-3 px-4 font-bold text-slate-800 truncate max-w-[300px]" title={report.name}>
+                          {report.name}
+                        </td>
+                        <td className="py-3 px-3">
+                          <span className={cn(
+                            "inline-flex items-center justify-center px-2.5 py-0.5 rounded-full text-[10px] font-bold border leading-none uppercase tracking-wide",
+                            report.category === "Finance" && "bg-indigo-50 text-indigo-700 border-indigo-100",
+                            report.category === "Student" && "bg-blue-50 text-blue-700 border-blue-100",
+                            report.category === "Admissions" && "bg-emerald-50 text-emerald-700 border-emerald-100",
+                            report.category === "Academics" && "bg-violet-50 text-violet-750 border-violet-100"
+                          )}>
+                            {report.category}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 text-slate-700 font-semibold truncate max-w-[150px]" title={report.generatedBy}>
+                          {report.generatedBy}
+                        </td>
+                        <td className="py-3 px-3 text-slate-500 font-medium">{report.generatedOn}</td>
+                        <td className="py-3 px-3 text-center">
+                          <span className={cn(
+                            "px-1.5 py-0.5 rounded-sm uppercase font-sans font-extrabold tracking-wide leading-none text-white text-[9.5px]",
+                            report.format === "PDF" ? "bg-rose-500" : "bg-emerald-500"
+                          )}>
+                            {report.format}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-center" onClick={(e) => e.stopPropagation()}>
+                          <div className="flex items-center justify-center">
+                            <button
+                              type="button"
+                              onClick={(e) => handleToggleActions(e, report)}
+                              className={cn(
+                                "w-8 h-8 rounded-lg border flex items-center justify-center cursor-pointer transition-all bg-white",
+                                activeDropdownId === report.id
+                                  ? "border-[#613AF5] text-[#613AF5] bg-violet-50/50"
+                                  : "border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-700"
+                              )}
+                            >
+                              <MoreVertical className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  ) : loading ? (
+                    <tr>
+                      <td colSpan={6} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
+                        <div className="flex items-center justify-center gap-2">
+                          <Loader2 className="w-4 h-4 animate-spin text-[#613AF5]" />
+                          <span>Loading reports...</span>
                         </div>
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    <tr>
+                      <td colSpan={6} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
+                        No reports found.
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>
@@ -580,24 +634,11 @@ export default function ReportsPage() {
                 >
                   <ChevronLeft className="w-4 h-4 text-slate-650" />
                 </button>
-                <div className="flex items-center gap-1">
-                  {Array.from({ length: totalReportsPages }).map((_, index) => (
-                    <button
-                      key={index}
-                      onClick={() => setReportsPage(index + 1)}
-                      className={cn(
-                        "w-8 h-8 rounded-lg flex items-center justify-center font-extrabold text-[11px] transition-all border border-slate-200 cursor-pointer",
-                        reportsPage === index + 1
-                          ? "bg-violet-600 text-white font-extrabold shadow-md shadow-violet-100"
-                          : "text-slate-500 bg-white hover:bg-slate-55"
-                      )}
-                    >
-                      {index + 1}
-                    </button>
-                  ))}
+                <div className="flex items-center gap-1 font-bold text-xs text-slate-700">
+                  {reportsPage} / {totalReportsPages}
                 </div>
                 <button
-                  disabled={reportsPage === totalReportsPages}
+                  disabled={reportsPage === totalReportsPages || totalReportsPages === 0}
                   onClick={() => setReportsPage(prev => Math.min(totalReportsPages, prev + 1))}
                   className="p-2 border border-slate-200 bg-white rounded-xl hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors shadow-xs"
                 >
@@ -627,52 +668,74 @@ export default function ReportsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 bg-white">
-                  {paginatedBranches.map((item, index) => (
-                    <tr key={index} className="hover:bg-[#F8FAFC] transition-colors duration-150 text-[12px] h-[52px] align-middle">
-                      <td className="py-3 px-4 font-bold text-slate-800 truncate pr-1" title={item.branch}>
-                        {item.branch}
-                      </td>
-                      <td className="py-3 px-3 text-right font-semibold text-slate-700 font-sans">
-                        ₹{item.revenue.toLocaleString()}
-                      </td>
-                      <td className="py-3 px-3 text-right font-semibold text-slate-500 font-sans">
-                        ₹{item.expenses.toLocaleString()}
-                      </td>
-                      <td className={cn(
-                        "py-3 px-3 text-right font-extrabold font-sans",
-                        item.netProfit >= 0 ? "text-emerald-600" : "text-red-500"
-                      )}>
-                        ₹{item.netProfit.toLocaleString()}
-                      </td>
-                      <td className={cn(
-                        "py-3 px-3 text-center font-bold font-sans",
-                        item.margin >= 0 ? "text-emerald-600" : "text-red-500"
-                      )}>
-                        {item.margin}%
-                      </td>
-                      <td className="py-3 px-4 text-center">
-                        <span className={cn(
-                          "inline-flex items-center justify-center px-2.5 py-0.5 rounded-full text-[10px] font-bold border leading-none uppercase tracking-wide",
-                          item.status === "Highly Profitable" && "bg-emerald-50 text-emerald-700 border-emerald-100",
-                          item.status === "Profitable" && "bg-green-50 text-green-700 border-green-100",
-                          item.status === "Loss-making" && "bg-rose-50 text-rose-700 border-rose-100"
+                  {paginatedBranches.length > 0 ? (
+                    paginatedBranches.map((item, index) => (
+                      <tr key={index} className="hover:bg-[#F8FAFC] transition-colors duration-150 text-[12px] h-[52px] align-middle">
+                        <td className="py-3 px-4 font-bold text-slate-800 truncate pr-1" title={item.branch}>
+                          {item.branch}
+                        </td>
+                        <td className="py-3 px-3 text-right font-semibold text-slate-700 font-sans">
+                          ₹{item.revenue.toLocaleString()}
+                        </td>
+                        <td className="py-3 px-3 text-right font-semibold text-slate-500 font-sans">
+                          ₹{item.expenses.toLocaleString()}
+                        </td>
+                        <td className={cn(
+                          "py-3 px-3 text-right font-extrabold font-sans",
+                          item.netProfit >= 0 ? "text-emerald-600" : "text-red-500"
                         )}>
-                          {item.status}
-                        </span>
+                          ₹{item.netProfit.toLocaleString()}
+                        </td>
+                        <td className={cn(
+                          "py-3 px-3 text-center font-bold font-sans",
+                          item.margin >= 0 ? "text-emerald-600" : "text-red-500"
+                        )}>
+                          {item.margin}%
+                        </td>
+                        <td className="py-3 px-4 text-center">
+                          <span className={cn(
+                            "inline-flex items-center justify-center px-2.5 py-0.5 rounded-full text-[10px] font-bold border leading-none uppercase tracking-wide",
+                            item.status === "Highly Profitable" && "bg-emerald-50 text-emerald-700 border-emerald-100",
+                            item.status === "Profitable" && "bg-green-50 text-green-700 border-green-100",
+                            item.status === "Loss-making" && "bg-rose-50 text-rose-700 border-rose-100"
+                          )}>
+                            {item.status}
+                          </span>
+                        </td>
+                      </tr>
+                    ))
+                  ) : loading ? (
+                    <tr>
+                      <td colSpan={6} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
+                        <div className="flex items-center justify-center gap-2">
+                          <Loader2 className="w-4 h-4 animate-spin text-[#613AF5]" />
+                          <span>Loading branch data...</span>
+                        </div>
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    <tr>
+                      <td colSpan={6} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
+                        No branch data found.
+                      </td>
+                    </tr>
+                  )}
                   
-                  {/* Total Summary Row (Appears at the very bottom of the branchwise tbody page table list) */}
+                  {/* Total Summary Row (Calculated from real branch totals) */}
                   <tr className="bg-slate-50/60 font-bold border-t-2 border-slate-200 align-middle text-[12px] h-[52px]">
                     <td className="py-3 px-4 font-black text-slate-900">Total</td>
-                    <td className="py-3 px-3 text-right font-black text-slate-900 font-sans">₹24,85,600</td>
-                    <td className="py-3 px-3 text-right font-black text-slate-900 font-sans">₹6,35,200</td>
-                    <td className="py-3 px-3 text-right font-black text-emerald-600 font-sans">₹18,50,400</td>
-                    <td className="py-3 px-3 text-center font-black text-emerald-600 font-sans">74.4%</td>
+                    <td className="py-3 px-3 text-right font-black text-slate-900 font-sans">₹{totalFeeCollected.toLocaleString()}</td>
+                    <td className="py-3 px-3 text-right font-black text-slate-900 font-sans">₹{totalExpensesAmount.toLocaleString()}</td>
+                    <td className="py-3 px-3 text-right font-black text-emerald-600 font-sans">₹{netIncome.toLocaleString()}</td>
+                    <td className="py-3 px-3 text-center font-black text-emerald-600 font-sans">
+                      {totalFeeCollected > 0 ? ((netIncome / totalFeeCollected) * 100).toFixed(1) : 0}%
+                    </td>
                     <td className="py-3 px-4 text-center">
-                      <span className="inline-flex items-center justify-center px-2.5 py-0.5 rounded-full text-[10px] font-black border leading-none uppercase tracking-wide bg-indigo-50 text-indigo-700 border-indigo-100">
-                        Profitable
+                      <span className={cn(
+                        "inline-flex items-center justify-center px-2.5 py-0.5 rounded-full text-[10px] font-black border leading-none uppercase tracking-wide",
+                        netIncome >= 0 ? "bg-indigo-50 text-indigo-700 border-indigo-100" : "bg-rose-50 text-rose-700 border-rose-100"
+                      )}>
+                        {netIncome >= 0 ? "Profitable" : "Loss-making"}
                       </span>
                     </td>
                   </tr>
@@ -693,24 +756,11 @@ export default function ReportsPage() {
                 >
                   <ChevronLeft className="w-4 h-4 text-slate-650" />
                 </button>
-                <div className="flex items-center gap-1">
-                  {Array.from({ length: totalBranchesPages }).map((_, index) => (
-                    <button
-                      key={index}
-                      onClick={() => setBranchesPage(index + 1)}
-                      className={cn(
-                        "w-8 h-8 rounded-lg flex items-center justify-center font-extrabold text-[11px] transition-all border border-slate-200 cursor-pointer",
-                        branchesPage === index + 1
-                          ? "bg-violet-600 text-white font-extrabold shadow-md shadow-violet-100"
-                          : "text-slate-500 bg-white hover:bg-slate-55"
-                      )}
-                    >
-                      {index + 1}
-                    </button>
-                  ))}
+                <div className="flex items-center gap-1 font-bold text-xs text-slate-700">
+                  {branchesPage} / {totalBranchesPages}
                 </div>
                 <button
-                  disabled={branchesPage === totalBranchesPages}
+                  disabled={branchesPage === totalBranchesPages || totalBranchesPages === 0}
                   onClick={() => setBranchesPage(prev => Math.min(totalBranchesPages, prev + 1))}
                   className="p-2 border border-slate-200 bg-white rounded-xl hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors shadow-xs"
                 >
@@ -737,7 +787,7 @@ export default function ReportsPage() {
             onClick={(e) => e.stopPropagation()}
           >
             {(() => {
-              const report = recentReports.find((r) => r.id === activeDropdownId);
+              const report = reportsList.find((r) => r.id === activeDropdownId);
               if (!report) return null;
               return (
                 <>

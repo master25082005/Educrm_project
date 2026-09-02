@@ -6,7 +6,6 @@ import {
   LuCalendarDays,
   LuChevronDown,
   LuPhone,
-  LuFilter,
   LuClock,
   LuPhoneCall,
   LuRefreshCw,
@@ -78,6 +77,7 @@ export default function Dashboard() {
     { day: "Sat", calls: 0 },
     { day: "Sun", calls: 0 },
   ]);
+  const [activeBarIdx, setActiveBarIdx] = useState<number | null>(null);
 
   // Conversion funnel state
   const [funnelData, setFunnelData] = useState([
@@ -291,7 +291,7 @@ export default function Dashboard() {
   }
 
   return (
-    <div className="edu-dashboard max-w-[1400px] mx-auto p-3 sm:p-6 flex flex-col gap-3 sm:gap-4 text-left">
+    <div className="edu-dashboard max-w-[1400px] mx-auto p-3 sm:p-6 flex flex-col gap-3 sm:gap-4 text-left font-sans">
       
       {/* Call Modal Overlay */}
       <CallModal
@@ -303,7 +303,7 @@ export default function Dashboard() {
         lead={selectedLead}
       />
 
-      {/* Header */}
+      {/* Header (Filters button removed) */}
       <div className="flex items-center justify-between shrink-0">
         <div>
           <h2 className="text-xl font-black text-slate-900 leading-tight">Telecaller Dashboard</h2>
@@ -319,12 +319,6 @@ export default function Dashboard() {
           {loading && (
             <div className="animate-spin rounded-full h-4 w-4 border-2 border-slate-350 border-t-[#4F46E5]"></div>
           )}
-          <button
-            type="button"
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-[11px] font-bold text-slate-600 hover:bg-slate-50 transition-colors shadow-sm cursor-pointer"
-          >
-            <LuFilter size={12} /> Filters
-          </button>
         </div>
       </div>
 
@@ -357,19 +351,59 @@ export default function Dashboard() {
         <div className="xl:col-span-8 space-y-4 sm:space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
             
-            {/* Call Activity Chart */}
+            {/* Interactive Call Activity (Weekly) Chart */}
             <div className="bg-white border border-slate-200/80 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5">
-              <span className="text-[12px] font-bold text-slate-900 block mb-3">Call Activity (Weekly)</span>
-              <div className="h-32 flex items-end justify-between gap-3 px-1">
+              <div className="flex items-center justify-between mb-3">
+                <span className="text-[12px] font-bold text-slate-900 block">Call Activity (Weekly)</span>
+                {activeBarIdx !== null && (
+                  <span className="text-[10px] font-bold text-[#4F46E5] bg-indigo-50 px-2 py-0.5 rounded-md transition-all">
+                    {weeklyActivity[activeBarIdx].day}: {weeklyActivity[activeBarIdx].calls} Calls
+                  </span>
+                )}
+              </div>
+              <div className="h-32 flex items-end justify-between gap-2.5 px-1 relative">
                 {weeklyActivity.map((bar, idx) => {
                   const maxCalls = Math.max(...weeklyActivity.map(w => w.calls), 1);
-                  const barHeight = (bar.calls / maxCalls) * 100;
+                  const barHeight = Math.max((bar.calls / maxCalls) * 100, 8);
+                  const isSelected = activeBarIdx === idx;
+
                   return (
-                    <div key={idx} className="flex flex-col items-center flex-1">
-                      <div className="w-full bg-slate-100 rounded-t-lg h-24 flex items-end overflow-hidden">
-                        <div className="bg-[#4F46E5] w-full rounded-t-lg transition-all duration-500" style={{ height: `${barHeight}%` }} />
+                    <div
+                      key={idx}
+                      className="flex flex-col items-center flex-1 cursor-pointer group relative"
+                      onMouseEnter={() => setActiveBarIdx(idx)}
+                      onMouseLeave={() => setActiveBarIdx(null)}
+                      onClick={() => setActiveBarIdx(activeBarIdx === idx ? null : idx)}
+                    >
+                      {/* Tooltip on hover/touch */}
+                      <div
+                        className={cn(
+                          "absolute -top-7 z-10 px-1.5 py-0.5 rounded bg-slate-800 text-white text-[9px] font-bold shadow-md pointer-events-none transition-all duration-200 whitespace-nowrap opacity-0 scale-95",
+                          isSelected && "opacity-100 scale-100 -top-8"
+                        )}
+                      >
+                        {bar.calls} calls
                       </div>
-                      <span className="text-[9px] font-bold text-slate-400 mt-2">{bar.day}</span>
+
+                      <div className="w-full bg-slate-100 rounded-t-lg h-24 flex items-end overflow-hidden p-0.5">
+                        <div
+                          className={cn(
+                            "w-full rounded-t-md transition-all duration-300",
+                            isSelected
+                              ? "bg-[#4F46E5] shadow-md shadow-indigo-500/20"
+                              : "bg-[#613AF5]/75 group-hover:bg-[#613AF5]"
+                          )}
+                          style={{ height: `${barHeight}%` }}
+                        />
+                      </div>
+                      <span
+                        className={cn(
+                          "text-[9px] font-bold mt-2 transition-colors",
+                          isSelected ? "text-[#4F46E5]" : "text-slate-400 group-hover:text-slate-700"
+                        )}
+                      >
+                        {bar.day}
+                      </span>
                     </div>
                   );
                 })}
@@ -396,26 +430,27 @@ export default function Dashboard() {
 
           </div>
 
-          {/* Today's Call Queue list */}
-          <div className="bg-white border border-slate-200/80 rounded-xl sm:rounded-2xl shadow-sm/5 overflow-hidden">
-            <div className="p-4 border-b border-slate-100 flex items-center justify-between">
+          {/* Today's Call Queue list (Admission Manager Table Style) */}
+          <div className="bg-white border border-slate-200/80 rounded-2xl shadow-sm overflow-hidden h-auto">
+            <div className="p-4 border-b border-slate-100 flex items-center justify-between bg-white">
               <span className="text-[12px] font-bold text-slate-900">Today's Call Queue</span>
-              <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-indigo-50 text-[#4F46E5]">
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-violet-50 text-[#613AF5] border border-violet-100">
                 {callQueue.length} Pending
               </span>
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
+            
+            <div className="overflow-x-auto w-full">
+              <table className="w-full text-left border-collapse min-w-[650px]">
                 <thead>
-                  <tr className="bg-slate-50 border-b border-slate-100 text-[10px] font-bold text-slate-455 uppercase">
-                    <th className="py-2.5 px-4">Contact</th>
-                    <th className="py-2.5 px-4">Course</th>
-                    <th className="py-2.5 px-4">Last Dial Date</th>
-                    <th className="py-2.5 px-4">Status</th>
-                    <th className="py-2.5 px-4 text-center">Action</th>
+                  <tr className="bg-[#F8FAFC] border-b border-slate-200/80 text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                    <th className="py-3 px-4 rounded-tl-2xl">Contact</th>
+                    <th className="py-3 px-4">Course</th>
+                    <th className="py-3 px-4">Last Dial Date</th>
+                    <th className="py-3 px-4">Status</th>
+                    <th className="py-3 px-4 text-center rounded-tr-2xl">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 text-xs text-slate-650 font-medium">
+                <tbody className="divide-y divide-slate-100 text-xs">
                   {callQueue.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="py-8 text-center text-slate-400 font-semibold italic">
@@ -424,23 +459,24 @@ export default function Dashboard() {
                     </tr>
                   ) : (
                     callQueue.map((lead, idx) => (
-                      <tr key={idx} className="hover:bg-slate-50/50 transition-colors">
-                        <td className="py-2.5 px-4">
+                      <tr key={idx} className="hover:bg-[#F8FAFC] transition-colors duration-150">
+                        <td className="py-3 px-4">
                           <div>
-                            <p className="font-bold text-slate-850">{lead.name}</p>
-                            <p className="text-[10px] text-slate-400">{lead.phone}</p>
+                            <strong className="font-bold text-slate-800 leading-tight block">{lead.name}</strong>
+                            <span className="text-[10px] text-slate-400 font-medium block">{lead.phone}</span>
                           </div>
                         </td>
-                        <td className="py-2.5 px-4 font-bold text-[#4F46E5]">{lead.course}</td>
-                        <td className="py-2.5 px-4 text-slate-455">{lead.time}</td>
-                        <td className="py-2.5 px-4">
-                          <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-slate-100 text-slate-600 uppercase">
+                        <td className="py-3 px-4 font-semibold text-[#613AF5]">{lead.course}</td>
+                        <td className="py-3 px-4 text-slate-600 font-medium">{lead.time}</td>
+                        <td className="py-3 px-4">
+                          <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200 uppercase">
                             {lead.status}
                           </span>
                         </td>
-                        <td className="py-2.5 px-4">
+                        <td className="py-3 px-4">
                           <div className="flex items-center justify-center">
                             <button
+                              type="button"
                               onClick={() => {
                                 setSelectedLead({
                                   id: lead.leadId,
@@ -451,9 +487,9 @@ export default function Dashboard() {
                                 });
                                 setIsCallModalOpen(true);
                               }}
-                              className="flex items-center gap-1 px-3 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-600 rounded-xl text-[10px] font-bold transition-all cursor-pointer"
+                              className="flex items-center gap-1.5 px-3 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-lg text-[10px] font-bold transition-all cursor-pointer shadow-xs"
                             >
-                              <LuPhone size={10} className="fill-emerald-600/10" />
+                              <LuPhone size={11} className="fill-emerald-700/20" />
                               <span>Call</span>
                             </button>
                           </div>
@@ -553,17 +589,9 @@ export default function Dashboard() {
             )}
           </div>
 
-          {/* Follow Ups schedule */}
+          {/* Follow Ups schedule (View All button removed) */}
           <div className="bg-white border border-slate-200/80 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5 text-left">
-            <div className="flex items-center justify-between mb-3">
-              <span className="text-[12px] font-bold text-slate-900">Upcoming Follow Ups</span>
-              <button
-                onClick={() => router.push("/telecaller/follow-ups")}
-                className="text-[10px] font-bold text-[#4F46E5] hover:underline cursor-pointer"
-              >
-                View All
-              </button>
-            </div>
+            <span className="text-[12px] font-bold text-slate-900 block mb-3">Upcoming Follow Ups</span>
             <div className="space-y-3">
               {upcomingFollowUps.length === 0 ? (
                 <p className="text-xs text-slate-400 font-semibold italic py-2 text-center">

@@ -40,11 +40,8 @@ export const sidebarConfig: Record<string, SidebarItem[]> = {
   [ROLES.INSTITUTION_ADMIN]: [
     { label: "Dashboard", href: "/institution-admin/dashboard", icon: "LayoutDashboard", section: "ADMISSIONS" },
     { label: "Leads", href: "/institution-admin/leads", icon: "UserPlus", section: "ADMISSIONS" },
-    { label: "Enquiries", href: "/institution-admin/enquiries", icon: "MessageSquare", section: "ADMISSIONS" },
-    { label: "Applications", href: "/institution-admin/applications", icon: "FileText", section: "ADMISSIONS" },
     { label: "Admissions", href: "/institution-admin/admissions", icon: "ClipboardCheck", section: "ADMISSIONS" },
     { label: "Follow Ups", href: "/institution-admin/follow-ups", icon: "PhoneCall", section: "ADMISSIONS" },
-    { label: "Offer Letters", href: "/institution-admin/offer-letters", icon: "Mail", section: "ADMISSIONS" },
     { label: "Students", href: "/institution-admin/students", icon: "GraduationCap", section: "ACADEMICS" },
     { label: "Courses", href: "/institution-admin/courses", icon: "BookOpen", section: "ACADEMICS" },
     { label: "Batches", href: "/institution-admin/batches", icon: "Layers", section: "ACADEMICS" },

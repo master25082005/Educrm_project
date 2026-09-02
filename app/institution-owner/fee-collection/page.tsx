@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import {
   Calendar,
@@ -24,7 +24,8 @@ import {
   Trash2,
   Download,
   FileCheck,
-  RefreshCw
+  RefreshCw,
+  Loader2
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import {
@@ -42,6 +43,7 @@ import {
 import { supabase } from "@/lib/supabase";
 
 export interface TransactionItem {
+  id?: number | string;
   receiptNo: string;
   studentName: string;
   stuCode: string;
@@ -54,26 +56,8 @@ export interface TransactionItem {
   branch: string;
   course: string;
   batch: string;
+  rawDate?: Date;
 }
-
-// Restored mock data for Collection Mode
-const collectionByModeData = [
-  { name: "UPI", value: 782450, percentage: "38.4%", color: "#4F46E5" },
-  { name: "Net Banking", value: 462000, percentage: "22.7%", color: "#10B981" },
-  { name: "Credit Card", value: 378000, percentage: "18.6%", color: "#F59E0B" },
-  { name: "Debit Card", value: 228000, percentage: "11.2%", color: "#8B5CF6" },
-  { name: "Cash", value: 188000, percentage: "9.1%", color: "#3B82F6" }
-];
-
-// Restored mock data for Collection Trend LineChart
-const collectionTrendData = [
-  { month: "Dec 2024", Collected: 850000 },
-  { month: "Jan 2025", Collected: 1200000 },
-  { month: "Feb 2025", Collected: 1550000 },
-  { month: "Mar 2025", Collected: 2100000 },
-  { month: "Apr 2025", Collected: 2250000 },
-  { month: "May 2025", Collected: 3500000 }
-];
 
 export default function FeeCollectionPage() {
   const [mounted, setMounted] = useState(false);
@@ -95,33 +79,58 @@ export default function FeeCollectionPage() {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [selectedStatusTab, searchQuery, selectedBranch, selectedCourse, selectedBatch, selectedPaymentMode]);
+  }, [selectedStatusTab, searchQuery, selectedBranch, selectedCourse, selectedBatch, selectedPaymentMode, selectedFilter]);
 
   const fetchTransactions = async () => {
     try {
       setLoading(true);
-      const { data, error } = await supabase.from("fee_collections").select("*").order("id", { ascending: false });
+      let res = await supabase.from("fee_collections").select("*").order("created_at", { ascending: false });
+      
+      if (res.error) {
+        // Fallback to ordering by id or unordered select if created_at is not indexed
+        res = await supabase.from("fee_collections").select("*");
+      }
+
+      if (res.error) {
+        console.error("Supabase error fetching fee collections:", {
+          message: res.error.message,
+          details: res.error.details,
+          hint: res.error.hint,
+          code: res.error.code
+        });
+        setTransactions([]);
+        return;
+      }
+
+      const data = res.data;
       if (data && data.length > 0) {
-        const mapped = data.map((item: any) => ({
-          receiptNo: item.receipt_no || `RCPT-${item.id}`,
-          studentName: item.student_name || "Student",
-          stuCode: item.student_code || item.student_id || `STU-${item.id}`,
-          courseBatch: `${item.course || "B.Tech"} / ${item.batch || "2025"}`,
-          invoiceNo: item.invoice_no || `INV-${item.id}`,
-          paymentMode: item.payment_mode || "UPI",
-          amount: Number(item.amount || item.amount_paid || 0),
-          paymentDate: item.payment_date || (item.created_at ? new Date(item.created_at).toLocaleDateString() : "Today"),
-          status: (item.status || "Received") as any,
-          branch: item.branch || "Head Office",
-          course: item.course || "General",
-          batch: item.batch || "2025"
-        }));
+        const mapped = data.map((item: any, idx: number) => {
+          const dStr = item.payment_date || item.created_at;
+          const rawDate = dStr ? new Date(dStr) : new Date();
+          return {
+            id: item.id || idx + 1,
+            receiptNo: item.receipt_no || item.receiptNo || (item.id ? `RCPT-${item.id}` : "-"),
+            studentName: item.student_name || item.studentName || item.name || "-",
+            stuCode: item.student_code || item.student_id || item.stuCode || "-",
+            courseBatch: item.course_batch || `${item.course || "-"} / ${item.batch || "-"}`,
+            invoiceNo: item.invoice_no || item.invoiceNo || "-",
+            paymentMode: item.payment_mode || item.paymentMode || "-",
+            amount: Number(item.amount || item.amount_paid || 0),
+            paymentDate: dStr ? new Date(dStr).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "-",
+            status: (item.status || "Received") as any,
+            branch: item.branch || "-",
+            course: item.course || "-",
+            batch: item.batch || "-",
+            rawDate
+          };
+        });
         setTransactions(mapped);
       } else {
         setTransactions([]);
       }
-    } catch (err) {
-      console.error("Error fetching fee collections:", err);
+    } catch (err: any) {
+      console.error("Error fetching fee collections exception:", err?.message || err);
+      setTransactions([]);
     } finally {
       setLoading(false);
     }
@@ -141,63 +150,199 @@ export default function FeeCollectionPage() {
     };
   }, []);
 
-  const saveToLocalStorage = (list: TransactionItem[]) => {
-    localStorage.setItem("educrm_transactions", JSON.stringify(list));
-    setTransactions(list);
-  };
-
   const handleRefund = (receiptNo: string, studentName: string) => {
     if (confirm(`Do you want to process a refund for ${studentName}'s receipt ${receiptNo}?`)) {
       alert("Refund request submitted successfully!");
     }
   };
 
-  const handleDelete = (receiptNo: string, studentName: string) => {
+  const handleDelete = async (id: number | string, receiptNo: string, studentName: string) => {
     if (confirm(`Are you sure you want to delete the transaction for ${studentName} (${receiptNo})?`)) {
-      const updated = transactions.filter(item => item.receiptNo !== receiptNo);
-      saveToLocalStorage(updated);
-      alert("Transaction deleted successfully!");
+      try {
+        const { error } = await supabase.from("fee_collections").delete().eq("id", id);
+        if (error) {
+          console.error("Error deleting fee collection:", {
+            message: error.message,
+            details: error.details,
+            hint: error.hint,
+            code: error.code
+          });
+          alert("Failed to delete transaction: " + error.message);
+        } else {
+          setTransactions((prev) => prev.filter((item) => item.id !== id));
+          alert("Transaction deleted successfully!");
+        }
+      } catch (err: any) {
+        console.error("Delete exception:", err);
+      }
     }
   };
 
-  const getModeIcon = (mode: string) => {
-    switch (mode) {
-      case "UPI":
-        return <span className="w-5 h-5 rounded-full bg-indigo-50 text-indigo-650 flex items-center justify-center shrink-0"><ArrowUpRight className="w-3 h-3 text-[#4F46E5] stroke-[2.5]" /></span>;
-      case "Credit Card":
-        return <span className="w-5 h-5 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center shrink-0"><CreditCard className="w-3 h-3 text-[#F59E0B] stroke-[2.5]" /></span>;
-      case "Net Banking":
-        return <span className="w-5 h-5 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0"><Building className="w-3 h-3 text-[#10B981] stroke-[2.5]" /></span>;
-      case "Cash":
-        return <span className="w-5 h-5 rounded-full bg-slate-100 text-slate-655 flex items-center justify-center shrink-0"><DollarSign className="w-3 h-3 text-slate-500 stroke-[2.5]" /></span>;
-      default:
-        return <span className="w-5 h-5 rounded-full bg-violet-50 text-[#8B5CF6] flex items-center justify-center shrink-0"><Wallet className="w-3 h-3 stroke-[2.5]" /></span>;
+  // Date Boundaries Calculation based on Filter
+  const { dateRangeLabel, startDate, endDate } = useMemo(() => {
+    const now = new Date();
+    let start = new Date();
+    let end = new Date();
+
+    if (selectedFilter === "Today") {
+      start.setHours(0, 0, 0, 0);
+      end.setHours(23, 59, 59, 999);
+    } else if (selectedFilter === "Yesterday") {
+      start.setDate(start.getDate() - 1);
+      start.setHours(0, 0, 0, 0);
+      end.setDate(end.getDate() - 1);
+      end.setHours(23, 59, 59, 999);
+    } else if (selectedFilter === "This Week") {
+      const day = now.getDay();
+      start.setDate(now.getDate() - day);
+      start.setHours(0, 0, 0, 0);
+      end.setHours(23, 59, 59, 999);
+    } else if (selectedFilter === "This Month") {
+      start = new Date(now.getFullYear(), now.getMonth(), 1);
+      end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
+    } else {
+      start = new Date(now.getFullYear(), now.getMonth(), 1);
+      end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
     }
-  };
+
+    const formatDateStr = (d: Date) =>
+      d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+
+    return {
+      dateRangeLabel: `${formatDateStr(start)} - ${formatDateStr(end)}`,
+      startDate: start,
+      endDate: end
+    };
+  }, [selectedFilter]);
 
   // Filter Transaction Logic
-  const filteredTransactions = transactions.filter(t => {
-    // Status tab check
-    let matchesTab = true;
-    if (selectedStatusTab === "Received") matchesTab = t.status === "Received";
-    else if (selectedStatusTab === "Pending") matchesTab = t.status === "Pending";
-    else if (selectedStatusTab === "Overdue") matchesTab = t.status === "Overdue";
-    else if (selectedStatusTab === "Refunds") matchesTab = false; // Mock refunds tab as empty or custom
+  const filteredTransactions = useMemo(() => {
+    return transactions.filter(t => {
+      // Date filter check
+      if (t.rawDate && (t.rawDate < startDate || t.rawDate > endDate)) {
+        return false;
+      }
 
-    // Search query check
-    const matchesSearch =
-      t.studentName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      t.receiptNo.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      t.invoiceNo.toLowerCase().includes(searchQuery.toLowerCase());
+      // Status tab check
+      let matchesTab = true;
+      if (selectedStatusTab === "Received") matchesTab = t.status === "Received";
+      else if (selectedStatusTab === "Pending") matchesTab = t.status === "Pending";
+      else if (selectedStatusTab === "Overdue") matchesTab = t.status === "Overdue";
+      else if (selectedStatusTab === "Refunds") matchesTab = false;
 
-    // Controls checks
-    const matchesBranch = selectedBranch === "All" || t.branch === selectedBranch;
-    const matchesCourse = selectedCourse === "All" || t.course === selectedCourse;
-    const matchesBatch = selectedBatch === "All" || t.batch === selectedBatch;
-    const matchesMode = selectedPaymentMode === "All" || t.paymentMode === selectedPaymentMode;
+      // Search query check
+      const q = searchQuery.toLowerCase().trim();
+      const matchesSearch =
+        !q ||
+        t.studentName.toLowerCase().includes(q) ||
+        t.receiptNo.toLowerCase().includes(q) ||
+        t.invoiceNo.toLowerCase().includes(q) ||
+        t.paymentMode.toLowerCase().includes(q) ||
+        t.courseBatch.toLowerCase().includes(q);
 
-    return matchesTab && matchesSearch && matchesBranch && matchesCourse && matchesBatch && matchesMode;
-  });
+      // Controls checks
+      const matchesBranch = selectedBranch === "All" || t.branch === selectedBranch;
+      const matchesCourse = selectedCourse === "All" || t.course === selectedCourse;
+      const matchesBatch = selectedBatch === "All" || t.batch === selectedBatch;
+      const matchesMode = selectedPaymentMode === "All" || t.paymentMode === selectedPaymentMode;
+
+      return matchesTab && matchesSearch && matchesBranch && matchesCourse && matchesBatch && matchesMode;
+    });
+  }, [transactions, startDate, endDate, selectedStatusTab, searchQuery, selectedBranch, selectedCourse, selectedBatch, selectedPaymentMode]);
+
+  // KPI Calculations from real records
+  const totalCollections = useMemo(() => {
+    return filteredTransactions.reduce((sum, item) => sum + item.amount, 0);
+  }, [filteredTransactions]);
+
+  const collectedAmount = useMemo(() => {
+    return filteredTransactions
+      .filter((t) => t.status === "Received")
+      .reduce((sum, item) => sum + item.amount, 0);
+  }, [filteredTransactions]);
+
+  const pendingAmount = useMemo(() => {
+    return filteredTransactions
+      .filter((t) => t.status === "Pending")
+      .reduce((sum, item) => sum + item.amount, 0);
+  }, [filteredTransactions]);
+
+  const overdueAmount = useMemo(() => {
+    return filteredTransactions
+      .filter((t) => t.status === "Overdue")
+      .reduce((sum, item) => sum + item.amount, 0);
+  }, [filteredTransactions]);
+
+  const transactionCount = filteredTransactions.length;
+
+  // Collection by Mode Donut Chart Data
+  const collectionByModeData = useMemo(() => {
+    const modeSums: Record<string, number> = {};
+    filteredTransactions.forEach((t) => {
+      if (t.amount > 0 && t.paymentMode && t.paymentMode !== "-") {
+        modeSums[t.paymentMode] = (modeSums[t.paymentMode] || 0) + t.amount;
+      }
+    });
+
+    const colorsMap: Record<string, string> = {
+      UPI: "#4F46E5",
+      "Net Banking": "#10B981",
+      "Credit Card": "#F59E0B",
+      "Debit Card": "#8B5CF6",
+      Cash: "#3B82F6",
+      Cheque: "#EC4899"
+    };
+
+    const entries = Object.entries(modeSums);
+    const totalVal = entries.reduce((acc, [, val]) => acc + val, 0);
+
+    if (entries.length === 0) {
+      return [{ name: "No Data", value: 1, percentage: "0%", color: "#E2E8F0" }];
+    }
+
+    return entries.map(([name, value], idx) => {
+      const pct = totalVal > 0 ? ((value / totalVal) * 100).toFixed(1) : "0";
+      return {
+        name,
+        value,
+        percentage: `${pct}%`,
+        color: colorsMap[name] || ["#4F46E5", "#10B981", "#F59E0B", "#8B5CF6", "#3B82F6"][idx % 5]
+      };
+    });
+  }, [filteredTransactions]);
+
+  // Collection Trend Chart Data (Last 6 Months)
+  const collectionTrendData = useMemo(() => {
+    const monthsMap: Record<string, number> = {};
+    const monthsList: string[] = [];
+
+    const now = new Date();
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const label = d.toLocaleDateString("en-US", { month: "short", year: "numeric" });
+      monthsList.push(label);
+      monthsMap[label] = 0;
+    }
+
+    transactions.forEach((t) => {
+      if (t.rawDate) {
+        const label = t.rawDate.toLocaleDateString("en-US", { month: "short", year: "numeric" });
+        if (monthsMap[label] !== undefined) {
+          monthsMap[label] += t.amount;
+        }
+      }
+    });
+
+    return monthsList.map((month) => ({
+      month,
+      Collected: monthsMap[month]
+    }));
+  }, [transactions]);
+
+  const trendMaxVal = useMemo(() => {
+    const maxVal = Math.max(...collectionTrendData.map((d) => d.Collected), 100000);
+    return Math.ceil(maxVal * 1.2);
+  }, [collectionTrendData]);
 
   // Pagination Logic
   const pageSize = 10;
@@ -207,6 +352,21 @@ export default function FeeCollectionPage() {
     (currentPage - 1) * pageSize,
     currentPage * pageSize
   );
+
+  const getModeIcon = (mode: string) => {
+    switch (mode) {
+      case "UPI":
+        return <span className="w-5 h-5 rounded-full bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0"><ArrowUpRight className="w-3 h-3 text-[#4F46E5] stroke-[2.5]" /></span>;
+      case "Credit Card":
+        return <span className="w-5 h-5 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center shrink-0"><CreditCard className="w-3 h-3 text-[#F59E0B] stroke-[2.5]" /></span>;
+      case "Net Banking":
+        return <span className="w-5 h-5 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0"><Building className="w-3 h-3 text-[#10B981] stroke-[2.5]" /></span>;
+      case "Cash":
+        return <span className="w-5 h-5 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center shrink-0"><DollarSign className="w-3 h-3 text-slate-500 stroke-[2.5]" /></span>;
+      default:
+        return <span className="w-5 h-5 rounded-full bg-violet-50 text-[#8B5CF6] flex items-center justify-center shrink-0"><Wallet className="w-3 h-3 stroke-[2.5]" /></span>;
+    }
+  };
 
   if (!mounted) return null;
 
@@ -237,9 +397,9 @@ export default function FeeCollectionPage() {
             {/* Date select */}
             <button
               type="button"
-              className="flex items-center justify-center gap-2 px-3 h-9 rounded-xl border border-slate-200 bg-white text-slate-650 hover:bg-slate-50 transition-colors font-sans shadow-sm"
+              className="flex items-center justify-center gap-2 px-3 h-9 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 transition-colors font-sans shadow-sm"
             >
-              <span>01 May 2025 - 31 May 2025</span>
+              <span>{dateRangeLabel}</span>
               <Calendar className="w-4 h-4 text-slate-400" />
             </button>
 
@@ -248,7 +408,7 @@ export default function FeeCollectionPage() {
               <button
                 type="button"
                 onClick={() => setFilterOpen(o => !o)}
-                className="flex items-center justify-center gap-1.5 px-3 h-9 rounded-xl border border-slate-200 bg-white text-slate-655 hover:bg-slate-50 transition-colors font-sans shadow-sm"
+                className="flex items-center justify-center gap-1.5 px-3 h-9 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 transition-colors font-sans shadow-sm"
               >
                 <SlidersHorizontal className="w-3.5 h-3.5 text-slate-400" />
                 <span>{selectedFilter}</span>
@@ -263,7 +423,7 @@ export default function FeeCollectionPage() {
                         key={opt}
                         onClick={() => { setSelectedFilter(opt); setFilterOpen(false); }}
                         className={`w-full text-left px-3 py-2 text-[12px] font-semibold hover:bg-slate-50 transition-colors ${
-                          selectedFilter === opt ? "text-indigo-650 font-bold bg-indigo-50/10" : "text-slate-700"
+                          selectedFilter === opt ? "text-indigo-600 font-bold bg-indigo-50/10" : "text-slate-700"
                         }`}
                       >
                         {opt}
@@ -284,7 +444,7 @@ export default function FeeCollectionPage() {
               <Wallet className="w-4.5 h-4.5" />
             </div>
             <div className="text-left min-w-0">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">₹21,45,300</span>
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">₹{totalCollections.toLocaleString()}</span>
               <span className="text-[12px] font-semibold text-slate-500 block truncate">Total Collections</span>
             </div>
           </div>
@@ -295,7 +455,7 @@ export default function FeeCollectionPage() {
               <FileCheck className="w-4.5 h-4.5" />
             </div>
             <div className="text-left min-w-0">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">₹20,38,450</span>
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">₹{collectedAmount.toLocaleString()}</span>
               <span className="text-[12px] font-semibold text-slate-500 block truncate">Collected Amount</span>
             </div>
           </div>
@@ -306,7 +466,7 @@ export default function FeeCollectionPage() {
               <Info className="w-4.5 h-4.5" />
             </div>
             <div className="text-left min-w-0">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">₹1,06,850</span>
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">₹{pendingAmount.toLocaleString()}</span>
               <span className="text-[12px] font-semibold text-slate-500 block truncate">Pending Amount</span>
             </div>
           </div>
@@ -317,7 +477,7 @@ export default function FeeCollectionPage() {
               <Clock className="w-4.5 h-4.5" />
             </div>
             <div className="text-left min-w-0">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">₹78,350</span>
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">₹{overdueAmount.toLocaleString()}</span>
               <span className="text-[12px] font-semibold text-slate-500 block truncate">Overdue Amount</span>
             </div>
           </div>
@@ -328,7 +488,7 @@ export default function FeeCollectionPage() {
               <Users className="w-4.5 h-4.5" />
             </div>
             <div className="text-left min-w-0">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">512</span>
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{transactionCount}</span>
               <span className="text-[12px] font-semibold text-slate-500 block truncate">Transactions</span>
             </div>
           </div>
@@ -338,7 +498,7 @@ export default function FeeCollectionPage() {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 w-full min-w-0 select-none">
           {/* Panel 1: Collection by Mode */}
           <div className="bg-white rounded-2xl border border-slate-200/60 p-4 shadow-sm flex flex-col justify-between overflow-hidden text-left font-sans">
-            <div className="flex items-center justify-between border-b border-slate-55 pb-2 shrink-0">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2 shrink-0">
               <span className="text-[13.5px] font-bold text-slate-800">Collection by Mode</span>
               <Info className="w-3.5 h-3.5 text-slate-400 cursor-pointer" />
             </div>
@@ -366,15 +526,17 @@ export default function FeeCollectionPage() {
 
                 {/* Centered label */}
                 <div className="absolute inset-0 flex flex-col justify-center items-center pointer-events-none leading-none">
-                  <span className="text-[14.5px] font-black text-slate-800">₹20.38L</span>
-                  <span className="text-[8px] text-slate-400 font-extrabold uppercase mt-0.5 tracking-wider text-slate-500">Collected</span>
+                  <span className="text-[14.5px] font-black text-slate-800">
+                    {collectedAmount >= 100000 ? `₹${(collectedAmount / 100000).toFixed(2)}L` : `₹${collectedAmount.toLocaleString()}`}
+                  </span>
+                  <span className="text-[8px] text-slate-400 font-extrabold uppercase mt-0.5 tracking-wider">Collected</span>
                 </div>
               </div>
 
               {/* Legend */}
-              <div className="flex-1 flex flex-col gap-1.5 min-w-0 pr-0.5 text-[11px] font-bold leading-tight">
+              <div className="flex-1 flex flex-col gap-1.5 min-w-0 pr-0.5 text-[11px] font-bold leading-tight max-h-[140px] overflow-y-auto">
                 {collectionByModeData.map((item, idx) => (
-                  <div key={idx} className="flex justify-between items-center text-slate-655">
+                  <div key={idx} className="flex justify-between items-center text-slate-600">
                     <div className="flex items-center gap-1.5 min-w-0">
                       <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ backgroundColor: item.color }} />
                       <span className="truncate text-slate-700 font-semibold">{item.name}</span>
@@ -388,7 +550,7 @@ export default function FeeCollectionPage() {
 
           {/* Panel 2: Collection Trend */}
           <div className="bg-white rounded-2xl border border-slate-200/60 p-4 shadow-sm flex flex-col justify-between overflow-hidden text-left font-sans">
-            <div className="flex items-center justify-between border-b border-slate-55 pb-2 shrink-0">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2 shrink-0">
               <span className="text-[13.5px] font-bold text-slate-800">Collection Trend</span>
               <span className="h-6.5 px-3 bg-indigo-50 border border-indigo-100 rounded-lg text-[10.5px] font-bold text-[#4F46E5] flex items-center">Monthly</span>
             </div>
@@ -418,11 +580,10 @@ export default function FeeCollectionPage() {
                     fontWeight="bold"
                     axisLine={false}
                     tickLine={false}
-                    tickFormatter={(v) => v === 0 ? "₹0" : `₹${v / 1000000}L`}
-                    domain={[0, 4000000]}
-                    ticks={[0, 1000000, 2000000, 3000000, 4000000]}
+                    tickFormatter={(v) => v === 0 ? "₹0" : `₹${v >= 100000 ? (v / 100000).toFixed(1) + "L" : v}`}
+                    domain={[0, trendMaxVal]}
                   />
-                  <Tooltip formatter={(value: any) => [`₹${value.toLocaleString()}`, ""]} labelStyle={{ fontWeight: "bold", fontSize: "10px" }} contentStyle={{ borderRadius: "10px", padding: "6px" }} />
+                  <Tooltip formatter={(value: any) => [`₹${Number(value || 0).toLocaleString()}`, ""]} labelStyle={{ fontWeight: "bold", fontSize: "10px" }} contentStyle={{ borderRadius: "10px", padding: "6px" }} />
                   <Area type="monotone" dataKey="Collected" stroke="#4F46E5" strokeWidth={2} fillOpacity={1} fill="url(#trendGradient)" />
                 </AreaChart>
               </ResponsiveContainer>
@@ -448,7 +609,7 @@ export default function FeeCollectionPage() {
           <div className="relative flex-shrink-0">
             <button
               onClick={() => setFilterDropdownOpen(!filterDropdownOpen)}
-              className="h-9 px-3 border border-slate-200 bg-white hover:bg-slate-50 text-slate-655 rounded-lg text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
+              className="h-9 px-3 border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 rounded-lg text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
             >
               <SlidersHorizontal className="w-3.5 h-3.5 text-slate-400" />
               <span>{selectedStatusTab}</span>
@@ -458,7 +619,7 @@ export default function FeeCollectionPage() {
               <>
                 <div className="fixed inset-0 z-20 cursor-default" onClick={() => setFilterDropdownOpen(false)} />
                 <div className="absolute right-0 mt-1.5 w-48 bg-white border border-slate-200 rounded-xl shadow-lg z-30 py-1.5 animate-in fade-in slide-in-from-top-2 duration-150 text-left">
-                  {["All Transactions", "Received", "Pending", "Overdue", "Refunds"].map((tab) => (
+                  {["All Transactions", "Received", "Pending", "Overdue"].map((tab) => (
                     <button
                       key={tab}
                       onClick={() => {
@@ -498,145 +659,102 @@ export default function FeeCollectionPage() {
           <div className="w-full overflow-x-auto select-text">
             <table className="w-full text-left border-collapse table-fixed min-w-[950px]">
               <thead className="bg-slate-50 sticky top-0 z-10 border-b border-slate-200/80 select-none">
-                <tr className="h-9 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                  <th className="w-[50px] pl-4 py-2">#</th>
-                  <th className="w-[125px] py-2">Receipt No.</th>
-                  <th className="w-[160px] py-2">Student Name</th>
-                  <th className="w-[170px] py-2">Course / Batch</th>
-                  <th className="w-[110px] py-2">Invoice No.</th>
-                  <th className="w-[120px] py-2">Payment Mode</th>
-                  <th className="w-[95px] py-2 text-right pr-2">Amount</th>
-                  <th className="w-[155px] py-2">Payment Date</th>
-                  <th className="w-[90px] py-2 text-center">Status</th>
-                  <th className="w-[70px] py-2 text-center">Actions</th>
+                <tr className="h-9 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                  <th className="w-[120px] pl-3 py-1">Receipt No</th>
+                  <th className="w-[160px] py-1">Student Name</th>
+                  <th className="w-[140px] py-1">Course / Batch</th>
+                  <th className="w-[120px] py-1">Invoice No</th>
+                  <th className="w-[120px] py-1">Payment Mode</th>
+                  <th className="w-[100px] py-1 text-right">Amount</th>
+                  <th className="w-[110px] py-1 text-center">Payment Date</th>
+                  <th className="w-[95px] py-1 text-center">Status</th>
+                  <th className="w-[75px] pr-3 py-1 text-center">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 bg-white">
-                {loading ? (
-                  <tr className="h-40">
-                    <td colSpan={10} className="text-center text-slate-400 font-bold py-10">
-                      Loading fee collections...
-                    </td>
-                  </tr>
-                ) : paginatedTransactions.length > 0 ? (
-                  paginatedTransactions.map((tx, idx) => {
-                    const rowIdx = (currentPage - 1) * pageSize + idx + 1;
-                    return (
-                      <tr key={tx.receiptNo} className="h-[55px] hover:bg-slate-50/40 transition-colors align-middle text-[12px] text-slate-700">
-                        <td className="pl-4 py-1 font-semibold text-slate-400">{rowIdx}</td>
-                        <td className="py-1 font-bold text-[#613AF5] truncate">{tx.receiptNo}</td>
-                        <td className="py-1">
-                          <div className="flex flex-col leading-tight text-left min-w-0">
-                            <span className="font-bold text-slate-800 truncate" title={tx.studentName}>{tx.studentName}</span>
-                            <span className="text-[9.5px] text-slate-400 font-semibold">{tx.stuCode}</span>
-                          </div>
-                        </td>
-                        <td className="py-1 text-slate-650 font-bold truncate pr-1" title={tx.courseBatch}>
-                          {tx.courseBatch}
-                        </td>
-                        <td className="py-1 font-bold text-slate-700 truncate">{tx.invoiceNo}</td>
-                        <td className="py-1 text-slate-655 font-semibold">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            {getModeIcon(tx.paymentMode)}
-                            <span className="truncate">{tx.paymentMode}</span>
-                          </div>
-                        </td>
-                        <td className="py-1 text-right text-slate-800 font-black font-mono pr-2">
-                          ₹{tx.amount.toLocaleString()}
-                        </td>
-                        <td className="py-1 text-slate-500 font-bold whitespace-nowrap">
-                          {tx.paymentDate}
-                        </td>
-                        <td className="py-1 text-center">
-                          <span className={cn(
-                            "inline-flex items-center justify-center px-2.5 py-0.5 rounded-full text-[10px] font-extrabold leading-none border gap-1",
-                            tx.status === "Received" && "bg-emerald-50 text-emerald-700 border-emerald-100",
-                            tx.status === "Pending" && "bg-amber-50 text-amber-700 border-amber-100",
-                            tx.status === "Overdue" && "bg-rose-50 text-rose-700 border-rose-100"
-                          )}>
-                            <span className={cn(
-                              "w-1.5 h-1.5 rounded-full shrink-0",
-                              tx.status === "Received" && "bg-emerald-500",
-                              tx.status === "Pending" && "bg-amber-500",
-                              tx.status === "Overdue" && "bg-rose-500"
-                            )} />
-                            <span>{tx.status}</span>
-                          </span>
-                        </td>
-                        <td className="py-1 text-center relative select-none">
-                          <div className="flex items-center justify-center">
-                            <button
-                              type="button"
-                              onClick={() => setActiveDropdownId(activeDropdownId === tx.receiptNo ? null : tx.receiptNo)}
-                              className="w-7 h-7 rounded-lg border border-slate-200 bg-white flex items-center justify-center text-slate-400 hover:text-[#613AF5] hover:border-violet-200 transition-all cursor-pointer shadow-xs"
-                            >
-                              <MoreVertical className="w-4 h-4 text-slate-500" />
-                            </button>
-                          </div>
-                          {activeDropdownId === tx.receiptNo && (
+                {paginatedTransactions.length > 0 ? (
+                  paginatedTransactions.map((t, idx) => (
+                    <tr key={t.id || idx} className="h-12 hover:bg-slate-50/50 transition-colors text-[12px] font-semibold text-slate-700 align-middle">
+                      <td className="pl-3 font-mono font-bold text-[#613AF5] truncate">{t.receiptNo}</td>
+                      <td>
+                        <div className="flex flex-col text-left truncate">
+                          <span className="font-bold text-slate-800 leading-tight truncate">{t.studentName}</span>
+                          <span className="text-[10.5px] text-slate-400 font-mono mt-0.5 truncate">{t.stuCode}</span>
+                        </div>
+                      </td>
+                      <td className="truncate text-slate-600">{t.courseBatch}</td>
+                      <td className="font-mono text-slate-500 truncate">{t.invoiceNo}</td>
+                      <td>
+                        <div className="flex items-center gap-1.5 truncate">
+                          {getModeIcon(t.paymentMode)}
+                          <span className="truncate">{t.paymentMode}</span>
+                        </div>
+                      </td>
+                      <td className="text-right font-mono font-bold text-slate-900">₹{t.amount.toLocaleString()}</td>
+                      <td className="text-center font-mono text-slate-500 text-[11px]">{t.paymentDate}</td>
+                      <td className="text-center">
+                        <span
+                          className={cn(
+                            "inline-block px-2.5 py-0.5 rounded-full text-[10px] font-semibold border leading-none uppercase tracking-wide",
+                            t.status === "Received" && "bg-emerald-50 text-emerald-700 border-emerald-200",
+                            t.status === "Pending" && "bg-amber-50 text-amber-700 border-amber-200",
+                            t.status === "Overdue" && "bg-rose-50 text-rose-700 border-rose-200"
+                          )}
+                        >
+                          {t.status}
+                        </span>
+                      </td>
+                      <td className="pr-3 text-center" onClick={(e) => e.stopPropagation()}>
+                        <div className="relative flex items-center justify-center">
+                          <button
+                            onClick={() => setActiveDropdownId(activeDropdownId === String(t.id) ? null : String(t.id))}
+                            className="p-1 border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-500 transition-colors"
+                          >
+                            <MoreVertical className="w-3.5 h-3.5" />
+                          </button>
+                          {activeDropdownId === String(t.id) && (
                             <>
                               <div className="fixed inset-0 z-20 cursor-default" onClick={() => setActiveDropdownId(null)} />
-                              <div className="absolute right-2 mt-1.5 w-32 bg-white border border-slate-200 rounded-xl shadow-lg z-30 py-1 text-left font-sans animate-in fade-in slide-in-from-top-1 duration-100">
+                              <div className="absolute right-0 top-full mt-1 w-32 bg-white border border-slate-200 rounded-xl shadow-lg z-30 py-1 text-left text-xs font-semibold animate-in fade-in zoom-in-95 duration-150">
                                 <button
                                   onClick={() => {
-                                    alert(`Viewing receipt details for ${tx.receiptNo}`);
+                                    handleRefund(t.receiptNo, t.studentName);
                                     setActiveDropdownId(null);
                                   }}
-                                  className="w-full px-3 py-1.5 hover:bg-slate-50 text-[11.5px] font-bold text-slate-655 flex items-center gap-2 cursor-pointer text-left font-sans"
-                                >
-                                  <Eye className="w-3.5 h-3.5 text-slate-400" />
-                                  <span>View</span>
-                                </button>
-                                <button
-                                  onClick={() => {
-                                    alert(`Editing receipt details for ${tx.receiptNo}`);
-                                    setActiveDropdownId(null);
-                                  }}
-                                  className="w-full px-3 py-1.5 hover:bg-slate-50 text-[11.5px] font-bold text-slate-655 flex items-center gap-2 cursor-pointer text-left font-sans"
-                                >
-                                  <Edit className="w-3.5 h-3.5 text-slate-400" />
-                                  <span>Edit</span>
-                                </button>
-                                <button
-                                  onClick={() => {
-                                    handleRefund(tx.receiptNo, tx.studentName);
-                                    setActiveDropdownId(null);
-                                  }}
-                                  className="w-full px-3 py-1.5 hover:bg-slate-50 text-[11.5px] font-bold text-slate-655 flex items-center gap-2 cursor-pointer text-left font-sans"
+                                  className="w-full text-left px-3 py-1.5 hover:bg-slate-50 text-slate-700 flex items-center gap-1.5"
                                 >
                                   <RefreshCw className="w-3.5 h-3.5 text-slate-400" />
                                   <span>Refund</span>
                                 </button>
                                 <button
                                   onClick={() => {
-                                    handleDelete(tx.receiptNo, tx.studentName);
+                                    if (t.id) handleDelete(t.id, t.receiptNo, t.studentName);
                                     setActiveDropdownId(null);
                                   }}
-                                  className="w-full px-3 py-1.5 hover:bg-slate-50 text-[11.5px] font-bold text-rose-600 flex items-center gap-2 cursor-pointer text-left font-sans"
+                                  className="w-full text-left px-3 py-1.5 hover:bg-rose-50 text-rose-600 flex items-center gap-1.5"
                                 >
                                   <Trash2 className="w-3.5 h-3.5 text-rose-500" />
                                   <span>Delete</span>
                                 </button>
-                                <button
-                                  onClick={() => {
-                                    alert(`Downloading receipt ${tx.receiptNo}...`);
-                                    setActiveDropdownId(null);
-                                  }}
-                                  className="w-full px-3 py-1.5 hover:bg-slate-50 text-[11.5px] font-bold text-slate-655 flex items-center gap-2 cursor-pointer text-left font-sans"
-                                >
-                                  <Download className="w-3.5 h-3.5 text-slate-400" />
-                                  <span>Download</span>
-                                </button>
                               </div>
                             </>
                           )}
-                        </td>
-                      </tr>
-                    );
-                  })
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                ) : loading ? (
+                  <tr>
+                    <td colSpan={9} className="py-12 text-center text-slate-400 font-semibold text-[13px]">
+                      <div className="flex items-center justify-center gap-2">
+                        <Loader2 className="w-4 h-4 animate-spin text-[#613AF5]" />
+                        <span>Loading fee collections...</span>
+                      </div>
+                    </td>
+                  </tr>
                 ) : (
-                  <tr className="h-40">
-                    <td colSpan={10} className="text-center text-slate-400 font-bold py-10">
+                  <tr>
+                    <td colSpan={9} className="py-12 text-center text-slate-400 font-semibold text-[13px]">
                       No transactions found matching the filter criteria.
                     </td>
                   </tr>
@@ -645,48 +763,31 @@ export default function FeeCollectionPage() {
             </table>
           </div>
 
-          {/* Pagination Row */}
-          <div className="flex items-center justify-between border-t border-slate-100 pt-3 select-none text-[12px] shrink-0 font-sans mt-3">
-            <span className="text-slate-400 font-semibold">
-              Showing {totalItems > 0 ? (currentPage - 1) * pageSize + 1 : 0} to {Math.min(currentPage * pageSize, totalItems)} of {totalItems} transactions
+          {/* Table Footer / Pagination */}
+          <div className="flex items-center justify-between px-3 py-2 border-t border-slate-100 bg-[#F8FAFC] rounded-b-xl flex-shrink-0 text-[11.5px] font-semibold text-slate-500">
+            <span>
+              Showing {totalItems > 0 ? (currentPage - 1) * pageSize + 1 : 0}–{Math.min(currentPage * pageSize, totalItems)} of {totalItems} transactions
             </span>
             <div className="flex items-center gap-1">
               <button
+                onClick={() => setCurrentPage((p) => Math.max(p - 1, 1))}
                 disabled={currentPage === 1}
-                onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-                className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-450 border border-slate-200 bg-white hover:bg-slate-50 transition-colors cursor-pointer disabled:opacity-40"
+                className="p-1.5 border border-slate-200 bg-white rounded-lg hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
               >
-                <ChevronLeft className="w-4 h-4 text-slate-400" />
+                <ChevronLeft className="w-3.5 h-3.5" />
               </button>
-              {Array.from({ length: totalPages }).map((_, index) => (
-                <button
-                  key={index}
-                  onClick={() => setCurrentPage(index + 1)}
-                  className={cn(
-                    "w-7 h-7 rounded-lg flex items-center justify-center text-[11px] font-extrabold transition-colors cursor-pointer",
-                    currentPage === index + 1
-                      ? "bg-[#613AF5] text-white shadow-md shadow-violet-100"
-                      : "text-slate-500 hover:bg-slate-100"
-                  )}
-                >
-                  {index + 1}
-                </button>
-              ))}
+              <span className="px-2 text-slate-700 font-bold">{currentPage} / {totalPages}</span>
               <button
-                disabled={currentPage === totalPages}
-                onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
-                className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-455 border border-slate-200 bg-white hover:bg-slate-50 transition-colors cursor-pointer disabled:opacity-40"
+                onClick={() => setCurrentPage((p) => Math.min(p + 1, totalPages))}
+                disabled={currentPage === totalPages || totalPages === 0}
+                className="p-1.5 border border-slate-200 bg-white rounded-lg hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
               >
-                <ChevronRight className="w-4 h-4 text-slate-400" />
+                <ChevronRight className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
         </div>
 
-        {/* Footer rights copy */}
-        <div className="text-center py-2 text-[11px] text-slate-400 font-semibold border-t border-slate-100/60 shrink-0 select-none">
-          © 2025 EduCRM AI. All rights reserved. Version 2.5.1
-        </div>
       </div>
     </div>
   );

@@ -80,7 +80,7 @@ export default function WhatsAppPage() {
   return (
     <div className="font-sans text-slate-800 space-y-5 text-xs">
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-white p-4 border border-slate-200 rounded-xl shadow-sm">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 py-1">
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">WhatsApp Live Center</h1>
           <p className="text-xs font-medium text-slate-500 mt-0.5">Real-time WhatsApp engagement & incoming inquiry streams.</p>

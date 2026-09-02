@@ -3,11 +3,11 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import KPICard from "@/components/dashboard/KPICard";
-import AreaChart from "@/components/charts/AreaChart";
+import AreaChart, { RevenuePoint } from "@/components/charts/AreaChart";
 import DonutChart from "@/components/charts/DonutChart";
-import FunnelChart from "@/components/charts/FunnelChart";
-import BranchPerformance from "@/components/dashboard/BranchPerformance";
-import TopCourses from "@/components/dashboard/TopCourses";
+import FunnelChart, { FunnelStage } from "@/components/charts/FunnelChart";
+import BranchPerformance, { BranchPerfItem } from "@/components/dashboard/BranchPerformance";
+import TopCourses, { CoursePerfItem } from "@/components/dashboard/TopCourses";
 
 import { Users, Settings, PieChart, Megaphone, Loader2 } from "lucide-react";
 import { formatINR } from "@/lib/utils/formatCurrency";
@@ -16,7 +16,7 @@ import { supabase } from "@/lib/supabase";
 export default function Page() {
   const [students, setStudents] = useState<any[]>([]);
   const [leads, setLeads] = useState<any[]>([]);
-  const [applications, setApplications] = useState<any[]>([]);
+  const [admissions, setAdmissions] = useState<any[]>([]);
   const [transactions, setTransactions] = useState<any[]>([]);
   const [users, setUsers] = useState<any[]>([]);
   const [branches, setBranches] = useState<any[]>([]);
@@ -29,7 +29,7 @@ export default function Page() {
       const [
         studentsRes,
         leadsRes,
-        applicationsRes,
+        admissionsRes,
         feeRes,
         usersRes,
         branchesRes,
@@ -46,13 +46,13 @@ export default function Page() {
 
       if (studentsRes.data) setStudents(studentsRes.data);
       if (leadsRes.data) setLeads(leadsRes.data);
-      if (applicationsRes.data) setApplications(applicationsRes.data);
+      if (admissionsRes.data) setAdmissions(admissionsRes.data);
       if (feeRes.data) setTransactions(feeRes.data);
       if (usersRes.data) setUsers(usersRes.data);
       if (branchesRes.data) setBranches(branchesRes.data);
       if (coursesRes.data) setCourses(coursesRes.data);
     } catch (err) {
-      console.error("Error fetching dashboard data:", err);
+      console.error("Error fetching dashboard data from Supabase:", err);
     } finally {
       setLoading(false);
     }
@@ -61,9 +61,9 @@ export default function Page() {
   useEffect(() => {
     fetchDashboardData();
 
-    // Subscribe to realtime updates for dashboard entities
+    // Realtime subscriptions for live updates
     const channel = supabase
-      .channel("institution-owner-dashboard-changes")
+      .channel("institution-owner-dashboard-realtime")
       .on("postgres_changes", { event: "*", schema: "public", table: "students" }, () => fetchDashboardData())
       .on("postgres_changes", { event: "*", schema: "public", table: "leads" }, () => fetchDashboardData())
       .on("postgres_changes", { event: "*", schema: "public", table: "admissions" }, () => fetchDashboardData())
@@ -78,23 +78,24 @@ export default function Page() {
     };
   }, []);
 
-  // Helper function to match strings fuzzy/case-insensitive
+  // Helper string matcher
   const matchFuzzy = (val1?: string, val2?: string) => {
     if (!val1 || !val2) return false;
     const n1 = val1.toLowerCase().trim();
     const n2 = val2.toLowerCase().trim();
-    if (n1 === n2) return true;
-    return n1.includes(n2) || n2.includes(n1);
+    return n1 === n2 || n1.includes(n2) || n2.includes(n1);
   };
 
-  // 1. KPI Data Computations
+  // 1. KPI Data Computations from live database
   const totalStudentsCount = students.length;
-  const totalAdmissionsCount = applications.filter((a: any) => 
-    a.status?.toLowerCase() === "admitted" || a.status?.toLowerCase() === "approved"
-  ).length;
+  const totalAdmissionsCount = admissions.length;
   const totalRevenueVal = transactions
-    .filter((t: any) => t.status?.toLowerCase() === "received" || t.status?.toLowerCase() === "paid" || t.amount)
+    .filter((t: any) => {
+      const s = (t.status || "").toLowerCase();
+      return s === "collected" || s === "paid" || s === "completed" || s === "received" || (!s && t.amount);
+    })
     .reduce((sum: number, t: any) => sum + Number(t.amount || t.amount_paid || 0), 0);
+
   const totalEnquiriesCount = leads.length;
   const totalStaffCount = users.length;
   const totalBranchesCount = branches.length;
@@ -159,75 +160,72 @@ export default function Page() {
     }
   ];
 
-  // 2. Admissions Funnel Computations
-  const funnelEnquiries = totalEnquiriesCount;
-  const funnelInterested = leads.filter((l: any) => ["contacted", "in progress", "interested"].includes((l.status || "").toLowerCase())).length;
-  const funnelApplications = applications.length;
-  const funnelAdmissions = totalAdmissionsCount;
-  const funnelEnrolled = students.filter((s: any) => (s.status || "").toLowerCase() === "active").length;
+  // 2. Admission Funnel Computations from live database
+  const totalLeads = leads.length;
+  const contactedLeads = leads.filter((l: any) => ["contacted", "in progress"].includes((l.status || "").toLowerCase())).length;
+  const interestedLeads = leads.filter((l: any) => (l.status || "").toLowerCase() === "interested").length;
+  const totalApps = admissions.length;
+  const totalAdm = admissions.filter((a: any) => ["confirmed", "admitted", "approved"].includes((a.status || "").toLowerCase())).length;
 
-  const computedFunnelData = [
-    { stage: "Enquiries", value: funnelEnquiries, color: "#6366F1" },
-    { stage: "Interested", value: funnelInterested || Math.round(funnelEnquiries * 0.7), color: "#3B82F6" },
-    { stage: "Applications", value: funnelApplications, color: "#10B981" },
-    { stage: "Admissions", value: funnelAdmissions, color: "#F59E0B" },
-    { stage: "Enrolled", value: funnelEnrolled, color: "#F43F5E" }
+  const computedFunnelData: FunnelStage[] = [
+    { stage: "Total Leads", count: totalLeads, percent: totalLeads > 0 ? 100 : 0, color: "bg-indigo-600" },
+    { stage: "Contacted Leads", count: contactedLeads, percent: totalLeads > 0 ? Math.round((contactedLeads / totalLeads) * 100) : 0, color: "bg-indigo-500" },
+    { stage: "Interested Leads", count: interestedLeads, percent: totalLeads > 0 ? Math.round((interestedLeads / totalLeads) * 100) : 0, color: "bg-blue-500" },
+    { stage: "Applications", count: totalApps, percent: totalLeads > 0 ? Math.round((totalApps / totalLeads) * 100) : 0, color: "bg-amber-500" },
+    { stage: "Admissions", count: totalAdm, percent: totalLeads > 0 ? Math.round((totalAdm / totalLeads) * 100) : 0, color: "bg-emerald-500" }
   ];
 
-  // 3. Revenue Trend Computations
-  const getRevenueTrend = () => {
-    const dailyTotals: { [key: string]: number } = {};
+  // 3. Revenue Trend Computations from live database
+  const getRevenueTrend = (): RevenuePoint[] => {
+    if (transactions.length === 0) return [];
+
+    const monthlyTotals: { [key: string]: number } = {};
 
     transactions.forEach((t: any) => {
-      let dateKey = "Recent";
       const dateStr = t.payment_date || t.created_at || t.date;
       if (dateStr) {
         try {
           const d = new Date(dateStr);
-          dateKey = d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+          const monthKey = d.toLocaleDateString("en-US", { month: "short" });
+          monthlyTotals[monthKey] = (monthlyTotals[monthKey] || 0) + Number(t.amount || t.amount_paid || 0);
         } catch (e) {}
       }
-      dailyTotals[dateKey] = (dailyTotals[dateKey] || 0) + Number(t.amount || t.amount_paid || 0);
     });
 
-    const keys = Object.keys(dailyTotals);
-    if (keys.length === 0) {
-      return [
-        { month: "Current Period", revenue: totalRevenueVal }
-      ];
-    }
+    const keys = Object.keys(monthlyTotals);
+    if (keys.length === 0) return [];
 
-    return keys.map(key => ({ month: key, revenue: dailyTotals[key] }));
+    return keys.map(key => ({ month: key, revenue: monthlyTotals[key] }));
   };
 
   const computedRevenueData = getRevenueTrend();
 
-  // 4. Branch Performance Computations
-  const computedBranchPerformance = branches.map((b: any) => {
-    const bName = b.name || b.institute_name || "";
-    const bStudents = students.filter((s: any) => matchFuzzy(s.branch || s.institute_name, bName)).length;
-    const bAdmissions = applications.filter((a: any) => matchFuzzy(a.branch || a.institute_name, bName)).length;
+  // 4. Branch Performance Computations from live database
+  const computedBranchPerformance: BranchPerfItem[] = branches.map((b: any) => {
+    const bName = b.name || b.institute_name || `Branch #${b.id}`;
+    const bAdmissions = admissions.filter((a: any) => matchFuzzy(a.branch || a.institute_name, bName)).length;
     const bRevenue = transactions
       .filter((t: any) => matchFuzzy(t.branch || t.institute_name, bName))
       .reduce((sum: number, t: any) => sum + Number(t.amount || t.amount_paid || 0), 0);
 
+    const maxAdmissions = Math.max(1, ...branches.map((br: any) => admissions.filter((a: any) => matchFuzzy(a.branch || a.institute_name, br.name || br.institute_name)).length));
+    const progressPct = maxAdmissions > 0 ? Math.round((bAdmissions / maxAdmissions) * 100) : 0;
+
     return {
       id: b.id,
-      name: bName || "Branch",
-      students: bStudents,
+      name: bName,
       admissions: bAdmissions,
       revenue: bRevenue,
-      growth: "Live",
-      trend: "up"
+      progress: progressPct
     };
-  }).slice(0, 6);
+  });
 
-  // 5. Fee Collection (Donut Chart) Computations
+  // 5. Fee Collection (Donut Chart) Computations from live database
   const feeCollected = totalRevenueVal;
   const feePending = transactions.filter((t: any) => (t.status || "").toLowerCase() === "pending").reduce((sum: number, t: any) => sum + Number(t.amount || 0), 0);
   const feeOverdue = transactions.filter((t: any) => (t.status || "").toLowerCase() === "overdue").reduce((sum: number, t: any) => sum + Number(t.amount || 0), 0);
   const totalFees = feeCollected + feePending + feeOverdue;
-  const collectedPct = totalFees > 0 ? Math.round((feeCollected / totalFees) * 100) : 100;
+  const collectedPct = totalFees > 0 ? Math.round((feeCollected / totalFees) * 100) : 0;
 
   const computedFeeCollectionData = [
     { name: "Collected Amount", value: feeCollected, color: "#10B981" },
@@ -235,31 +233,23 @@ export default function Page() {
     { name: "Overdue Amount", value: feeOverdue, color: "#F59E0B" }
   ];
 
-  // 6. Top Courses Computations
-  const computedTopCourses = courses.map((c: any) => {
-    const cName = c.course_name || c.name || "";
+  // 6. Top Performing Courses Computations from live database
+  const computedTopCourses: CoursePerfItem[] = courses.map((c: any) => {
+    const cName = c.course_name || c.name || `Course #${c.id}`;
     const cStudents = students.filter((s: any) => matchFuzzy(s.course || s.course_name, cName)).length;
-    const cAdmissions = applications.filter((a: any) => matchFuzzy(a.course_name || a.courseInterested, cName)).length;
-    const cRevenue = transactions
-      .filter((t: any) => matchFuzzy(t.course || t.course_name, cName))
-      .reduce((sum: number, t: any) => sum + Number(t.amount || t.amount_paid || 0), 0);
 
     return {
       id: String(c.id),
-      course: cName || "Course",
-      students: cStudents,
-      admissions: cAdmissions,
-      revenue: cRevenue,
-      growth: "Live",
-      trend: "up" as "up" | "down"
+      name: cName,
+      enrollments: cStudents
     };
-  }).sort((a: any, b: any) => b.revenue - a.revenue).slice(0, 5);
+  }).sort((a: any, b: any) => b.enrollments - a.enrollments).slice(0, 5);
 
   if (loading) {
     return (
-      <div className="w-full h-full flex items-center justify-center bg-white rounded-2xl p-8">
+      <div className="w-full h-full flex items-center justify-center bg-white rounded-2xl p-8 min-h-[400px]">
         <Loader2 className="w-8 h-8 animate-spin text-indigo-600" />
-        <span className="ml-3 text-slate-600 font-medium">Loading Realtime Dashboard...</span>
+        <span className="ml-3 text-slate-600 font-semibold font-sans">Loading Realtime Dashboard...</span>
       </div>
     );
   }
@@ -294,9 +284,9 @@ export default function Page() {
 
       {/* Charts Grid */}
       <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-        <FunnelChart />
-        <AreaChart />
-        <BranchPerformance />
+        <FunnelChart data={computedFunnelData} />
+        <AreaChart data={computedRevenueData} />
+        <BranchPerformance data={computedBranchPerformance} />
         <DonutChart
           title="Fee Collection Overview"
           data={computedFeeCollectionData}
@@ -308,7 +298,9 @@ export default function Page() {
           chartSize={130}
           footerLink={{ label: "View Full Report", href: "/institution-owner/finance-overview" }}
         />
-        <TopCourses />
+        <TopCourses data={computedTopCourses} />
+        
+        {/* Quick Actions Panel */}
         <div className="w-full h-full bg-white rounded-2xl border border-slate-100 shadow-2xs p-4 flex flex-col gap-3 text-left">
           <div className="flex items-center justify-between pb-1 border-b border-slate-100">
             <h3 className="text-[15px] font-bold text-slate-900 tracking-tight leading-none font-sans">Quick Actions</h3>

@@ -31,9 +31,6 @@ import {
   RefreshCw
 } from "lucide-react";
 import {
-  PieChart,
-  Pie,
-  Cell,
   ResponsiveContainer,
   Tooltip,
   LineChart,
@@ -304,7 +301,7 @@ export default function DashboardPage() {
   return (
     <div className="space-y-4 text-slate-800 font-inter text-xs">
       {/* Top Bar Header */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 bg-white p-3.5 border border-slate-200/80 rounded-xl shadow-sm">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 py-1">
         <div>
           <h1 className="font-sora font-extrabold text-xl text-slate-900 tracking-tight">
             Institution Control Center
@@ -368,43 +365,7 @@ export default function DashboardPage() {
       </div>
 
       {/* Charts & Highlights Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* Course Distribution */}
-        <div className="bg-white border border-slate-200/80 rounded-xl p-3.5 shadow-sm flex flex-col gap-2 h-[270px]">
-          <div>
-            <h3 className="text-sm font-bold text-slate-800">Admissions by Course</h3>
-            <p className="text-[10px] text-slate-400 font-semibold uppercase tracking-wider mt-0.5">Program distribution</p>
-          </div>
-
-          <div className="flex items-center justify-center gap-4 flex-1">
-            <div className="relative w-28 h-28 flex-shrink-0">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie data={courseData} cx="50%" cy="50%" innerRadius={34} outerRadius={48} paddingAngle={2} dataKey="value">
-                    {courseData.map((entry, index) => <Cell key={`cell-${index}`} fill={entry.color} />)}
-                  </Pie>
-                  <Tooltip />
-                </PieChart>
-              </ResponsiveContainer>
-              <div className="absolute inset-0 flex flex-col items-center justify-center text-center leading-none pointer-events-none">
-                <span className="text-base font-black text-slate-800">{stats.totalAdmissions}</span>
-                <span className="text-[8px] text-slate-400 font-bold uppercase mt-0.5">Total</span>
-              </div>
-            </div>
-
-            <div className="flex-1 space-y-1 max-w-[190px]">
-              {courseData.map((item, index) => (
-                <div key={index} className="flex items-center justify-between text-[10px] font-semibold">
-                  <div className="flex items-center gap-1 truncate">
-                    <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: item.color }}></span>
-                    <span className="text-slate-600 truncate">{item.name}</span>
-                  </div>
-                  <span className="text-slate-500 font-bold ml-1">{item.value}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
 
         {/* Fee Collection Overview */}
         <div className="bg-white border border-slate-200/80 rounded-xl p-3.5 shadow-sm flex flex-col gap-2 h-[270px]">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import {
   TrendingUp,
   Calendar,
@@ -10,7 +10,8 @@ import {
   BarChart3,
   Target,
   BookOpen,
-  Users
+  Users,
+  Loader2
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import {
@@ -32,112 +33,276 @@ import {
 } from "recharts";
 import { supabase } from "@/lib/supabase";
 
-// Mini Sparkline Component for KPI Cards
-const MiniSparkline = ({ data, strokeColor, fillColor }: { data: number[]; strokeColor: string; fillColor: string }) => {
-  const chartData = data.map((val, idx) => ({ idx, val }));
-  return (
-    <div className="w-[70px] h-[24px] shrink-0">
-      <ResponsiveContainer width="100%" height="100%">
-        <AreaChart data={chartData} margin={{ top: 2, right: 2, left: 2, bottom: 2 }}>
-          <Area type="monotone" dataKey="val" stroke={strokeColor} fill={fillColor} strokeWidth={1.5} dot={false} />
-        </AreaChart>
-      </ResponsiveContainer>
-    </div>
-  );
-};
-
 // Recharts point value label component
 const CustomizedLabel = (props: any) => {
   const { x, y, value } = props;
   return (
     <text x={x} y={y - 8} fill="#64748B" fontSize={8.5} fontWeight="bold" textAnchor="middle">
-      {value}L
+      {value > 0 ? `${value}L` : ""}
     </text>
   );
 };
 
-// Mock Data for Sparklines
-const studentsSparkline = [1120, 1150, 1180, 1170, 1210, 1230, 1248];
-const admissionsSparkline = [210, 240, 230, 270, 280, 295, 312];
-const feeCollectedSparkline = [12.6, 16.8, 15.4, 20.1, 21.0, 24.9];
-const expensesSparkline = [3.2, 4.1, 3.8, 5.2, 5.9, 6.4];
-const netIncomeSparkline = [9.4, 12.7, 11.6, 14.9, 15.1, 18.5];
-const conversionSparkline = [58.5, 60.2, 59.8, 62.4, 63.8, 64.5, 65.3];
-
-// Mock Data for Fee Collection Trend
-const feeCollectionTrendData = [
-  { month: "Dec 2024", Collected: 12.6 },
-  { month: "Jan 2025", Collected: 16.8 },
-  { month: "Feb 2025", Collected: 15.4 },
-  { month: "Mar 2025", Collected: 20.1 },
-  { month: "Apr 2025", Collected: 21.0 },
-  { month: "May 2025", Collected: 24.9 }
-];
-
-// Mock Data for Conversion Rate Trend
-const conversionRateTrendData = [
-  { month: "Dec 2024", Rate: 54.2 },
-  { month: "Jan 2025", Rate: 57.6 },
-  { month: "Feb 2025", Rate: 59.1 },
-  { month: "Mar 2025", Rate: 61.8 },
-  { month: "Apr 2025", Rate: 62.3 },
-  { month: "May 2025", Rate: 65.3 }
-];
-
-// Mock Data for Expenses Trend
-const expensesTrendData = [
-  { month: "Dec 2024", Expenses: 3.2 },
-  { month: "Jan 2025", Expenses: 4.1 },
-  { month: "Feb 2025", Expenses: 3.8 },
-  { month: "Mar 2025", Expenses: 5.2 },
-  { month: "Apr 2025", Expenses: 5.9 },
-  { month: "May 2025", Expenses: 6.4 }
-];
-
-const leadsSourceData = [
-  { name: "Website", value: 410, percentage: 40.0, color: "#6D4CFF" },
-  { name: "Walk-in", value: 225, percentage: 22.0, color: "#4F83FF" },
-  { name: "Social", value: 185, percentage: 18.0, color: "#2DD4BF" },
-  { name: "Referrals", value: 123, percentage: 12.0, color: "#FFA94D" },
-  { name: "Other", value: 82, percentage: 8.0, color: "#94A3B8" }
-];
-
-// Mock Data for Fee vs Target Comparison
-const feeVsTargetData = [
-  { month: "Dec", Collected: 12.2, Target: 10.0 },
-  { month: "Jan", Collected: 14.6, Target: 12.0 },
-  { month: "Feb", Collected: 13.8, Target: 12.0 },
-  { month: "Mar", Collected: 18.5, Target: 15.0 },
-  { month: "Apr", Collected: 21.0, Target: 18.0 },
-  { month: "May", Collected: 24.9, Target: 20.0 }
-];
-
-// Mock Data for Branch Performance Chart
-const branchPerformanceChartData = [
-  { name: "Delhi Main", Admissions: 128, Students: 524 },
-  { name: "Noida", Admissions: 72, Students: 283 },
-  { name: "Pune", Admissions: 58, Students: 245 },
-  { name: "Bangalore", Admissions: 42, Students: 168 },
-  { name: "Kolkata", Admissions: 12, Students: 28 }
-];
-
 export default function AnalyticsDashboardPage() {
   const [mounted, setMounted] = useState(false);
+  const [students, setStudents] = useState<any[]>([]);
+  const [admissions, setAdmissions] = useState<any[]>([]);
+  const [feeCollections, setFeeCollections] = useState<any[]>([]);
+  const [expenses, setExpenses] = useState<any[]>([]);
+  const [leads, setLeads] = useState<any[]>([]);
+  const [branches, setBranches] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const fetchAnalyticsData = async () => {
+    try {
+      setLoading(true);
+      const [stuRes, admRes, feeRes, expRes, leadRes, brRes] = await Promise.all([
+        supabase.from("students").select("*"),
+        supabase.from("admissions").select("*"),
+        supabase.from("fee_collections").select("*"),
+        supabase.from("expenses").select("*"),
+        supabase.from("leads").select("*"),
+        supabase.from("branches").select("*")
+      ]);
+
+      setStudents(stuRes.data || []);
+      setAdmissions(admRes.data || []);
+      setFeeCollections(feeRes.data || []);
+      setExpenses(expRes.data || []);
+      setLeads(leadRes.data || []);
+      setBranches(brRes.data || []);
+    } catch (err) {
+      console.error("Error fetching analytics dashboard data:", err);
+      setStudents([]);
+      setAdmissions([]);
+      setFeeCollections([]);
+      setExpenses([]);
+      setLeads([]);
+      setBranches([]);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
     setMounted(true);
+    fetchAnalyticsData();
 
     const channel = supabase
       .channel("realtime-analytics-owner")
-      .on("postgres_changes", { event: "*", schema: "public", table: "students" }, () => {})
-      .on("postgres_changes", { event: "*", schema: "public", table: "admissions" }, () => {})
-      .on("postgres_changes", { event: "*", schema: "public", table: "fee_collections" }, () => {})
+      .on("postgres_changes", { event: "*", schema: "public", table: "students" }, () => fetchAnalyticsData())
+      .on("postgres_changes", { event: "*", schema: "public", table: "admissions" }, () => fetchAnalyticsData())
+      .on("postgres_changes", { event: "*", schema: "public", table: "fee_collections" }, () => fetchAnalyticsData())
+      .on("postgres_changes", { event: "*", schema: "public", table: "expenses" }, () => fetchAnalyticsData())
+      .on("postgres_changes", { event: "*", schema: "public", table: "leads" }, () => fetchAnalyticsData())
       .subscribe();
 
     return () => {
       supabase.removeChannel(channel);
     };
   }, []);
+
+  // Computed KPI Metrics
+  const totalStudentsCount = students.length;
+  const totalAdmissionsCount = admissions.length;
+
+  const totalFeeCollections = useMemo(() => {
+    return feeCollections.reduce((sum, item) => sum + Number(item.amount || item.amount_paid || 0), 0);
+  }, [feeCollections]);
+
+  const totalExpensesAmount = useMemo(() => {
+    return expenses.reduce((sum, item) => sum + Number(item.amount || 0), 0);
+  }, [expenses]);
+
+  const netIncome = totalFeeCollections - totalExpensesAmount;
+
+  const conversionRate = useMemo(() => {
+    if (leads.length === 0) return "0.0%";
+    return `${((admissions.length / leads.length) * 100).toFixed(1)}%`;
+  }, [leads, admissions]);
+
+  // Last 6 Months Labels Helper
+  const last6Months = useMemo(() => {
+    const monthsList: { label: string; fullLabel: string; monthIndex: number; year: number }[] = [];
+    const now = new Date();
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      monthsList.push({
+        label: d.toLocaleDateString("en-US", { month: "short" }),
+        fullLabel: d.toLocaleDateString("en-US", { month: "short", year: "numeric" }),
+        monthIndex: d.getMonth(),
+        year: d.getFullYear()
+      });
+    }
+    return monthsList;
+  }, []);
+
+  // Chart 1: Leads by Source (Donut Chart)
+  const leadsSourceData = useMemo(() => {
+    const sourceTotals: Record<string, number> = {};
+    leads.forEach((item) => {
+      const src = item.source || item.lead_source || item.source_name || "Other";
+      sourceTotals[src] = (sourceTotals[src] || 0) + 1;
+    });
+
+    const colors = ["#6D4CFF", "#4F83FF", "#2DD4BF", "#FFA94D", "#94A3B8", "#EC4899"];
+    const entries = Object.entries(sourceTotals);
+    const totalLeads = entries.reduce((acc, [, val]) => acc + val, 0);
+
+    if (entries.length === 0) {
+      return [{ name: "No Leads", value: 1, percentage: 0, color: "#E2E8F0" }];
+    }
+
+    return entries.map(([name, value], idx) => ({
+      name,
+      value,
+      percentage: totalLeads > 0 ? Number(((value / totalLeads) * 100).toFixed(1)) : 0,
+      color: colors[idx % colors.length]
+    }));
+  }, [leads]);
+
+  // Chart 2: Fee Collection Trends (Area Chart)
+  const feeCollectionTrendData = useMemo(() => {
+    const monthsMap: Record<string, number> = {};
+    last6Months.forEach((m) => { monthsMap[m.fullLabel] = 0; });
+
+    feeCollections.forEach((item) => {
+      const dStr = item.payment_date || item.created_at;
+      if (dStr) {
+        const fullLabel = new Date(dStr).toLocaleDateString("en-US", { month: "short", year: "numeric" });
+        if (monthsMap[fullLabel] !== undefined) {
+          monthsMap[fullLabel] += Number(item.amount || item.amount_paid || 0);
+        }
+      }
+    });
+
+    return last6Months.map((m) => {
+      const amtInLakhs = Number((monthsMap[m.fullLabel] / 100000).toFixed(2));
+      return {
+        month: m.fullLabel,
+        Collected: amtInLakhs
+      };
+    });
+  }, [feeCollections, last6Months]);
+
+  // Chart 3: Conversion Rate Over Time (Line Chart)
+  const conversionRateTrendData = useMemo(() => {
+    const monthlyLeadsMap: Record<string, number> = {};
+    const monthlyAdmissionsMap: Record<string, number> = {};
+    last6Months.forEach((m) => {
+      monthlyLeadsMap[m.fullLabel] = 0;
+      monthlyAdmissionsMap[m.fullLabel] = 0;
+    });
+
+    leads.forEach((l) => {
+      if (l.created_at) {
+        const fullLabel = new Date(l.created_at).toLocaleDateString("en-US", { month: "short", year: "numeric" });
+        if (monthlyLeadsMap[fullLabel] !== undefined) monthlyLeadsMap[fullLabel] += 1;
+      }
+    });
+
+    admissions.forEach((a) => {
+      const dStr = a.created_at || a.admission_date;
+      if (dStr) {
+        const fullLabel = new Date(dStr).toLocaleDateString("en-US", { month: "short", year: "numeric" });
+        if (monthlyAdmissionsMap[fullLabel] !== undefined) monthlyAdmissionsMap[fullLabel] += 1;
+      }
+    });
+
+    return last6Months.map((m) => {
+      const lCount = monthlyLeadsMap[m.fullLabel] || 0;
+      const aCount = monthlyAdmissionsMap[m.fullLabel] || 0;
+      const rate = lCount > 0 ? Number(((aCount / lCount) * 100).toFixed(1)) : 0;
+      return {
+        month: m.fullLabel,
+        Rate: rate
+      };
+    });
+  }, [leads, admissions, last6Months]);
+
+  // Chart 4: Fee Collection vs Target (Bar Chart)
+  const feeVsTargetData = useMemo(() => {
+    const monthsMap: Record<string, number> = {};
+    last6Months.forEach((m) => { monthsMap[m.label] = 0; });
+
+    feeCollections.forEach((item) => {
+      const dStr = item.payment_date || item.created_at;
+      if (dStr) {
+        const label = new Date(dStr).toLocaleDateString("en-US", { month: "short" });
+        if (monthsMap[label] !== undefined) {
+          monthsMap[label] += Number(item.amount || item.amount_paid || 0);
+        }
+      }
+    });
+
+    return last6Months.map((m) => {
+      const collectedLakhs = Number((monthsMap[m.label] / 100000).toFixed(2));
+      return {
+        month: m.label,
+        Collected: collectedLakhs,
+        Target: 0 // Target set to 0 when no target budget exists in database
+      };
+    });
+  }, [feeCollections, last6Months]);
+
+  // Chart 5: Expense Trend (Area Chart)
+  const expensesTrendData = useMemo(() => {
+    const monthsMap: Record<string, number> = {};
+    last6Months.forEach((m) => { monthsMap[m.fullLabel] = 0; });
+
+    expenses.forEach((item) => {
+      const dStr = item.date || item.created_at;
+      if (dStr) {
+        const fullLabel = new Date(dStr).toLocaleDateString("en-US", { month: "short", year: "numeric" });
+        if (monthsMap[fullLabel] !== undefined) {
+          monthsMap[fullLabel] += Number(item.amount || 0);
+        }
+      }
+    });
+
+    return last6Months.map((m) => {
+      const expLakhs = Number((monthsMap[m.fullLabel] / 100000).toFixed(2));
+      return {
+        month: m.fullLabel,
+        Expenses: expLakhs
+      };
+    });
+  }, [expenses, last6Months]);
+
+  // Chart 6: Branch Performance (Bar Chart)
+  const branchPerformanceChartData = useMemo(() => {
+    const branchMap: Record<string, { Admissions: number; Students: number }> = {};
+
+    branches.forEach((b) => {
+      const name = b.name || b.branch_name;
+      if (name) branchMap[name] = { Admissions: 0, Students: 0 };
+    });
+
+    admissions.forEach((a) => {
+      const name = a.branch || a.branch_name;
+      if (name) {
+        if (!branchMap[name]) branchMap[name] = { Admissions: 0, Students: 0 };
+        branchMap[name].Admissions += 1;
+      }
+    });
+
+    students.forEach((s) => {
+      const name = s.branch || s.branch_name;
+      if (name) {
+        if (!branchMap[name]) branchMap[name] = { Admissions: 0, Students: 0 };
+        branchMap[name].Students += 1;
+      }
+    });
+
+    const entries = Object.entries(branchMap);
+    if (entries.length === 0) return [];
+
+    return entries.map(([name, data]) => ({
+      name,
+      Admissions: data.Admissions,
+      Students: data.Students
+    }));
+  }, [branches, admissions, students]);
 
   if (!mounted) return null;
 
@@ -159,7 +324,7 @@ export default function AnalyticsDashboardPage() {
             {/* Download Report Link */}
             <button
               onClick={() => alert("Downloading consolidated analytics report...")}
-              className="flex items-center justify-center gap-1.5 px-3.5 h-9 rounded-xl bg-white border border-slate-200 hover:border-indigo-150 hover:bg-indigo-50/10 text-indigo-650 font-bold transition-all duration-200 font-sans cursor-pointer shadow-3xs text-[12.5px]"
+              className="flex items-center justify-center gap-1.5 px-3.5 h-9 rounded-xl bg-white border border-slate-200 hover:border-indigo-150 hover:bg-indigo-50/10 text-indigo-600 font-bold transition-all duration-200 font-sans cursor-pointer shadow-3xs text-[12.5px]"
             >
               <Download className="w-4 h-4" />
               <span>Download Report</span>
@@ -178,14 +343,11 @@ export default function AnalyticsDashboardPage() {
                 </span>
                 <div className="flex flex-col min-w-0 text-left">
                   <span className="text-[9.5px] text-slate-450 font-bold uppercase tracking-wider truncate" title="Total Students">Total Students</span>
-                  <span className="text-[14px] font-black text-slate-800 leading-none mt-0.5">1,248</span>
+                  <span className="text-[14px] font-black text-slate-800 leading-none mt-0.5">{totalStudentsCount.toLocaleString()}</span>
                 </div>
               </div>
             </div>
-            <span className="text-[10px] text-emerald-600 font-extrabold flex items-center gap-0.5 leading-none mt-1">
-              <TrendingUp className="w-2.5 h-2.5 text-emerald-600 stroke-[3]" />
-              12.5% <span className="text-slate-400 font-medium font-sans">vs Apr 2025</span>
-            </span>
+            <span className="text-[10px] text-slate-400 font-medium font-sans block mt-1 leading-none">Real-time count</span>
           </div>
 
           {/* Card 2: Total Expenses */}
@@ -197,14 +359,13 @@ export default function AnalyticsDashboardPage() {
                 </span>
                 <div className="flex flex-col min-w-0 text-left">
                   <span className="text-[9.5px] text-slate-450 font-bold uppercase tracking-wider truncate" title="Total Expenses">Total Expenses</span>
-                  <span className="text-[14px] font-black text-slate-800 leading-none mt-0.5 font-mono">₹6,35,200</span>
+                  <span className="text-[14px] font-black text-slate-800 leading-none mt-0.5 font-mono">
+                    {totalExpensesAmount >= 100000 ? `₹${(totalExpensesAmount / 100000).toFixed(2)}L` : `₹${totalExpensesAmount.toLocaleString()}`}
+                  </span>
                 </div>
               </div>
             </div>
-            <span className="text-[10px] text-emerald-600 font-extrabold flex items-center gap-0.5 leading-none mt-1">
-              <TrendingUp className="w-2.5 h-2.5 text-emerald-600 stroke-[3]" />
-              8.2% <span className="text-slate-400 font-medium font-sans">vs Apr 2025</span>
-            </span>
+            <span className="text-[10px] text-slate-400 font-medium font-sans block mt-1 leading-none">Total recorded</span>
           </div>
 
           {/* Card 3: Admissions */}
@@ -216,14 +377,11 @@ export default function AnalyticsDashboardPage() {
                 </span>
                 <div className="flex flex-col min-w-0 text-left">
                   <span className="text-[9.5px] text-slate-450 font-bold uppercase tracking-wider truncate" title="Admissions">Admissions</span>
-                  <span className="text-[14px] font-black text-slate-800 leading-none mt-0.5">312</span>
+                  <span className="text-[14px] font-black text-slate-800 leading-none mt-0.5">{totalAdmissionsCount.toLocaleString()}</span>
                 </div>
               </div>
             </div>
-            <span className="text-[10px] text-emerald-600 font-extrabold flex items-center gap-0.5 leading-none mt-1">
-              <TrendingUp className="w-2.5 h-2.5 text-emerald-600 stroke-[3]" />
-              15.8% <span className="text-slate-400 font-medium font-sans">vs Apr 2025</span>
-            </span>
+            <span className="text-[10px] text-slate-400 font-medium font-sans block mt-1 leading-none">Total admissions</span>
           </div>
 
           {/* Card 4: Fee Collections */}
@@ -235,14 +393,13 @@ export default function AnalyticsDashboardPage() {
                 </span>
                 <div className="flex flex-col min-w-0 text-left">
                   <span className="text-[9.5px] text-slate-450 font-bold uppercase tracking-wider truncate" title="Fee Collections">Fee Collections</span>
-                  <span className="text-[14px] font-black text-slate-800 leading-none mt-0.5 font-mono">₹24,85,600</span>
+                  <span className="text-[14px] font-black text-slate-800 leading-none mt-0.5 font-mono">
+                    {totalFeeCollections >= 100000 ? `₹${(totalFeeCollections / 100000).toFixed(2)}L` : `₹${totalFeeCollections.toLocaleString()}`}
+                  </span>
                 </div>
               </div>
             </div>
-            <span className="text-[10px] text-emerald-600 font-extrabold flex items-center gap-0.5 leading-none mt-1">
-              <TrendingUp className="w-2.5 h-2.5 text-emerald-600 stroke-[3]" />
-              18.6% <span className="text-slate-400 font-medium font-sans">vs Apr 2025</span>
-            </span>
+            <span className="text-[10px] text-slate-400 font-medium font-sans block mt-1 leading-none">Total collected</span>
           </div>
 
           {/* Card 5: Net Income */}
@@ -254,14 +411,13 @@ export default function AnalyticsDashboardPage() {
                 </span>
                 <div className="flex flex-col min-w-0 text-left">
                   <span className="text-[9.5px] text-slate-450 font-bold uppercase tracking-wider truncate" title="Net Income">Net Income</span>
-                  <span className="text-[14px] font-black text-slate-800 leading-none mt-0.5 font-mono">₹18,50,400</span>
+                  <span className="text-[14px] font-black text-slate-800 leading-none mt-0.5 font-mono">
+                    {Math.abs(netIncome) >= 100000 ? `₹${(netIncome / 100000).toFixed(2)}L` : `₹${netIncome.toLocaleString()}`}
+                  </span>
                 </div>
               </div>
             </div>
-            <span className="text-[10px] text-emerald-600 font-extrabold flex items-center gap-0.5 leading-none mt-1">
-              <TrendingUp className="w-2.5 h-2.5 text-emerald-600 stroke-[3]" />
-              22.4% <span className="text-slate-400 font-medium font-sans">vs Apr 2025</span>
-            </span>
+            <span className="text-[10px] text-slate-400 font-medium font-sans block mt-1 leading-none">Revenue - Expenses</span>
           </div>
 
           {/* Card 6: Conversion Rate */}
@@ -273,14 +429,11 @@ export default function AnalyticsDashboardPage() {
                 </span>
                 <div className="flex flex-col min-w-0 text-left">
                   <span className="text-[9.5px] text-slate-450 font-bold uppercase tracking-wider truncate" title="Conversion Rate">Conversion Rate</span>
-                  <span className="text-[14px] font-black text-slate-800 leading-none mt-0.5">65.3%</span>
+                  <span className="text-[14px] font-black text-slate-800 leading-none mt-0.5">{conversionRate}</span>
                 </div>
               </div>
             </div>
-            <span className="text-[10px] text-emerald-600 font-extrabold flex items-center gap-0.5 leading-none mt-1">
-              <TrendingUp className="w-2.5 h-2.5 text-emerald-600 stroke-[3]" />
-              6.8% <span className="text-slate-400 font-medium font-sans">vs Apr 2025</span>
-            </span>
+            <span className="text-[10px] text-slate-400 font-medium font-sans block mt-1 leading-none">Admissions / Leads</span>
           </div>
         </div>
 
@@ -291,7 +444,7 @@ export default function AnalyticsDashboardPage() {
           <div className="bg-white rounded-2xl border border-slate-100 p-4 shadow-3xs flex flex-col justify-between overflow-hidden h-[330px]">
             <div className="flex items-center justify-between border-b border-slate-50 pb-2 shrink-0 select-none">
               <span className="text-[13px] font-bold text-slate-800">Leads by Source</span>
-              <span className="h-5 px-2 bg-slate-50 border border-slate-200 rounded-lg text-[9px] font-bold text-slate-600 flex items-center">This Month</span>
+              <span className="h-5 px-2 bg-slate-50 border border-slate-200 rounded-lg text-[9px] font-bold text-slate-600 flex items-center">Overall</span>
             </div>
             <div className="flex-grow mt-2 flex items-center justify-center gap-4 h-[240px] min-w-0">
               {/* Pie Donut shape (left) */}
@@ -314,19 +467,19 @@ export default function AnalyticsDashboardPage() {
                   </PieChart>
                 </ResponsiveContainer>
                 <div className="absolute inset-0 flex flex-col justify-center items-center pointer-events-none leading-none">
-                  <span className="text-[16px] font-black text-slate-850">1,025</span>
+                  <span className="text-[16px] font-black text-slate-800">{leads.length.toLocaleString()}</span>
                   <span className="text-[8px] text-slate-400 font-extrabold uppercase mt-0.5">Leads</span>
                 </div>
               </div>
               {/* Legend Grid Right */}
-              <div className="flex flex-col justify-center gap-1.5 min-w-0 pr-1 text-[10px] font-bold leading-tight w-[90px]">
+              <div className="flex flex-col justify-center gap-1.5 min-w-0 pr-1 text-[10px] font-bold leading-tight w-[90px] max-h-[220px] overflow-y-auto">
                 {leadsSourceData.map((item, idx) => (
-                  <div key={idx} className="flex justify-between items-center text-slate-650 min-w-0">
+                  <div key={idx} className="flex justify-between items-center text-slate-600 min-w-0">
                     <div className="flex items-center gap-1.5 min-w-0">
                       <span className="w-2 h-2 rounded-xs shrink-0" style={{ backgroundColor: item.color }} />
                       <span className="truncate text-slate-700 font-semibold">{item.name}</span>
                     </div>
-                    <span className="text-slate-850 font-black ml-1 shrink-0">{item.value}</span>
+                    <span className="text-slate-800 font-black ml-1 shrink-0">{item.value}</span>
                   </div>
                 ))}
               </div>
@@ -337,24 +490,31 @@ export default function AnalyticsDashboardPage() {
           <div className="bg-white rounded-2xl border border-slate-100 p-4 shadow-3xs flex flex-col justify-between overflow-hidden h-[330px]">
             <div className="flex items-center justify-between border-b border-slate-50 pb-2 shrink-0 select-none">
               <span className="text-[13px] font-bold text-slate-800">Fee Collection Trends</span>
-              <span className="h-5 px-2 bg-indigo-50 border border-indigo-100 rounded-lg text-[9px] font-bold text-indigo-650 flex items-center">Monthly</span>
+              <span className="h-5 px-2 bg-indigo-50 border border-indigo-100 rounded-lg text-[9px] font-bold text-indigo-600 flex items-center">Monthly</span>
             </div>
             <div className="flex-grow mt-2 h-[240px]">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={feeCollectionTrendData} margin={{ top: 10, right: 5, left: -20, bottom: 5 }}>
-                  <defs>
-                    <linearGradient id="feeGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#4F83FF" stopOpacity={0.15} />
-                      <stop offset="95%" stopColor="#4F83FF" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
-                  <XAxis dataKey="month" stroke="#94A3B8" fontSize={8.5} fontWeight="bold" axisLine={false} tickLine={false} />
-                  <YAxis stroke="#94A3B8" fontSize={8.5} fontWeight="bold" axisLine={false} tickLine={false} tickFormatter={(v) => `₹${v}L`} domain={[0, 30]} ticks={[0, 10, 20, 30]} />
-                  <Tooltip formatter={(value: any) => [`₹${value} Lakhs`, ""]} labelStyle={{ fontWeight: "bold", fontSize: "10px" }} contentStyle={{ borderRadius: "10px", padding: "6px" }} />
-                  <Area type="monotone" dataKey="Collected" stroke="#4F83FF" strokeWidth={2} fillOpacity={1} fill="url(#feeGrad)" dot={{ r: 3, stroke: "#4F83FF", strokeWidth: 1, fill: "#fff" }} label={<CustomizedLabel />} />
-                </AreaChart>
-              </ResponsiveContainer>
+              {loading ? (
+                <div className="h-full flex items-center justify-center text-slate-400 gap-2 text-xs font-semibold">
+                  <Loader2 className="w-4 h-4 animate-spin text-[#613AF5]" />
+                  <span>Loading trends...</span>
+                </div>
+              ) : (
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={feeCollectionTrendData} margin={{ top: 10, right: 5, left: -20, bottom: 5 }}>
+                    <defs>
+                      <linearGradient id="feeGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#4F83FF" stopOpacity={0.15} />
+                        <stop offset="95%" stopColor="#4F83FF" stopOpacity={0} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
+                    <XAxis dataKey="month" stroke="#94A3B8" fontSize={8.5} fontWeight="bold" axisLine={false} tickLine={false} />
+                    <YAxis stroke="#94A3B8" fontSize={8.5} fontWeight="bold" axisLine={false} tickLine={false} tickFormatter={(v) => `₹${v}L`} />
+                    <Tooltip formatter={(value: any) => [`₹${value} Lakhs`, ""]} labelStyle={{ fontWeight: "bold", fontSize: "10px" }} contentStyle={{ borderRadius: "10px", padding: "6px" }} />
+                    <Area type="monotone" dataKey="Collected" stroke="#4F83FF" strokeWidth={2} fillOpacity={1} fill="url(#feeGrad)" dot={{ r: 3, stroke: "#4F83FF", strokeWidth: 1, fill: "#fff" }} label={<CustomizedLabel />} />
+                  </AreaChart>
+                </ResponsiveContainer>
+              )}
             </div>
           </div>
 
@@ -362,14 +522,14 @@ export default function AnalyticsDashboardPage() {
           <div className="bg-white rounded-2xl border border-slate-100 p-4 shadow-3xs flex flex-col justify-between overflow-hidden h-[330px]">
             <div className="flex items-center justify-between border-b border-slate-50 pb-2 shrink-0 select-none">
               <span className="text-[13px] font-bold text-slate-800">Conversion Rate Over Time</span>
-              <span className="h-5 px-2 bg-indigo-50 border border-indigo-100 rounded-lg text-[9px] font-bold text-indigo-650 flex items-center">Monthly</span>
+              <span className="h-5 px-2 bg-indigo-50 border border-indigo-100 rounded-lg text-[9px] font-bold text-indigo-600 flex items-center">Monthly</span>
             </div>
             <div className="flex-grow mt-2 h-[240px]">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={conversionRateTrendData} margin={{ top: 10, right: 5, left: -25, bottom: 5 }}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
                   <XAxis dataKey="month" stroke="#94A3B8" fontSize={8.5} fontWeight="bold" axisLine={false} tickLine={false} />
-                  <YAxis stroke="#94A3B8" fontSize={8.5} fontWeight="bold" axisLine={false} tickLine={false} tickFormatter={(v) => `${v}%`} domain={[40, 80]} ticks={[40, 50, 60, 70, 80]} />
+                  <YAxis stroke="#94A3B8" fontSize={8.5} fontWeight="bold" axisLine={false} tickLine={false} tickFormatter={(v) => `${v}%`} domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} />
                   <Tooltip formatter={(value: any) => [`${value}%`, "Rate"]} labelStyle={{ fontWeight: "bold", fontSize: "10px" }} contentStyle={{ borderRadius: "10px", padding: "6px" }} />
                   <Line type="monotone" dataKey="Rate" stroke="#10B981" strokeWidth={2.5} dot={{ r: 4, stroke: "#10B981", strokeWidth: 1, fill: "#fff" }} activeDot={{ r: 6 }} />
                 </LineChart>
@@ -381,14 +541,14 @@ export default function AnalyticsDashboardPage() {
           <div className="bg-white rounded-2xl border border-slate-100 p-4 shadow-3xs flex flex-col justify-between overflow-hidden h-[330px]">
             <div className="flex items-center justify-between border-b border-slate-50 pb-2 shrink-0 select-none">
               <span className="text-[13px] font-bold text-slate-800">Fee Collection vs Target</span>
-              <span className="h-5 px-2 bg-indigo-50 border border-indigo-100 rounded-lg text-[9px] font-bold text-indigo-650 flex items-center">Monthly</span>
+              <span className="h-5 px-2 bg-indigo-50 border border-indigo-100 rounded-lg text-[9px] font-bold text-indigo-600 flex items-center">Monthly</span>
             </div>
             <div className="flex-grow mt-2 h-[240px]">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={feeVsTargetData} margin={{ top: 10, right: 5, left: -25, bottom: 5 }}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
                   <XAxis dataKey="month" stroke="#94A3B8" fontSize={8.5} fontWeight="bold" axisLine={false} tickLine={false} />
-                  <YAxis stroke="#94A3B8" fontSize={8.5} fontWeight="bold" axisLine={false} tickLine={false} tickFormatter={(v) => `₹${v}L`} domain={[0, 30]} ticks={[0, 10, 20, 30]} />
+                  <YAxis stroke="#94A3B8" fontSize={8.5} fontWeight="bold" axisLine={false} tickLine={false} tickFormatter={(v) => `₹${v}L`} />
                   <Tooltip formatter={(value: any) => [`₹${value}L`, ""]} labelStyle={{ fontWeight: "bold", fontSize: "10px" }} contentStyle={{ borderRadius: "10px", padding: "6px" }} />
                   <Legend verticalAlign="top" height={24} iconSize={8} iconType="circle" wrapperStyle={{ fontSize: "9px", fontWeight: "bold" }} />
                   <Bar dataKey="Collected" fill="#4F83FF" radius={[3, 3, 0, 0]} maxBarSize={15} name="Collected" />
@@ -402,7 +562,7 @@ export default function AnalyticsDashboardPage() {
           <div className="bg-white rounded-2xl border border-slate-100 p-4 shadow-3xs flex flex-col justify-between overflow-hidden h-[330px]">
             <div className="flex items-center justify-between border-b border-slate-50 pb-2 shrink-0 select-none">
               <span className="text-[13px] font-bold text-slate-800">Expense Trend</span>
-              <span className="h-5 px-2 bg-indigo-50 border border-indigo-100 rounded-lg text-[9px] font-bold text-indigo-650 flex items-center">Monthly</span>
+              <span className="h-5 px-2 bg-indigo-50 border border-indigo-100 rounded-lg text-[9px] font-bold text-indigo-600 flex items-center">Monthly</span>
             </div>
             <div className="flex-grow mt-2 h-[240px]">
               <ResponsiveContainer width="100%" height="100%">
@@ -415,7 +575,7 @@ export default function AnalyticsDashboardPage() {
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
                   <XAxis dataKey="month" stroke="#94A3B8" fontSize={8.5} fontWeight="bold" axisLine={false} tickLine={false} />
-                  <YAxis stroke="#94A3B8" fontSize={8.5} fontWeight="bold" axisLine={false} tickLine={false} tickFormatter={(v) => `₹${v}L`} domain={[0, 8]} ticks={[0, 2, 4, 6, 8]} />
+                  <YAxis stroke="#94A3B8" fontSize={8.5} fontWeight="bold" axisLine={false} tickLine={false} tickFormatter={(v) => `₹${v}L`} />
                   <Tooltip formatter={(value: any) => [`₹${value} Lakhs`, ""]} labelStyle={{ fontWeight: "bold", fontSize: "10px" }} contentStyle={{ borderRadius: "10px", padding: "6px" }} />
                   <Area type="monotone" dataKey="Expenses" stroke="#EC4899" strokeWidth={2} fillOpacity={1} fill="url(#expGrad)" dot={{ r: 3, stroke: "#EC4899", strokeWidth: 1, fill: "#fff" }} label={<CustomizedLabel />} />
                 </AreaChart>
@@ -427,18 +587,24 @@ export default function AnalyticsDashboardPage() {
           <div className="bg-white rounded-2xl border border-slate-100 p-4 shadow-3xs flex flex-col justify-between overflow-hidden h-[330px]">
             <div className="flex items-center justify-between border-b border-slate-50 pb-2 shrink-0 select-none">
               <span className="text-[13px] font-bold text-slate-800">Branch Performance</span>
-              <span className="h-5 px-2 bg-indigo-50 border border-indigo-100 rounded-lg text-[9px] font-bold text-indigo-650 flex items-center">Admissions</span>
+              <span className="h-5 px-2 bg-indigo-50 border border-indigo-100 rounded-lg text-[9px] font-bold text-indigo-600 flex items-center">Admissions</span>
             </div>
             <div className="flex-grow mt-2 h-[240px]">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={branchPerformanceChartData} margin={{ top: 10, right: 5, left: -25, bottom: 5 }}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
-                  <XAxis dataKey="name" stroke="#94A3B8" fontSize={8.5} fontWeight="bold" axisLine={false} tickLine={false} />
-                  <YAxis stroke="#94A3B8" fontSize={8.5} fontWeight="bold" axisLine={false} tickLine={false} domain={[0, 150]} ticks={[0, 50, 100, 150]} />
-                  <Tooltip formatter={(value: any) => [`${value} Admissions`, ""]} labelStyle={{ fontWeight: "bold", fontSize: "10px" }} contentStyle={{ borderRadius: "10px", padding: "6px" }} />
-                  <Bar dataKey="Admissions" fill="#6D4CFF" radius={[3, 3, 0, 0]} maxBarSize={18} />
-                </BarChart>
-              </ResponsiveContainer>
+              {branchPerformanceChartData.length > 0 ? (
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={branchPerformanceChartData} margin={{ top: 10, right: 5, left: -25, bottom: 5 }}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
+                    <XAxis dataKey="name" stroke="#94A3B8" fontSize={8.5} fontWeight="bold" axisLine={false} tickLine={false} />
+                    <YAxis stroke="#94A3B8" fontSize={8.5} fontWeight="bold" axisLine={false} tickLine={false} />
+                    <Tooltip formatter={(value: any) => [`${value} Admissions`, ""]} labelStyle={{ fontWeight: "bold", fontSize: "10px" }} contentStyle={{ borderRadius: "10px", padding: "6px" }} />
+                    <Bar dataKey="Admissions" fill="#6D4CFF" radius={[3, 3, 0, 0]} maxBarSize={18} />
+                  </BarChart>
+                </ResponsiveContainer>
+              ) : (
+                <div className="h-full flex items-center justify-center text-slate-400 font-semibold text-xs">
+                  No branch performance data found.
+                </div>
+              )}
             </div>
           </div>
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import {
   Calendar,
@@ -24,7 +24,8 @@ import {
   Trash2,
   Download,
   FileCheck,
-  CheckCircle
+  CheckCircle,
+  Loader2
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import {
@@ -37,6 +38,7 @@ import { supabase } from "@/lib/supabase";
 
 export interface ExpenseItem {
   id: string;
+  rawId?: number | string;
   date: string;
   name: string;
   category: string;
@@ -45,17 +47,8 @@ export interface ExpenseItem {
   amount: number;
   paymentMode: string;
   status: "Approved" | "Pending" | "Overdue";
+  rawDate?: Date;
 }
-
-// Donut Chart Category Data
-const categoryChartData = [
-  { name: "Salaries", value: 38.2, displayVal: "38.2%", color: "#10B981" },
-  { name: "Rent", value: 22.1, displayVal: "22.1%", color: "#4F46E5" },
-  { name: "Marketing", value: 12.3, displayVal: "12.3%", color: "#EC4899" },
-  { name: "Utilities", value: 10.6, displayVal: "10.6%", color: "#3B82F6" },
-  { name: "Maintenance", value: 7.8, displayVal: "7.8%", color: "#06B6D4" },
-  { name: "Others", value: 8.9, displayVal: "8.9%", color: "#F59E0B" }
-];
 
 export default function ExpensesPage() {
   const [mounted, setMounted] = useState(false);
@@ -75,24 +68,36 @@ export default function ExpensesPage() {
     try {
       setLoading(true);
       const { data, error } = await supabase.from("expenses").select("*").order("id", { ascending: false });
+      if (error) {
+        console.error("Supabase error fetching expenses:", error);
+        setExpenses([]);
+        return;
+      }
       if (data && data.length > 0) {
-        const mapped = data.map((exp: any) => ({
-          id: exp.expense_no || exp.id ? `EXP-${exp.id}` : "EXP-001",
-          date: exp.date || exp.created_at ? new Date(exp.date || exp.created_at).toLocaleDateString() : "Today",
-          name: exp.title || exp.name || "Expense",
-          category: exp.category || "General",
-          department: exp.department || "Administration",
-          paidTo: exp.paid_to || exp.vendor_name || "Vendor",
-          amount: Number(exp.amount || 0),
-          paymentMode: exp.payment_mode || "Bank Transfer",
-          status: (exp.status || "Approved") as any
-        }));
+        const mapped = data.map((exp: any) => {
+          const dStr = exp.date || exp.created_at;
+          const rawDate = dStr ? new Date(dStr) : new Date();
+          return {
+            id: exp.expense_no || (exp.id ? `EXP-${exp.id}` : "-"),
+            rawId: exp.id,
+            date: dStr ? new Date(dStr).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "-",
+            name: exp.title || exp.name || "-",
+            category: exp.category || "-",
+            department: exp.department || "-",
+            paidTo: exp.paid_to || exp.vendor_name || "-",
+            amount: Number(exp.amount || 0),
+            paymentMode: exp.payment_mode || "-",
+            status: (exp.status || "Approved") as any,
+            rawDate
+          };
+        });
         setExpenses(mapped);
       } else {
         setExpenses([]);
       }
     } catch (err) {
       console.error("Error fetching expenses:", err);
+      setExpenses([]);
     } finally {
       setLoading(false);
     }
@@ -112,16 +117,22 @@ export default function ExpensesPage() {
     };
   }, []);
 
-  const saveToLocalStorage = (list: ExpenseItem[]) => {
-    localStorage.setItem("educrm_expenses", JSON.stringify(list));
-    setExpenses(list);
-  };
-
-  const handleDelete = (id: string, name: string) => {
+  const handleDelete = async (rawId: number | string | undefined, id: string, name: string) => {
     if (confirm(`Are you sure you want to delete the expense: "${name}" (${id})?`)) {
-      const updated = expenses.filter(item => item.id !== id);
-      saveToLocalStorage(updated);
-      alert("Expense deleted successfully!");
+      try {
+        if (rawId) {
+          const { error } = await supabase.from("expenses").delete().eq("id", rawId);
+          if (error) {
+            console.error("Error deleting expense:", error);
+            alert("Failed to delete expense.");
+            return;
+          }
+        }
+        setExpenses((prev) => prev.filter((item) => item.id !== id));
+        alert("Expense deleted successfully!");
+      } catch (err) {
+        console.error(err);
+      }
     }
   };
 
@@ -151,21 +162,92 @@ export default function ExpensesPage() {
   };
 
   // Filter Expense Logic
-  const filteredExpenses = expenses.filter(exp => {
-    let matchesTab = true;
-    if (selectedStatusTab === "Approved") matchesTab = exp.status === "Approved";
-    else if (selectedStatusTab === "Pending") matchesTab = exp.status === "Pending";
-    else if (selectedStatusTab === "Overdue") matchesTab = exp.status === "Overdue";
+  const filteredExpenses = useMemo(() => {
+    return expenses.filter(exp => {
+      let matchesTab = true;
+      if (selectedStatusTab === "Approved") matchesTab = exp.status === "Approved";
+      else if (selectedStatusTab === "Pending") matchesTab = exp.status === "Pending";
+      else if (selectedStatusTab === "Overdue") matchesTab = exp.status === "Overdue";
 
-    const matchesSearch =
-      searchQuery.trim() === "" ||
-      exp.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      exp.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      exp.category.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      exp.paidTo.toLowerCase().includes(searchQuery.toLowerCase());
+      const q = searchQuery.trim().toLowerCase();
+      const matchesSearch =
+        !q ||
+        exp.name.toLowerCase().includes(q) ||
+        exp.id.toLowerCase().includes(q) ||
+        exp.category.toLowerCase().includes(q) ||
+        exp.paidTo.toLowerCase().includes(q) ||
+        exp.department.toLowerCase().includes(q);
 
-    return matchesTab && matchesSearch;
-  });
+      return matchesTab && matchesSearch;
+    });
+  }, [expenses, selectedStatusTab, searchQuery]);
+
+  // KPI Calculations from real expense records
+  const totalExpenses = useMemo(() => {
+    return filteredExpenses.reduce((sum, item) => sum + item.amount, 0);
+  }, [filteredExpenses]);
+
+  const approvedAmount = useMemo(() => {
+    return filteredExpenses
+      .filter((e) => e.status === "Approved")
+      .reduce((sum, item) => sum + item.amount, 0);
+  }, [filteredExpenses]);
+
+  const pendingApprovalAmount = useMemo(() => {
+    return filteredExpenses
+      .filter((e) => e.status === "Pending")
+      .reduce((sum, item) => sum + item.amount, 0);
+  }, [filteredExpenses]);
+
+  const overdueAmount = useMemo(() => {
+    return filteredExpenses
+      .filter((e) => e.status === "Overdue")
+      .reduce((sum, item) => sum + item.amount, 0);
+  }, [filteredExpenses]);
+
+  const thisMonthAmount = useMemo(() => {
+    const now = new Date();
+    return expenses
+      .filter((e) => {
+        if (!e.rawDate) return false;
+        return e.rawDate.getMonth() === now.getMonth() && e.rawDate.getFullYear() === now.getFullYear();
+      })
+      .reduce((sum, item) => sum + item.amount, 0);
+  }, [expenses]);
+
+  // Category Donut Chart Data
+  const categoryChartData = useMemo(() => {
+    const categoryTotals: Record<string, number> = {};
+    filteredExpenses.forEach((exp) => {
+      const cat = exp.category && exp.category !== "-" ? exp.category : "General";
+      categoryTotals[cat] = (categoryTotals[cat] || 0) + exp.amount;
+    });
+
+    const colors = ["#10B981", "#4F46E5", "#EC4899", "#3B82F6", "#06B6D4", "#F59E0B", "#8B5CF6"];
+    const entries = Object.entries(categoryTotals);
+    const catTotalSum = entries.reduce((acc, [, val]) => acc + val, 0);
+
+    if (entries.length === 0) {
+      return [{ name: "No Expenses", value: 1, displayVal: "0%", color: "#E2E8F0" }];
+    }
+
+    return entries.map(([name, value], idx) => {
+      const pct = catTotalSum > 0 ? ((value / catTotalSum) * 100).toFixed(1) : "0";
+      return {
+        name,
+        value,
+        displayVal: `${pct}%`,
+        color: colors[idx % colors.length]
+      };
+    });
+  }, [filteredExpenses]);
+
+  // Recent Approvals List
+  const recentApprovalsList = useMemo(() => {
+    return expenses
+      .filter((e) => e.status === "Approved")
+      .slice(0, 3);
+  }, [expenses]);
 
   // Pagination Logic
   const pageSize = 10;
@@ -209,7 +291,7 @@ export default function ExpensesPage() {
               <Wallet className="w-4.5 h-4.5" />
             </div>
             <div className="text-left min-w-0">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">₹6,35,200</span>
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">₹{totalExpenses.toLocaleString()}</span>
               <span className="text-[12px] font-semibold text-slate-500 block truncate">Total Expenses</span>
             </div>
           </div>
@@ -220,7 +302,7 @@ export default function ExpensesPage() {
               <CheckCircle className="w-4.5 h-4.5" />
             </div>
             <div className="text-left min-w-0">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">₹5,62,400</span>
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">₹{approvedAmount.toLocaleString()}</span>
               <span className="text-[12px] font-semibold text-slate-500 block truncate">Approved Amount</span>
             </div>
           </div>
@@ -231,7 +313,7 @@ export default function ExpensesPage() {
               <Clock className="w-4.5 h-4.5" />
             </div>
             <div className="text-left min-w-0">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">₹72,800</span>
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">₹{pendingApprovalAmount.toLocaleString()}</span>
               <span className="text-[12px] font-semibold text-slate-500 block truncate">Pending Approval</span>
             </div>
           </div>
@@ -242,7 +324,7 @@ export default function ExpensesPage() {
               <Info className="w-4.5 h-4.5" />
             </div>
             <div className="text-left min-w-0">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">₹48,500</span>
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">₹{overdueAmount.toLocaleString()}</span>
               <span className="text-[12px] font-semibold text-slate-500 block truncate">Overdue Amount</span>
             </div>
           </div>
@@ -253,7 +335,7 @@ export default function ExpensesPage() {
               <FileCheck className="w-4.5 h-4.5" />
             </div>
             <div className="text-left min-w-0">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">₹2,18,450</span>
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">₹{thisMonthAmount.toLocaleString()}</span>
               <span className="text-[12px] font-semibold text-slate-500 block truncate">This Month</span>
             </div>
           </div>
@@ -263,36 +345,36 @@ export default function ExpensesPage() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 w-full min-w-0 select-none">
           {/* Panel 1: Expense Summary */}
           <div className="bg-white rounded-2xl border border-slate-200/60 p-4 shadow-sm flex flex-col justify-between overflow-hidden text-left font-sans h-[240px] min-w-0">
-            <h3 className="text-[13.5px] font-bold text-slate-800 border-b border-slate-55 pb-2 shrink-0">Expense Summary</h3>
-            <div className="flex-grow flex flex-col justify-between text-[12px] font-bold text-slate-655 mt-3 min-h-[150px]">
+            <h3 className="text-[13.5px] font-bold text-slate-800 border-b border-slate-100 pb-2 shrink-0">Expense Summary</h3>
+            <div className="flex-grow flex flex-col justify-between text-[12px] font-bold text-slate-600 mt-3 min-h-[150px]">
               <div className="flex justify-between items-center gap-2 border-b border-slate-50 pb-2">
                 <span className="text-slate-400 font-extrabold uppercase tracking-wide text-[9.5px]">Total Expenses</span>
-                <span className="font-mono text-slate-800">₹6,35,200</span>
+                <span className="font-mono text-slate-800">₹{totalExpenses.toLocaleString()}</span>
               </div>
               <div className="flex justify-between items-center gap-2 border-b border-slate-50 pb-2">
                 <span className="text-emerald-500 font-extrabold uppercase tracking-wide text-[9.5px]">Approved Amount</span>
-                <span className="font-mono text-emerald-600">₹5,62,400</span>
+                <span className="font-mono text-emerald-600">₹{approvedAmount.toLocaleString()}</span>
               </div>
               <div className="flex justify-between items-center gap-2 border-b border-slate-50 pb-2">
                 <span className="text-amber-500 font-extrabold uppercase tracking-wide text-[9.5px]">Pending Approval</span>
-                <span className="font-mono text-amber-600">₹72,800</span>
+                <span className="font-mono text-amber-600">₹{pendingApprovalAmount.toLocaleString()}</span>
               </div>
               <div className="flex justify-between items-center gap-2 border-b border-slate-50 pb-2">
                 <span className="text-rose-500 font-extrabold uppercase tracking-wide text-[9.5px]">Overdue Amount</span>
-                <span className="font-mono text-rose-600">₹48,500</span>
+                <span className="font-mono text-rose-600">₹{overdueAmount.toLocaleString()}</span>
               </div>
               <div className="flex justify-between items-center gap-2">
                 <span className="text-blue-500 font-extrabold uppercase tracking-wide text-[9.5px]">This Month</span>
-                <span className="font-mono text-blue-600">₹2,18,450</span>
+                <span className="font-mono text-blue-600">₹{thisMonthAmount.toLocaleString()}</span>
               </div>
             </div>
           </div>
 
           {/* Panel 2: Expenses by Category */}
           <div className="bg-white rounded-2xl border border-slate-200/60 p-4 shadow-sm flex flex-col justify-between overflow-hidden text-left font-sans h-[240px] min-w-0">
-            <div className="flex items-center justify-between border-b border-slate-55 pb-2 shrink-0">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2 shrink-0">
               <span className="text-[13.5px] font-bold text-slate-800">Expenses by Category</span>
-              <span className="h-6.5 px-2 bg-slate-50 border border-slate-200 rounded-lg text-[10.5px] font-bold text-slate-655 flex items-center">This Month</span>
+              <span className="h-6.5 px-2 bg-slate-50 border border-slate-200 rounded-lg text-[10.5px] font-bold text-slate-600 flex items-center">This Month</span>
             </div>
 
             <div className="flex-grow flex items-center justify-start gap-4 mt-3 pl-3 h-[150px]">
@@ -318,15 +400,17 @@ export default function ExpensesPage() {
 
                 {/* Centered label */}
                 <div className="absolute inset-0 flex flex-col justify-center items-center pointer-events-none leading-none">
-                  <span className="text-[13.5px] font-black text-slate-800">₹2.18L</span>
-                  <span className="text-[8px] text-slate-400 font-extrabold uppercase mt-0.5 tracking-wider text-slate-500">This Month</span>
+                  <span className="text-[13.5px] font-black text-slate-800">
+                    {thisMonthAmount >= 100000 ? `₹${(thisMonthAmount / 100000).toFixed(1)}L` : `₹${thisMonthAmount.toLocaleString()}`}
+                  </span>
+                  <span className="text-[8px] text-slate-400 font-extrabold uppercase mt-0.5 tracking-wider">This Month</span>
                 </div>
               </div>
 
               {/* Legend */}
               <div className="flex-1 flex flex-col gap-1.5 min-w-0 pr-0.5 text-[10.5px] font-bold leading-tight max-h-[145px] overflow-y-auto">
                 {categoryChartData.map((item, idx) => (
-                  <div key={idx} className="flex justify-between items-center text-slate-655">
+                  <div key={idx} className="flex justify-between items-center text-slate-600">
                     <div className="flex items-center gap-1.5 min-w-0">
                       <span className="w-2 h-2 rounded-sm shrink-0" style={{ backgroundColor: item.color }} />
                       <span className="truncate text-slate-700 font-semibold">{item.name}</span>
@@ -340,28 +424,29 @@ export default function ExpensesPage() {
 
           {/* Panel 3: Recent Approvals */}
           <div className="bg-white rounded-2xl border border-slate-200/60 p-4 shadow-sm flex flex-col justify-between overflow-hidden text-left font-sans h-[240px] min-w-0">
-            <div className="flex items-center justify-between border-b border-slate-55 pb-2 shrink-0">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2 shrink-0">
               <span className="text-[13.5px] font-bold text-slate-800">Recent Approvals</span>
-              <button type="button" className="text-[10.5px] font-bold text-[#613AF5] hover:underline" onClick={() => alert("Redirecting to approvals...")}>View All</button>
             </div>
 
             <div className="flex-grow flex flex-col justify-between mt-3 text-[12px] font-bold min-h-[150px]">
-              {[
-                { name: "Office Rent - Apr 2025", user: "Rajesh Sharma", amount: "₹1,20,000", date: "30 Apr 2025" },
-                { name: "Faculty Salaries - Apr 2025", user: "Rajesh Sharma", amount: "₹2,45,000", date: "30 Apr 2025" },
-                { name: "Internet & Broadband", user: "Rajesh Sharma", amount: "₹6,500", date: "29 Apr 2025" }
-              ].map((appr, idx) => (
-                <div key={idx} className="flex justify-between items-center h-[42px] border-b border-slate-50 last:border-none min-w-0 pr-0.5">
-                  <div className="flex flex-col text-left leading-none min-w-0 pr-2">
-                    <span className="text-[11.5px] font-bold text-slate-800 truncate" title={appr.name}>{appr.name}</span>
-                    <span className="text-[9.5px] text-slate-400 font-semibold mt-1 truncate">Approved by {appr.user}</span>
+              {recentApprovalsList.length > 0 ? (
+                recentApprovalsList.map((appr, idx) => (
+                  <div key={idx} className="flex justify-between items-center h-[42px] border-b border-slate-50 last:border-none min-w-0 pr-0.5">
+                    <div className="flex flex-col text-left leading-none min-w-0 pr-2">
+                      <span className="text-[11.5px] font-bold text-slate-800 truncate" title={appr.name}>{appr.name}</span>
+                      <span className="text-[9.5px] text-slate-400 font-semibold mt-1 truncate">Category: {appr.category}</span>
+                    </div>
+                    <div className="flex flex-col text-right leading-none shrink-0 font-mono">
+                      <span className="text-emerald-600 font-extrabold">₹{appr.amount.toLocaleString()}</span>
+                      <span className="text-[8.5px] text-slate-400 font-bold mt-1 font-sans">{appr.date}</span>
+                    </div>
                   </div>
-                  <div className="flex flex-col text-right leading-none shrink-0 font-mono">
-                    <span className="text-emerald-600 font-extrabold">{appr.amount}</span>
-                    <span className="text-[8.5px] text-slate-400 font-bold mt-1 font-sans">{appr.date}</span>
-                  </div>
+                ))
+              ) : (
+                <div className="py-10 text-center text-slate-400 font-semibold text-[12px]">
+                  No recent approvals found.
                 </div>
-              ))}
+              )}
             </div>
           </div>
         </div>
@@ -384,7 +469,7 @@ export default function ExpensesPage() {
           <div className="relative flex-shrink-0">
             <button
               onClick={() => setFilterDropdownOpen(!filterDropdownOpen)}
-              className="h-9 px-3 border border-slate-200 bg-white hover:bg-slate-50 text-slate-655 rounded-lg text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
+              className="h-9 px-3 border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 rounded-lg text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
             >
               <SlidersHorizontal className="w-3.5 h-3.5 text-slate-400" />
               <span>{selectedStatusTab}</span>
@@ -414,16 +499,6 @@ export default function ExpensesPage() {
             )}
           </div>
 
-          {/* Export Button */}
-          <button
-            type="button"
-            onClick={() => alert("Exporting expenses report...")}
-            className="h-9 px-3 border border-slate-200 bg-white hover:bg-slate-50 text-slate-655 rounded-lg text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors"
-          >
-            <Download className="w-3.5 h-3.5 text-slate-400" />
-            <span>Export</span>
-          </button>
-
           {/* Add Expense Button */}
           <Link
             href="/institution-owner/expenses/create"
@@ -433,7 +508,7 @@ export default function ExpensesPage() {
             <span>Add Expense</span>
           </Link>
 
-          {/* Count Badge */}
+          {/* Expense Count Badge */}
           <div className="flex-shrink-0 bg-violet-50 text-[#613AF5] border border-[#613AF5]/20 rounded-lg px-3 h-9 flex items-center justify-center font-semibold text-[12px]">
             {filteredExpenses.length} Expenses
           </div>
@@ -444,139 +519,91 @@ export default function ExpensesPage() {
           <div className="w-full overflow-x-auto select-text">
             <table className="w-full text-left border-collapse table-fixed min-w-[950px]">
               <thead className="bg-slate-50 sticky top-0 z-10 border-b border-slate-200/80 select-none">
-                <tr className="h-9 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                  <th className="w-[50px] pl-4 py-2">#</th>
-                  <th className="w-[110px] py-2">Date</th>
-                  <th className="w-[170px] py-2">Expense Name</th>
-                  <th className="w-[110px] py-2">Category</th>
-                  <th className="w-[120px] py-2">Department</th>
-                  <th className="w-[130px] py-2">Paid To</th>
-                  <th className="w-[100px] py-2 text-right pr-2">Amount</th>
-                  <th className="w-[125px] py-2">Payment Mode</th>
-                  <th className="w-[90px] py-2 text-center">Status</th>
-                  <th className="w-[70px] py-2 text-center">Actions</th>
+                <tr className="h-9 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                  <th className="w-[100px] pl-3 py-1">Date</th>
+                  <th className="w-[180px] py-1">Expense Name</th>
+                  <th className="w-[130px] py-1">Category</th>
+                  <th className="w-[130px] py-1">Department</th>
+                  <th className="w-[140px] py-1">Paid To</th>
+                  <th className="w-[100px] py-1 text-right">Amount</th>
+                  <th className="w-[110px] py-1 text-center">Payment Mode</th>
+                  <th className="w-[95px] py-1 text-center">Status</th>
+                  <th className="w-[75px] pr-3 py-1 text-center">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 bg-white">
-                {loading ? (
-                  <tr className="h-40">
-                    <td colSpan={10} className="text-center text-slate-400 font-bold py-10">
-                      Loading expenses...
-                    </td>
-                  </tr>
-                ) : paginatedExpenses.length > 0 ? (
-                  paginatedExpenses.map((exp, idx) => {
-                    const rowIdx = (currentPage - 1) * pageSize + idx + 1;
-                    return (
-                      <tr key={exp.id} className="h-[55px] hover:bg-slate-50/40 transition-colors align-middle text-[12px] text-slate-700">
-                        <td className="pl-4 py-1 font-semibold text-slate-400">{rowIdx}</td>
-                        <td className="py-1 text-slate-500 font-bold">{exp.date}</td>
-                        <td className="py-1">
-                          <div className="flex flex-col leading-tight text-left min-w-0">
-                            <span className="font-bold text-slate-800 truncate" title={exp.name}>{exp.name}</span>
-                            <span className="text-[9.5px] text-slate-400 font-semibold">{exp.id}</span>
-                          </div>
-                        </td>
-                        <td className="py-1">
-                          <span className={cn(
-                            "inline-flex items-center justify-center px-2.5 py-0.5 rounded-full text-[10px] font-bold leading-none border",
-                            getCategoryColor(exp.category)
-                          )}>
-                            {exp.category}
-                          </span>
-                        </td>
-                        <td className="py-1 text-slate-650 font-bold truncate pr-1" title={exp.department}>
-                          {exp.department}
-                        </td>
-                        <td className="py-1 text-slate-655 font-semibold truncate pr-1" title={exp.paidTo}>
-                          {exp.paidTo}
-                        </td>
-                        <td className="py-1 text-right text-slate-800 font-black font-mono pr-2">
-                          ₹{exp.amount.toLocaleString()}
-                        </td>
-                        <td className="py-1 text-slate-650 font-bold whitespace-nowrap">
-                          {exp.paymentMode}
-                        </td>
-                        <td className="py-1 text-center">
-                          <span className={cn(
-                            "inline-flex items-center justify-center px-2.5 py-0.5 rounded-full text-[10px] font-extrabold leading-none border gap-1",
-                            exp.status === "Approved" && "bg-emerald-50 text-emerald-700 border-emerald-100",
-                            exp.status === "Pending" && "bg-amber-50 text-amber-700 border-amber-100",
-                            exp.status === "Overdue" && "bg-rose-50 text-rose-700 border-rose-100"
-                          )}>
-                            <span className={cn(
-                              "w-1.5 h-1.5 rounded-full shrink-0",
-                              exp.status === "Approved" && "bg-emerald-500",
-                              exp.status === "Pending" && "bg-amber-500",
-                              exp.status === "Overdue" && "bg-rose-500"
-                            )} />
-                            <span>{exp.status}</span>
-                          </span>
-                        </td>
-                        <td className="py-1 text-center relative select-none">
-                          <div className="flex items-center justify-center">
-                            <button
-                              type="button"
-                              onClick={() => setActiveDropdownId(activeDropdownId === exp.id ? null : exp.id)}
-                              className="w-7 h-7 rounded-lg border border-slate-200 bg-white flex items-center justify-center text-slate-400 hover:text-[#613AF5] hover:border-violet-200 transition-all cursor-pointer shadow-xs"
-                            >
-                              <MoreVertical className="w-4 h-4 text-slate-500" />
-                            </button>
-                          </div>
+                {paginatedExpenses.length > 0 ? (
+                  paginatedExpenses.map((exp, idx) => (
+                    <tr key={exp.id || idx} className="h-12 hover:bg-slate-50/50 transition-colors text-[12px] font-semibold text-slate-700 align-middle">
+                      <td className="pl-3 font-mono text-slate-500 text-[11px]">{exp.date}</td>
+                      <td>
+                        <div className="flex flex-col text-left truncate">
+                          <span className="font-bold text-slate-800 leading-tight truncate">{exp.name}</span>
+                          <span className="text-[10.5px] text-slate-400 font-mono mt-0.5 truncate">{exp.id}</span>
+                        </div>
+                      </td>
+                      <td>
+                        <span className={cn("inline-block px-2 py-0.5 rounded-md text-[10.5px] font-bold border truncate", getCategoryColor(exp.category))}>
+                          {exp.category}
+                        </span>
+                      </td>
+                      <td className="truncate text-slate-600">{exp.department}</td>
+                      <td className="truncate text-slate-800 font-bold">{exp.paidTo}</td>
+                      <td className="text-right font-mono font-bold text-slate-900">₹{exp.amount.toLocaleString()}</td>
+                      <td className="text-center font-semibold text-slate-600 text-[11px]">{exp.paymentMode}</td>
+                      <td className="text-center">
+                        <span
+                          className={cn(
+                            "inline-block px-2.5 py-0.5 rounded-full text-[10px] font-semibold border leading-none uppercase tracking-wide",
+                            exp.status === "Approved" && "bg-emerald-50 text-emerald-700 border-emerald-200",
+                            exp.status === "Pending" && "bg-amber-50 text-amber-700 border-amber-200",
+                            exp.status === "Overdue" && "bg-rose-50 text-rose-700 border-rose-200"
+                          )}
+                        >
+                          {exp.status}
+                        </span>
+                      </td>
+                      <td className="pr-3 text-center" onClick={(e) => e.stopPropagation()}>
+                        <div className="relative flex items-center justify-center">
+                          <button
+                            onClick={() => setActiveDropdownId(activeDropdownId === exp.id ? null : exp.id)}
+                            className="p-1 border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-500 transition-colors"
+                          >
+                            <MoreVertical className="w-3.5 h-3.5" />
+                          </button>
                           {activeDropdownId === exp.id && (
                             <>
                               <div className="fixed inset-0 z-20 cursor-default" onClick={() => setActiveDropdownId(null)} />
-                              <div className="absolute right-2 mt-1.5 w-32 bg-white border border-slate-200 rounded-xl shadow-lg z-30 py-1 text-left font-sans animate-in fade-in slide-in-from-top-1 duration-100">
+                              <div className="absolute right-0 top-full mt-1 w-32 bg-white border border-slate-200 rounded-xl shadow-lg z-30 py-1 text-left text-xs font-semibold animate-in fade-in zoom-in-95 duration-150">
                                 <button
                                   onClick={() => {
-                                    alert(`Viewing expense details for ${exp.id}`);
+                                    handleDelete(exp.rawId, exp.id, exp.name);
                                     setActiveDropdownId(null);
                                   }}
-                                  className="w-full px-3 py-1.5 hover:bg-slate-50 text-[11.5px] font-bold text-slate-655 flex items-center gap-2 cursor-pointer text-left font-sans"
-                                >
-                                  <Eye className="w-3.5 h-3.5 text-slate-400" />
-                                  <span>View</span>
-                                </button>
-                                <button
-                                  onClick={() => {
-                                    alert(`Editing expense details for ${exp.id}`);
-                                    setActiveDropdownId(null);
-                                  }}
-                                  className="w-full px-3 py-1.5 hover:bg-slate-50 text-[11.5px] font-bold text-slate-655 flex items-center gap-2 cursor-pointer text-left font-sans"
-                                >
-                                  <Edit className="w-3.5 h-3.5 text-slate-400" />
-                                  <span>Edit</span>
-                                </button>
-                                <button
-                                  onClick={() => {
-                                    handleDelete(exp.id, exp.name);
-                                    setActiveDropdownId(null);
-                                  }}
-                                  className="w-full px-3 py-1.5 hover:bg-slate-50 text-[11.5px] font-bold text-rose-600 flex items-center gap-2 cursor-pointer text-left font-sans"
+                                  className="w-full text-left px-3 py-1.5 hover:bg-rose-50 text-rose-600 flex items-center gap-1.5"
                                 >
                                   <Trash2 className="w-3.5 h-3.5 text-rose-500" />
                                   <span>Delete</span>
                                 </button>
-                                <button
-                                  onClick={() => {
-                                    alert(`Downloading receipt for ${exp.id}...`);
-                                    setActiveDropdownId(null);
-                                  }}
-                                  className="w-full px-3 py-1.5 hover:bg-slate-50 text-[11.5px] font-bold text-slate-655 flex items-center gap-2 cursor-pointer text-left font-sans"
-                                >
-                                  <Download className="w-3.5 h-3.5 text-slate-400" />
-                                  <span>Download</span>
-                                </button>
                               </div>
                             </>
                           )}
-                        </td>
-                      </tr>
-                    );
-                  })
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                ) : loading ? (
+                  <tr>
+                    <td colSpan={9} className="py-12 text-center text-slate-400 font-semibold text-[13px]">
+                      <div className="flex items-center justify-center gap-2">
+                        <Loader2 className="w-4 h-4 animate-spin text-[#613AF5]" />
+                        <span>Loading expenses...</span>
+                      </div>
+                    </td>
+                  </tr>
                 ) : (
-                  <tr className="h-40">
-                    <td colSpan={10} className="text-center text-slate-400 font-bold py-10">
+                  <tr>
+                    <td colSpan={9} className="py-12 text-center text-slate-400 font-semibold text-[13px]">
                       No expenses found matching the criteria.
                     </td>
                   </tr>
@@ -585,48 +612,31 @@ export default function ExpensesPage() {
             </table>
           </div>
 
-          {/* Pagination Row */}
-          <div className="flex items-center justify-between border-t border-slate-100 pt-3 select-none text-[12px] shrink-0 font-sans mt-3">
-            <span className="text-slate-400 font-semibold">
-              Showing {totalItems > 0 ? (currentPage - 1) * pageSize + 1 : 0} to {Math.min(currentPage * pageSize, totalItems)} of {totalItems} expenses
+          {/* Table Footer / Pagination */}
+          <div className="flex items-center justify-between px-3 py-2 border-t border-slate-100 bg-[#F8FAFC] rounded-b-xl flex-shrink-0 text-[11.5px] font-semibold text-slate-500">
+            <span>
+              Showing {totalItems > 0 ? (currentPage - 1) * pageSize + 1 : 0}–{Math.min(currentPage * pageSize, totalItems)} of {totalItems} expenses
             </span>
             <div className="flex items-center gap-1">
               <button
+                onClick={() => setCurrentPage((p) => Math.max(p - 1, 1))}
                 disabled={currentPage === 1}
-                onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-                className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-450 border border-slate-200 bg-white hover:bg-slate-55 hover:bg-slate-50 transition-colors cursor-pointer disabled:opacity-40"
+                className="p-1.5 border border-slate-200 bg-white rounded-lg hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
               >
-                <ChevronLeft className="w-4 h-4 text-slate-400" />
+                <ChevronLeft className="w-3.5 h-3.5" />
               </button>
-              {Array.from({ length: totalPages }).map((_, index) => (
-                <button
-                  key={index}
-                  onClick={() => setCurrentPage(index + 1)}
-                  className={cn(
-                    "w-7 h-7 rounded-lg flex items-center justify-center text-[11px] font-extrabold transition-colors cursor-pointer",
-                    currentPage === index + 1
-                      ? "bg-[#613AF5] text-white shadow-md shadow-violet-100"
-                      : "text-slate-500 hover:bg-slate-100"
-                  )}
-                >
-                  {index + 1}
-                </button>
-              ))}
+              <span className="px-2 text-slate-700 font-bold">{currentPage} / {totalPages}</span>
               <button
-                disabled={currentPage === totalPages}
-                onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
-                className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-455 border border-slate-200 bg-white hover:bg-slate-55 hover:bg-slate-50 transition-colors cursor-pointer disabled:opacity-40"
+                onClick={() => setCurrentPage((p) => Math.min(p + 1, totalPages))}
+                disabled={currentPage === totalPages || totalPages === 0}
+                className="p-1.5 border border-slate-200 bg-white rounded-lg hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
               >
-                <ChevronRight className="w-4 h-4 text-slate-400" />
+                <ChevronRight className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
         </div>
 
-        {/* Footer rights copy */}
-        <div className="text-center py-2 text-[11px] text-slate-400 font-semibold border-t border-slate-100/60 shrink-0 select-none">
-          © 2025 EduCRM AI. All rights reserved. Version 2.5.1
-        </div>
       </div>
     </div>
   );

@@ -45,7 +45,7 @@ export interface AdmissionItem {
   batch: string;
   admissionDate: string;
   feeStatus: "Paid" | "Partial" | "Pending";
-  status: "Confirmed" | "In Process" | "Completed" | "Cancelled";
+  status: "Confirmed" | "In Process" | "Completed" | "Cancelled" | "New" | string;
   assignedTo: string;
   feeAmount?: number;
   discount?: number;
@@ -80,27 +80,32 @@ export default function AdmissionsPage() {
     try {
       setLoading(true);
       const { data, error } = await supabase.from("admissions").select("*").order("id", { ascending: false });
+      if (error) {
+        console.error("Supabase error fetching admissions:", error);
+        setAdmissions([]);
+        return;
+      }
       if (data && data.length > 0) {
         const mapped = data.map((item: any) => ({
           id: item.id,
-          admissionNo: item.admission_no || item.admissionNo || `ADM-${item.id}`,
-          studentName: item.student_name || item.studentName || item.name || "Student",
-          email: item.email || "N/A",
-          phone: item.phone || "N/A",
-          course: item.course_name || item.course || "General",
-          batch: item.batch_name || item.batch || "2025",
-          admissionDate: item.admission_date || (item.created_at ? new Date(item.created_at).toLocaleDateString() : "Today"),
-          feeStatus: item.fee_status || item.feeStatus || "Pending",
+          admissionNo: item.admission_no || item.admissionNo || "-",
+          studentName: item.student_name || item.studentName || item.name || "-",
+          email: item.email || "-",
+          phone: item.phone || item.mobile || "-",
+          course: item.course_name || item.course || "-",
+          batch: item.batch_name || item.batch || "-",
+          admissionDate: item.admission_date || (item.created_at ? new Date(item.created_at).toLocaleDateString() : "-"),
+          feeStatus: item.fee_status || item.feeStatus || "-",
           status: item.status || "In Process",
-          assignedTo: item.assigned_to || item.assignedTo || "Admin",
+          assignedTo: item.assigned_to || item.assignedTo || "-",
           feeAmount: item.fee_amount || item.total_fee || 0,
           discount: item.discount || 0,
           amountPaid: item.amount_paid || 0,
-          paymentMethod: item.payment_method || "",
-          paymentRef: item.payment_ref || "",
-          paymentDate: item.payment_date || "",
+          paymentMethod: item.payment_method || "-",
+          paymentRef: item.payment_ref || "-",
+          paymentDate: item.payment_date || "-",
           remarks: item.remarks || "",
-          source: item.source || "Direct"
+          source: item.source || "-"
         }));
         setAdmissions(mapped);
       } else {
@@ -108,6 +113,7 @@ export default function AdmissionsPage() {
       }
     } catch (err) {
       console.error("Error fetching admissions from Supabase:", err);
+      setAdmissions([]);
     } finally {
       setLoading(false);
     }
@@ -237,18 +243,13 @@ export default function AdmissionsPage() {
     currentPage * pageSize
   );
 
-  // Dynamic calculations
-  const currentConfirmed = admissions.filter((a: AdmissionItem) => a.status === "Confirmed").length;
-  const currentInProcess = admissions.filter((a: AdmissionItem) => a.status === "In Process").length;
-  const currentCompleted = admissions.filter((a: AdmissionItem) => a.status === "Completed").length;
-  const currentCancelled = admissions.filter((a: AdmissionItem) => a.status === "Cancelled").length;
-
-  const confirmedCount = 1256 + (currentConfirmed - 4);
-  const inProcessCount = 312 + (currentInProcess - 3);
-  const completedCount = 312 + (currentCompleted - 2);
-  const cancelledCount = 66 + (currentCancelled - 1);
-  const newCount = 256 + (currentInProcess - 3);
-  const totalCount = confirmedCount + inProcessCount + completedCount + cancelledCount + newCount;
+  // KPI: computed directly from real admissions data — no offsets or fabricated numbers
+  const totalCount = admissions.length;
+  const newCount = admissions.filter((a: AdmissionItem) => a.status === "New").length;
+  const inProcessCount = admissions.filter((a: AdmissionItem) => a.status === "In Process").length;
+  const confirmedCount = admissions.filter((a: AdmissionItem) => a.status === "Confirmed").length;
+  const cancelledCount = admissions.filter((a: AdmissionItem) => a.status === "Cancelled").length;
+  const completedCount = admissions.filter((a: AdmissionItem) => a.status === "Completed").length;
 
   const handleToggleActions = (e: React.MouseEvent<HTMLButtonElement>, item: any) => {
     e.stopPropagation();
@@ -579,10 +580,12 @@ export default function AdmissionsPage() {
                         </td>
                         <td className="py-3 px-3">
                           <div className="flex items-center gap-1.5 truncate">
-                            <div className="w-5 h-5 rounded-full bg-indigo-50 text-indigo-650 flex items-center justify-center font-bold text-[9px] shrink-0 uppercase">
-                              {item.assignedTo ? item.assignedTo.split(" ").slice(-1)[0][0] : "U"}
-                            </div>
-                            <span className="text-[12px] font-semibold text-slate-750 truncate">{item.assignedTo}</span>
+                            {item.assignedTo && item.assignedTo !== "-" ? (
+                              <div className="w-5 h-5 rounded-full bg-indigo-50 text-indigo-650 flex items-center justify-center font-bold text-[9px] shrink-0 uppercase border border-indigo-100">
+                                {item.assignedTo.charAt(0)}
+                              </div>
+                            ) : null}
+                            <span className="text-[12px] font-semibold text-slate-750 truncate">{item.assignedTo || "-"}</span>
                           </div>
                         </td>
                         <td className="py-3 px-3 text-center" onClick={(e) => e.stopPropagation()}>
@@ -601,10 +604,19 @@ export default function AdmissionsPage() {
                       </tr>
                     );
                   })
+                ) : loading ? (
+                  <tr>
+                    <td colSpan={10} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
+                      <div className="flex items-center justify-center gap-2">
+                        <svg className="animate-spin w-4 h-4 text-[#613AF5]" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/></svg>
+                        <span>Loading admissions...</span>
+                      </div>
+                    </td>
+                  </tr>
                 ) : (
                   <tr>
                     <td colSpan={10} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
-                      No admissions found.
+                      No admission records found.
                     </td>
                   </tr>
                 )}

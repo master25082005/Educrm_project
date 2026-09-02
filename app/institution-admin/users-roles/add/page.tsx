@@ -121,7 +121,7 @@ function AddUserContent() {
   return (
     <form onSubmit={handleSubmit} className="space-y-6 text-slate-800 font-sans text-xs">
       {/* Top Breadcrumb Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-4 border border-slate-200 rounded-xl shadow-sm">
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 py-1">
         <div>
           <div className="flex items-center gap-2 text-slate-400 font-medium mb-1">
             <Link href="/institution-admin/users-roles" className="hover:text-indigo-600">Users & Roles</Link>

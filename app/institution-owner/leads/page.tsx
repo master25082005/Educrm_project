@@ -81,21 +81,39 @@ export default function LeadsPage() {
     try {
       setLoading(true);
       const { data, error } = await supabase.from("leads").select("*").order("id", { ascending: false });
+      if (error) {
+        console.error("Supabase error fetching leads:", error);
+        setLeads([]);
+        return;
+      }
       if (data && data.length > 0) {
         const mapped = data.map((item: any) => ({
           id: item.id,
-          name: item.name || item.student_name || "Lead",
-          email: item.email || "N/A",
-          phone: item.phone || "N/A",
-          courseInterested: item.course_interested || item.course || "B.Tech",
-          source: item.source || "Website",
+          name: item.name || item.student_name || "-",
+          email: item.email || "-",
+          phone: item.phone || item.mobile || "-",
+          courseInterested: item.course_interested || item.course || "-",
+          source: item.source || "-",
           status: (item.status || "New") as any,
           assignedTo: {
-            name: item.assigned_to || item.counsellor_name || "Neha Sharma",
-            avatar: "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150"
+            name: item.assigned_to || item.counsellor_name || "-",
+            avatar: ""
           },
-          createdOn: item.created_at ? new Date(item.created_at).toLocaleDateString() : "Today",
-          leadScore: item.lead_score || "Warm"
+          createdOn: item.created_at ? new Date(item.created_at).toLocaleDateString() : "-",
+          leadScore: item.lead_score || "-",
+          dob: item.dob || "",
+          gender: item.gender || "",
+          alternateNumber: item.alternate_number || "",
+          address: item.address || "",
+          city: item.city || "",
+          state: item.state || "",
+          country: item.country || "",
+          pincode: item.pincode || "",
+          batchInterested: item.batch_interested || "",
+          howHear: item.how_hear || "",
+          prefContactTime: item.pref_contact_time || "",
+          nextFollowUpDate: item.next_follow_up_date || "",
+          notes: item.notes || ""
         }));
         setLeads(mapped);
       } else {
@@ -103,6 +121,7 @@ export default function LeadsPage() {
       }
     } catch (err) {
       console.error("Error fetching leads:", err);
+      setLeads([]);
     } finally {
       setLoading(false);
     }
@@ -122,12 +141,12 @@ export default function LeadsPage() {
     };
   }, []);
 
-  const handleImportFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImportFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = (event) => {
+    reader.onload = async (event) => {
       const text = event.target?.result;
       if (typeof text !== "string") return;
 
@@ -144,54 +163,36 @@ export default function LeadsPage() {
           }
           const headers = lines[0].toLowerCase().split(",").map(h => h.trim().replace(/^["']|["']$/g, ""));
           const dataLines = lines.slice(1);
-
           importedList = dataLines.map(line => {
             const values = line.split(",").map(v => v.trim().replace(/^["']|["']$/g, ""));
             const item: any = {};
             headers.forEach((header, index) => {
-              if (values[index] !== undefined) {
-                item[header] = values[index];
-              }
+              if (values[index] !== undefined) item[header] = values[index];
             });
             return item;
           });
         }
 
-        const currentMaxId = leads.length > 0 ? Math.max(...leads.map(l => l.id)) : 0;
-        const newLeads = importedList.map((item, idx) => {
-          return {
-            id: currentMaxId + idx + 1,
-            name: item.name || item.leadname || "Imported Lead",
-            email: item.email || "no-email@example.com",
-            phone: item.phone || "+91 99999 99999",
-            courseInterested: item.course || item.courseinterested || "B.Tech (CSE)",
-            source: item.source || "Website",
-            status: (item.status || "New") as LeadItem["status"],
-            assignedTo: {
-              name: item.assignedto || item.assignee || "Neha Sharma",
-              avatar: "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150"
-            },
-            createdOn: item.createdon || item.date || "19 May 2025",
-            dob: item.dob || "2003-01-01",
-            gender: item.gender || "Male",
-            address: item.address || "Main Street",
-            city: item.city || "Delhi",
-            state: item.state || "Delhi",
-            country: item.country || "India",
-            pincode: item.pincode || "110001",
-            batchInterested: item.batchinterested || "B.Tech CS - 2025 A",
-            leadScore: item.leadscore || "Warm",
-            howHear: item.howhear || "Google Search",
-            prefContactTime: item.prefcontacttime || "Anytime",
-            nextFollowUpDate: item.nextfollowupdate || "2025-05-20",
-            notes: item.notes || ""
-          };
-        });
+        const newLeadsToInsert = importedList.map((item) => ({
+          name: item.name || item.leadname || null,
+          email: item.email || null,
+          phone: item.phone || null,
+          course_interested: item.course || item.courseinterested || null,
+          source: item.source || null,
+          status: item.status || "New",
+          assigned_to: item.assignedto || item.assignee || null,
+          notes: item.notes || null
+        }));
 
-        if (newLeads.length > 0) {
-          const updated = [...leads, ...newLeads];
-          setLeads(updated);
-          alert(`Successfully imported ${newLeads.length} leads!`);
+        if (newLeadsToInsert.length > 0) {
+          const { error } = await supabase.from("leads").insert(newLeadsToInsert);
+          if (error) {
+            console.error("Import insert error:", error);
+            alert("Failed to import leads into database.");
+          } else {
+            alert(`Successfully imported ${newLeadsToInsert.length} leads!`);
+            fetchLeads();
+          }
         } else {
           alert("No valid leads found in file.");
         }
@@ -218,28 +219,19 @@ export default function LeadsPage() {
 
   // Filter Logic
   const filteredLeads = leads.filter((l) => {
+    const q = searchQuery.toLowerCase();
     const matchesSearch =
-      l.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      l.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      l.phone.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      l.courseInterested.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      l.source.toLowerCase().includes(searchQuery.toLowerCase());
+      (l.name || "").toLowerCase().includes(q) ||
+      (l.email || "").toLowerCase().includes(q) ||
+      (l.phone || "").toLowerCase().includes(q) ||
+      (l.courseInterested || "").toLowerCase().includes(q) ||
+      (l.source || "").toLowerCase().includes(q) ||
+      (l.assignedTo?.name || "").toLowerCase().includes(q);
 
     const matchesStatus = selectedStatus === "All" || l.status === selectedStatus;
     const matchesSource = selectedSource === "All" || l.source === selectedSource;
-    const matchesCourse = selectedCourse === "All" || l.courseInterested.includes(selectedCourse);
-
-    // Simulate branch matching based on city for mock simplicity
-    const matchesBranch =
-      selectedBranch === "All" ||
-      (selectedBranch === "Delhi HO" && l.city === "Delhi") ||
-      (selectedBranch === "Noida" && l.city === "Noida") ||
-      (selectedBranch === "Jaipur" && l.city === "Jaipur") ||
-      (selectedBranch === "Mumbai" && l.city === "Mumbai") ||
-      (selectedBranch === "Bangalore" && l.city === "Bangalore") ||
-      (selectedBranch === "Pune" && l.city === "Pune") ||
-      (selectedBranch === "Patna" && l.city === "Patna") ||
-      (selectedBranch === "Lucknow" && l.city === "Lucknow");
+    const matchesCourse = selectedCourse === "All" || (l.courseInterested || "").includes(selectedCourse);
+    const matchesBranch = selectedBranch === "All";
 
     return matchesSearch && matchesStatus && matchesSource && matchesCourse && matchesBranch;
   });
@@ -252,17 +244,12 @@ export default function LeadsPage() {
     currentPage * pageSize
   );
 
-  // Dynamic calculations
-  const currentNew = leads.filter((l) => l.status === "New").length;
-  const currentContacted = leads.filter((l) => l.status === "Contacted").length;
-  const currentInProgress = leads.filter((l) => l.status === "In Progress").length;
-  const currentConverted = leads.filter((l) => l.status === "Converted").length;
-
-  const newCount = 256 + (currentNew - 3);
-  const contactedCount = 312 + (currentContacted - 4);
-  const inProgressCount = 1256 + (currentInProgress - 3);
-  const convertedCount = 66 + (currentConverted - 1);
-  const totalCount = newCount + contactedCount + inProgressCount + convertedCount;
+  // KPI: computed directly from real lead data — no offsets or fabricated numbers
+  const totalCount = leads.length;
+  const newCount = leads.filter((l) => l.status === "New").length;
+  const contactedCount = leads.filter((l) => l.status === "Contacted").length;
+  const inProgressCount = leads.filter((l) => l.status === "In Progress").length;
+  const convertedCount = leads.filter((l) => l.status === "Converted").length;
 
   const handleToggleActions = (e: React.MouseEvent<HTMLButtonElement>, item: any) => {
     e.stopPropagation();
@@ -563,12 +550,12 @@ export default function LeadsPage() {
                         </td>
                         <td className="py-3 px-3">
                           <div className="flex items-center gap-1.5 truncate">
-                            <img
-                              src={lead.assignedTo.avatar}
-                              alt={lead.assignedTo.name}
-                              className="w-5 h-5 rounded-full object-cover shrink-0"
-                            />
-                            <span className="text-[12px] font-semibold text-slate-750 truncate">{lead.assignedTo.name}</span>
+                            {lead.assignedTo.name && lead.assignedTo.name !== "-" ? (
+                              <div className="w-5 h-5 rounded-full bg-indigo-50 text-[#613AF5] text-[9px] font-bold flex items-center justify-center shrink-0 border border-indigo-100">
+                                {lead.assignedTo.name.charAt(0).toUpperCase()}
+                              </div>
+                            ) : null}
+                            <span className="text-[12px] font-semibold text-slate-750 truncate">{lead.assignedTo.name || "-"}</span>
                           </div>
                         </td>
                         <td className="py-3 px-3 text-[12px] font-medium text-slate-600">
@@ -590,10 +577,19 @@ export default function LeadsPage() {
                       </tr>
                     );
                   })
+                ) : loading ? (
+                  <tr>
+                    <td colSpan={9} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
+                      <div className="flex items-center justify-center gap-2">
+                        <svg className="animate-spin w-4 h-4 text-[#613AF5]" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/></svg>
+                        <span>Loading leads...</span>
+                      </div>
+                    </td>
+                  </tr>
                 ) : (
                   <tr>
                     <td colSpan={9} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
-                      No leads found matching current filters.
+                      No lead records found.
                     </td>
                   </tr>
                 )}
@@ -767,37 +763,36 @@ export default function LeadsPage() {
 
             {/* Form Body */}
             <form
-              onSubmit={(e) => {
+              onSubmit={async (e) => {
                 e.preventDefault();
-                const updatedList = leads.map((l) => {
-                  if (l.id === currentLead.id) {
-                    return {
-                      ...l,
-                      name: editFormData.name || "",
-                      email: editFormData.email || "",
-                      phone: editFormData.phone || "",
-                      courseInterested: editFormData.courseInterested || "",
-                      source: editFormData.source || "",
-                      status: editFormData.status as LeadItem["status"],
-                      createdOn: editFormData.createdOn || "",
-                      dob: editFormData.dob,
-                      gender: editFormData.gender,
-                      address: editFormData.address,
-                      city: editFormData.city,
-                      state: editFormData.state,
-                      country: editFormData.country,
-                      pincode: editFormData.pincode,
-                      batchInterested: editFormData.batchInterested,
-                      leadScore: editFormData.leadScore,
-                      howHear: editFormData.howHear,
-                      prefContactTime: editFormData.prefContactTime,
-                      nextFollowUpDate: editFormData.nextFollowUpDate,
-                      notes: editFormData.notes
-                    };
+                try {
+                  const { error } = await supabase.from("leads").update({
+                    name: editFormData.name || null,
+                    email: editFormData.email || null,
+                    phone: editFormData.phone || null,
+                    course_interested: editFormData.courseInterested || null,
+                    source: editFormData.source || null,
+                    status: editFormData.status || null,
+                    gender: editFormData.gender || null,
+                    address: editFormData.address || null,
+                    city: editFormData.city || null,
+                    state: editFormData.state || null,
+                    country: editFormData.country || null,
+                    pincode: editFormData.pincode || null,
+                    lead_score: editFormData.leadScore || null,
+                    notes: editFormData.notes || null
+                  }).eq("id", currentLead.id);
+                  if (error) {
+                    console.error("Error updating lead:", error);
+                    alert("Failed to save changes.");
+                    return;
                   }
-                  return l;
-                });
-                setLeads(updatedList);
+                  await fetchLeads();
+                } catch (err) {
+                  console.error(err);
+                  alert("An error occurred while saving.");
+                  return;
+                }
                 setIsEditModalOpen(false);
                 setCurrentLead(null);
               }}
@@ -1022,9 +1017,18 @@ export default function LeadsPage() {
                   </button>
                   <div className="border-t border-slate-100 my-1" />
                   <button
-                    onClick={() => {
-                      if (confirm(`Are you sure you want to delete lead ${lead.name}?`)) {
-                        setLeads(leads.filter((l) => l.id !== lead.id));
+                    onClick={async () => {
+                      if (!confirm(`Are you sure you want to delete lead "${lead.name}"?`)) return;
+                      try {
+                        const { error } = await supabase.from("leads").delete().eq("id", lead.id);
+                        if (error) {
+                          console.error("Error deleting lead:", error);
+                          alert("Failed to delete lead from database.");
+                        } else {
+                          setLeads((prev) => prev.filter((l) => l.id !== lead.id));
+                        }
+                      } catch (err) {
+                        console.error(err);
                       }
                       setActiveDropdownId(null);
                       setDropdownCoords(null);

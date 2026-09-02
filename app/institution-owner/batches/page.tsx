@@ -20,9 +20,11 @@ import {
   Users,
   TrendingUp,
   Filter,
-  Check
+  Check,
+  Loader2
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
+import { formatINR } from "@/lib/utils/formatCurrency";
 import { supabase } from "@/lib/supabase";
 
 export interface BatchItem {
@@ -58,6 +60,7 @@ export interface BatchItem {
 export default function BatchesPage() {
   const [mounted, setMounted] = useState(false);
   const [batches, setBatches] = useState<BatchItem[]>([]);
+  const [totalRevenueVal, setTotalRevenueVal] = useState<number>(0);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCourse, setSelectedCourse] = useState("All");
   const [selectedBranch, setSelectedBranch] = useState("All");
@@ -85,34 +88,51 @@ export default function BatchesPage() {
   const fetchBatches = async () => {
     try {
       setLoading(true);
-      const { data, error } = await supabase.from("batches").select("*").order("id", { ascending: false });
-      if (data && data.length > 0) {
-        const mapped = data.map((b: any) => ({
+      
+      const [batchesRes, feeRes] = await Promise.all([
+        supabase.from("batches").select("*").order("id", { ascending: false }),
+        supabase.from("fee_collections").select("*")
+      ]);
+
+      if (batchesRes.data && batchesRes.data.length > 0) {
+        const mapped = batchesRes.data.map((b: any) => ({
           id: b.id,
-          name: b.name || b.batch_name || "Batch",
-          code: b.code || b.batch_code || `BCH-${b.id}`,
-          course: b.course || b.course_name || "B.Tech",
-          branch: b.branch || b.branch_name || "Head Office",
-          department: b.department || "Computer Science",
-          academicYear: b.academic_year || b.academicYear || "2025-2026",
-          startDate: b.start_date || b.startDate || "May 2025",
-          endDate: b.end_date || b.endDate || "Jun 2025",
-          students: b.total_students || b.students || 25,
-          capacity: b.capacity || 30,
+          name: b.name || b.batch_name || "-",
+          code: b.code || b.batch_code || `-`,
+          course: b.course || b.course_name || "-",
+          branch: b.branch || b.branch_name || "-",
+          department: b.department || "-",
+          academicYear: b.academic_year || b.academicYear || "-",
+          startDate: b.start_date || b.startDate || "-",
+          endDate: b.end_date || b.endDate || "-",
+          students: Number(b.total_students || b.students || 0),
+          capacity: Number(b.capacity || 0),
           status: (b.status || "Active") as any,
-          batchType: b.batch_type || "Regular",
-          modeOfLearning: b.mode || "Classroom",
+          batchType: b.batch_type || "-",
+          modeOfLearning: b.mode || "-",
           color: "#6366F1",
-          faculty: b.trainer_name || b.faculty || "Faculty",
-          attendanceAvg: b.attendance_avg || 90,
-          progress: b.progress || 50
+          faculty: b.trainer_name || b.faculty || "-",
+          attendanceAvg: b.attendance_avg !== undefined ? Number(b.attendance_avg) : 0,
+          progress: b.progress !== undefined ? Number(b.progress) : 0,
+          description: b.description || "",
+          remarks: b.remarks || ""
         }));
         setBatches(mapped);
       } else {
         setBatches([]);
       }
+
+      if (feeRes.data) {
+        const rev = feeRes.data
+          .filter((f: any) => f.status === "Collected" || f.status === "Paid" || f.status === "Completed")
+          .reduce((sum: number, f: any) => sum + Number(f.amount || 0), 0);
+        setTotalRevenueVal(rev);
+      } else {
+        setTotalRevenueVal(0);
+      }
+
     } catch (err) {
-      console.error("Error fetching batches:", err);
+      console.error("Error fetching batches from Supabase:", err);
     } finally {
       setLoading(false);
     }
@@ -125,6 +145,7 @@ export default function BatchesPage() {
     const channel = supabase
       .channel("realtime-batches-owner")
       .on("postgres_changes", { event: "*", schema: "public", table: "batches" }, () => fetchBatches())
+      .on("postgres_changes", { event: "*", schema: "public", table: "fee_collections" }, () => fetchBatches())
       .subscribe();
 
     return () => {
@@ -132,12 +153,12 @@ export default function BatchesPage() {
     };
   }, []);
 
-  const handleImportFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImportFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = (event) => {
+    reader.onload = async (event) => {
       const text = event.target?.result;
       if (typeof text !== "string") return;
 
@@ -167,31 +188,29 @@ export default function BatchesPage() {
           });
         }
 
-        const currentMaxId = batches.length > 0 ? Math.max(...batches.map(b => b.id)) : 0;
-        const newBatches = importedList.map((item, idx) => {
-          return {
-            id: currentMaxId + idx + 1,
-            name: item.name || item.batchname || "Imported Batch",
-            code: (item.code || item.batchcode || `BTC-${currentMaxId + idx + 1}`).toUpperCase(),
-            course: item.course || "B.Tech Computer Science",
-            branch: item.branch || "Head Office - Delhi",
-            department: item.department || "Computer Science",
-            academicYear: item.academicyear || item.year || "2025 - 2026",
-            startDate: item.startdate || "01 Jun, 2025",
-            endDate: item.enddate || "31 May, 2028",
-            students: Number(item.students || 0),
-            status: (item.status || "Active") as BatchItem["status"],
-            color: item.color || "#5B21FF",
-            faculty: item.faculty || "Mrs. Shweta Patil"
-          };
-        });
+        const newItemsToInsert = importedList.map((item) => ({
+          name: item.name || item.batchname || "Imported Batch",
+          code: (item.code || item.batchcode || `BTC-${Date.now()}`).toUpperCase(),
+          course: item.course || "General",
+          branch: item.branch || "Head Office",
+          department: item.department || "Computer Science",
+          academic_year: item.academicyear || item.year || "2025-2026",
+          start_date: item.startdate || "-",
+          end_date: item.enddate || "-",
+          total_students: Number(item.students || 0),
+          status: item.status || "Active",
+          faculty: item.faculty || "-"
+        }));
 
-        if (newBatches.length > 0) {
-          const updated = [...batches, ...newBatches];
-          setBatches(updated);
-          alert(`Successfully imported ${newBatches.length} batches!`);
-        } else {
-          alert("No valid batches found in file.");
+        if (newItemsToInsert.length > 0) {
+          const { error } = await supabase.from("batches").insert(newItemsToInsert);
+          if (error) {
+            console.error("Import insert error:", error);
+            alert("Failed to save imported batches to database.");
+          } else {
+            alert(`Successfully imported ${newItemsToInsert.length} batches!`);
+            fetchBatches();
+          }
         }
       } catch (err) {
         console.error(err);
@@ -231,10 +250,8 @@ export default function BatchesPage() {
   // Dynamic calculations
   const totalCount = batches.length;
   const activeCount = batches.filter((b) => b.status === "Active").length;
-  const completedCount = batches.filter((b) => b.status === "Completed").length;
   const upcomingCount = batches.filter((b) => b.status === "Upcoming").length;
-  const totalStudents = batches.reduce((sum, b) => sum + b.students, 0);
-  const totalRevenue = batches.filter(b => b.status === "Active").reduce((sum, b) => sum + (b.students * 50000), 0); // Mock fee calculation
+  const totalStudents = batches.reduce((sum, b) => sum + (b.students || 0), 0);
 
   const handleDownload = (data: any, fileName: string) => {
     const jsonString = `data:text/json;charset=utf-8,${encodeURIComponent(
@@ -246,6 +263,21 @@ export default function BatchesPage() {
     document.body.appendChild(downloadAnchor);
     downloadAnchor.click();
     downloadAnchor.remove();
+  };
+
+  const handleDeleteBatch = async (batch: BatchItem) => {
+    if (!confirm(`Are you sure you want to delete batch ${batch.name}?`)) return;
+    try {
+      const { error } = await supabase.from("batches").delete().eq("id", batch.id);
+      if (error) {
+        console.error("Delete batch error:", error);
+        alert("Failed to delete batch from database.");
+      } else {
+        setBatches((prev) => prev.filter((b) => b.id !== batch.id));
+      }
+    } catch (e) {
+      console.error(e);
+    }
   };
 
   const handleToggleActions = (e: React.MouseEvent<HTMLButtonElement>, batch: BatchItem) => {
@@ -412,7 +444,6 @@ export default function BatchesPage() {
               Manage all batches across your institute.
             </p>
           </div>
-          {/* Hidden input for import */}
           <input
             ref={importInputRef}
             type="file"
@@ -463,7 +494,7 @@ export default function BatchesPage() {
               <TrendingUp className="w-4.5 h-4.5" />
             </div>
             <div className="text-left">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">₹{(totalRevenue / 10000000).toFixed(2)}Cr</span>
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{formatINR(totalRevenueVal)}</span>
               <span className="text-[12px] font-semibold text-slate-500 block">Total Revenue</span>
             </div>
           </div>
@@ -530,116 +561,127 @@ export default function BatchesPage() {
         </div>
 
         {/* Batch Table Container */}
-        <div className="bg-white border border-slate-200/80 rounded-2xl flex flex-col shadow-sm overflow-hidden">
-          <div className="overflow-x-auto w-full">
-            <table className="w-full text-left border-collapse min-w-[1100px]">
-              <thead>
-                <tr className="border-b border-slate-200 text-slate-500 uppercase text-[11px] font-semibold tracking-wide bg-[#F8FAFC]">
-                  <th className="py-2.5 px-4 w-12 text-center rounded-tl-2xl">#</th>
-                  <th className="py-2.5 px-3 min-w-[200px]">Batch Name</th>
-                  <th className="py-2.5 px-3 min-w-[180px]">Course</th>
-                  <th className="py-2.5 px-3 min-w-[150px]">Branch</th>
-                  <th className="py-2.5 px-3 w-[110px]">Duration</th>
-                  <th className="py-2.5 px-3 w-[110px]">Start Date</th>
-                  <th className="py-2.5 px-3 w-[110px]">End Date</th>
-                  <th className="py-2.5 px-3 w-[100px] text-center">Students</th>
-                  <th className="py-2.5 px-3 w-[115px] text-center">Attendance Avg</th>
-                  <th className="py-2.5 px-3 w-[120px] text-left">Progress</th>
-                  <th className="py-2.5 px-3 w-[110px] text-center">Status</th>
-                  <th className="py-2.5 px-3 w-[80px] text-center rounded-tr-2xl">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 bg-white">
-                {paginatedBatches.length > 0 ? (
-                  paginatedBatches.map((batch, index) => {
-                    const absoluteIndex = (currentPage - 1) * pageSize + index + 1;
-                    return (
-                      <tr key={batch.id} className="hover:bg-[#F8FAFC] transition-colors duration-150 text-[12px] h-[60px] align-middle">
-                        <td className="py-3 px-4 text-center text-slate-400 font-semibold">{absoluteIndex}</td>
-                        <td className="py-3 px-3">
-                          <div className="flex flex-col text-left">
-                            <span className="font-bold text-slate-800 leading-tight">{batch.name}</span>
-                            <span className="text-[11px] text-slate-500 mt-1 font-mono flex items-center gap-1">
-                              <span>{batch.code}</span>
-                              <span className="text-slate-300">•</span>
-                              <Calendar className="w-3 h-3 text-slate-400" />
-                              <span>{batch.startDate}</span>
-                            </span>
-                          </div>
-                        </td>
-                        <td className="py-3 px-3">
-                          <div className="flex flex-col text-left">
-                            <span className="font-semibold text-slate-700 truncate max-w-[170px]">{batch.course}</span>
-                            <span className="text-[11px] text-slate-500 mt-0.5 truncate max-w-[170px]">{batch.department}</span>
-                          </div>
-                        </td>
-                        <td className="py-3 px-3">
-                          <div className="text-left font-semibold text-slate-700 truncate max-w-[140px]" title={batch.branch}>
-                            {batch.branch}
-                          </div>
-                        </td>
-                        <td className="py-3 px-3 text-slate-600 font-medium">{batch.academicYear}</td>
-                        <td className="py-3 px-3 text-slate-600 font-medium">{batch.startDate}</td>
-                        <td className="py-3 px-3 text-slate-600 font-medium">{batch.endDate}</td>
-                        <td className="py-3 px-3 text-center">
-                          <span className="text-[12px] font-bold text-slate-850">
-                            {batch.students} <span className="text-slate-400 text-[11px] font-normal">/{batch.capacity || 30}</span>
-                          </span>
-                        </td>
-                        <td className="py-3 px-3 text-center font-bold text-slate-700">
-                          {batch.attendanceAvg !== undefined ? `${batch.attendanceAvg}%` : '0%'}
-                        </td>
-                        <td className="py-3 px-3">
-                          <div className="flex items-center gap-2">
-                            <div className="w-[45px] h-1.5 bg-slate-100 rounded-full overflow-hidden shrink-0">
-                              <div
-                                className="h-full bg-[#613AF5] rounded-full"
-                                style={{ width: `${batch.progress || 0}%` }}
-                              />
-                            </div>
-                            <span className="text-[11px] font-extrabold text-slate-600 shrink-0">{batch.progress || 0}%</span>
-                          </div>
-                        </td>
-                        <td className="py-3 px-3 text-center">
-                          <span
-                            className={cn(
-                              "inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border uppercase tracking-wider leading-none",
-                              batch.status === "Active" && "bg-emerald-50 text-emerald-700 border-emerald-200",
-                              batch.status === "Upcoming" && "bg-blue-50 text-blue-700 border-blue-200",
-                              batch.status === "Completed" && "bg-violet-50 text-violet-700 border-violet-200",
-                              batch.status === "Cancelled" && "bg-rose-50 text-rose-700 border-rose-200"
-                            )}
-                          >
-                            {batch.status === "Active" ? "Live" : batch.status}
-                          </span>
-                        </td>
-                        <td className="py-3 px-3 text-center" onClick={(e) => e.stopPropagation()}>
-                          <button
-                            type="button"
-                            onClick={(e) => handleToggleActions(e, batch)}
-                            className={cn(
-                              "w-8 h-8 rounded-lg border flex items-center justify-center cursor-pointer transition-all bg-white",
-                              activeDropdownId === batch.id
-                                ? "border-[#613AF5] text-[#613AF5] bg-violet-50/50"
-                                : "border-slate-200 text-slate-500 hover:bg-slate-55 hover:text-slate-700"
-                            )}
-                          >
-                            <MoreVertical className="w-3.5 h-3.5" />
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })
-                ) : (
-                  <tr>
-                    <td colSpan={12} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
-                      No batches found matching current filters.
-                    </td>
+        <div className="bg-white border border-slate-200/80 rounded-2xl flex flex-col shadow-sm overflow-hidden h-auto">
+          {loading ? (
+            <div className="py-12 flex items-center justify-center text-slate-500 gap-2">
+              <Loader2 className="w-5 h-5 animate-spin text-[#613AF5]" />
+              <span className="text-xs font-semibold">Loading batches...</span>
+            </div>
+          ) : (
+            <div className="overflow-x-auto w-full">
+              <table className="w-full text-left border-collapse min-w-[1100px]">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-500 uppercase text-[11px] font-semibold tracking-wide bg-[#F8FAFC]">
+                    <th className="py-2.5 px-4 w-12 text-center rounded-tl-2xl">#</th>
+                    <th className="py-2.5 px-3 min-w-[200px]">Batch Name</th>
+                    <th className="py-2.5 px-3 min-w-[180px]">Course</th>
+                    <th className="py-2.5 px-3 min-w-[150px]">Branch</th>
+                    <th className="py-2.5 px-3 w-[110px]">Duration</th>
+                    <th className="py-2.5 px-3 w-[110px]">Start Date</th>
+                    <th className="py-2.5 px-3 w-[110px]">End Date</th>
+                    <th className="py-2.5 px-3 w-[100px] text-center">Students</th>
+                    <th className="py-2.5 px-3 w-[115px] text-center">Attendance Avg</th>
+                    <th className="py-2.5 px-3 w-[120px] text-left">Progress</th>
+                    <th className="py-2.5 px-3 w-[110px] text-center">Status</th>
+                    <th className="py-2.5 px-3 w-[80px] text-center rounded-tr-2xl">Actions</th>
                   </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100 bg-white">
+                  {paginatedBatches.length > 0 ? (
+                    paginatedBatches.map((batch, index) => {
+                      const absoluteIndex = (currentPage - 1) * pageSize + index + 1;
+                      return (
+                        <tr key={batch.id} className="hover:bg-[#F8FAFC] transition-colors duration-150 text-[12px] h-[60px] align-middle">
+                          <td className="py-3 px-4 text-center text-slate-400 font-semibold">{absoluteIndex}</td>
+                          <td className="py-3 px-3">
+                            <div className="flex flex-col text-left">
+                              <span className="font-bold text-slate-800 leading-tight">{batch.name}</span>
+                              <span className="text-[11px] text-slate-500 mt-1 font-mono flex items-center gap-1">
+                                <span>{batch.code}</span>
+                                {batch.startDate && batch.startDate !== "-" && (
+                                  <>
+                                    <span className="text-slate-300">•</span>
+                                    <Calendar className="w-3 h-3 text-slate-400" />
+                                    <span>{batch.startDate}</span>
+                                  </>
+                                )}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="py-3 px-3">
+                            <div className="flex flex-col text-left">
+                              <span className="font-semibold text-slate-700 truncate max-w-[170px]">{batch.course}</span>
+                              <span className="text-[11px] text-slate-500 mt-0.5 truncate max-w-[170px]">{batch.department}</span>
+                            </div>
+                          </td>
+                          <td className="py-3 px-3">
+                            <div className="text-left font-semibold text-slate-700 truncate max-w-[140px]" title={batch.branch}>
+                              {batch.branch}
+                            </div>
+                          </td>
+                          <td className="py-3 px-3 text-slate-600 font-medium">{batch.academicYear}</td>
+                          <td className="py-3 px-3 text-slate-600 font-medium">{batch.startDate}</td>
+                          <td className="py-3 px-3 text-slate-600 font-medium">{batch.endDate}</td>
+                          <td className="py-3 px-3 text-center">
+                            <span className="text-[12px] font-bold text-slate-850">
+                              {batch.students} {batch.capacity ? <span className="text-slate-400 text-[11px] font-normal">/{batch.capacity}</span> : null}
+                            </span>
+                          </td>
+                          <td className="py-3 px-3 text-center font-bold text-slate-700">
+                            {batch.attendanceAvg !== undefined ? `${batch.attendanceAvg}%` : '0%'}
+                          </td>
+                          <td className="py-3 px-3">
+                            <div className="flex items-center gap-2">
+                              <div className="w-[45px] h-1.5 bg-slate-100 rounded-full overflow-hidden shrink-0">
+                                <div
+                                  className="h-full bg-[#613AF5] rounded-full"
+                                  style={{ width: `${batch.progress || 0}%` }}
+                                />
+                              </div>
+                              <span className="text-[11px] font-extrabold text-slate-600 shrink-0">{batch.progress || 0}%</span>
+                            </div>
+                          </td>
+                          <td className="py-3 px-3 text-center">
+                            <span
+                              className={cn(
+                                "inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border uppercase tracking-wider leading-none",
+                                batch.status === "Active" && "bg-emerald-50 text-emerald-700 border-emerald-200",
+                                batch.status === "Upcoming" && "bg-blue-50 text-blue-700 border-blue-200",
+                                batch.status === "Completed" && "bg-violet-50 text-violet-700 border-violet-200",
+                                batch.status === "Cancelled" && "bg-rose-50 text-rose-700 border-rose-200"
+                              )}
+                            >
+                              {batch.status === "Active" ? "Live" : batch.status}
+                            </span>
+                          </td>
+                          <td className="py-3 px-3 text-center" onClick={(e) => e.stopPropagation()}>
+                            <button
+                              type="button"
+                              onClick={(e) => handleToggleActions(e, batch)}
+                              className={cn(
+                                "w-8 h-8 rounded-lg border flex items-center justify-center cursor-pointer transition-all bg-white",
+                                activeDropdownId === batch.id
+                                  ? "border-[#613AF5] text-[#613AF5] bg-violet-50/50"
+                                  : "border-slate-200 text-slate-500 hover:bg-slate-55 hover:text-slate-700"
+                              )}
+                            >
+                              <MoreVertical className="w-3.5 h-3.5" />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  ) : (
+                    <tr>
+                      <td colSpan={12} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
+                        No batch records found.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
 
           {/* Table pagination footer */}
           <div className="flex items-center justify-between px-4 py-2.5 border-t border-slate-100 bg-[#F8FAFC] rounded-b-2xl flex-shrink-0">
@@ -758,11 +800,11 @@ export default function BatchesPage() {
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4 pb-4 border-b border-slate-100">
                 <div className="flex flex-col">
                   <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Batch Type</span>
-                  <span className="text-[12px] font-bold text-slate-700 mt-1">{currentBatch.batchType || "Regular"}</span>
+                  <span className="text-[12px] font-bold text-slate-700 mt-1">{currentBatch.batchType || "-"}</span>
                 </div>
                 <div className="flex flex-col">
                   <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Learning Mode</span>
-                  <span className="text-[12px] font-bold text-slate-700 mt-1">{currentBatch.modeOfLearning || "Classroom"}</span>
+                  <span className="text-[12px] font-bold text-slate-700 mt-1">{currentBatch.modeOfLearning || "-"}</span>
                 </div>
                 <div className="flex flex-col">
                   <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Timing</span>
@@ -788,18 +830,6 @@ export default function BatchesPage() {
                   <div className="flex flex-col">
                     <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Remarks</span>
                     <p className="text-[12px] text-slate-600 font-semibold mt-1 bg-slate-50 p-2.5 rounded-xl border border-slate-100 leading-relaxed">{currentBatch.remarks}</p>
-                  </div>
-                )}
-                {currentBatch.days && currentBatch.days.length > 0 && (
-                  <div className="flex flex-col">
-                    <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Scheduled Days</span>
-                    <div className="flex flex-wrap gap-1.5 mt-1.5">
-                      {currentBatch.days.map((day) => (
-                        <span key={day} className="px-2 py-0.5 bg-slate-50 text-slate-600 text-[11px] font-bold rounded-lg border border-slate-200">
-                          {day}
-                        </span>
-                      ))}
-                    </div>
                   </div>
                 )}
               </div>
@@ -850,37 +880,39 @@ export default function BatchesPage() {
 
             {/* Form Body */}
             <form
-              onSubmit={(e) => {
+              onSubmit={async (e) => {
                 e.preventDefault();
-                const updatedList = batches.map((b) => {
-                  if (b.id === currentBatch.id) {
-                    return {
-                      ...b,
-                      name: editFormData.name || "",
-                      code: (editFormData.code || "").toUpperCase(),
-                      course: editFormData.course || "",
-                      branch: editFormData.branch || "",
-                      department: editFormData.department || "",
-                      academicYear: editFormData.academicYear || "",
-                      startDate: editFormData.startDate || "",
-                      endDate: editFormData.endDate || "",
-                      students: Number(editFormData.students || 0),
-                      status: editFormData.status as BatchItem["status"],
-                      batchType: editFormData.batchType,
-                      modeOfLearning: editFormData.modeOfLearning,
-                      color: editFormData.color || "#5B21FF",
-                      startTime: editFormData.startTime,
-                      endTime: editFormData.endTime,
-                      faculty: editFormData.faculty,
-                      description: editFormData.description,
-                      remarks: editFormData.remarks
-                    };
+                try {
+                  const updatePayload = {
+                    name: editFormData.name || "",
+                    code: (editFormData.code || "").toUpperCase(),
+                    course: editFormData.course || "",
+                    branch: editFormData.branch || "",
+                    department: editFormData.department || "",
+                    academic_year: editFormData.academicYear || "",
+                    start_date: editFormData.startDate || "",
+                    end_date: editFormData.endDate || "",
+                    total_students: Number(editFormData.students || 0),
+                    status: editFormData.status,
+                    batch_type: editFormData.batchType,
+                    mode: editFormData.modeOfLearning,
+                    trainer_name: editFormData.faculty,
+                    description: editFormData.description,
+                    remarks: editFormData.remarks
+                  };
+
+                  const { error } = await supabase.from("batches").update(updatePayload).eq("id", currentBatch.id);
+                  if (error) {
+                    console.error("Update error:", error);
+                    alert("Failed to update batch in database.");
+                  } else {
+                    fetchBatches();
+                    setIsEditModalOpen(false);
+                    setCurrentBatch(null);
                   }
-                  return b;
-                });
-                setBatches(updatedList);
-                setIsEditModalOpen(false);
-                setCurrentBatch(null);
+                } catch (err) {
+                  console.error(err);
+                }
               }}
               className="flex-grow overflow-y-auto p-4 space-y-3.5 text-left text-slate-700"
             >
@@ -908,78 +940,46 @@ export default function BatchesPage() {
                 </div>
                 <div>
                   <label className="block text-[10.5px] font-bold text-slate-500 uppercase tracking-wider mb-1">Course *</label>
-                  <div className="relative">
-                    <select
-                      required
-                      value={editFormData.course || ""}
-                      onChange={(e) => setEditFormData({ ...editFormData, course: e.target.value })}
-                      className="w-full pl-3 pr-8 py-1.5 border border-slate-200 bg-white rounded-lg text-[12px] font-semibold text-slate-600 focus:outline-none hover:bg-slate-50 cursor-pointer appearance-none"
-                    >
-                      <option value="">Select course</option>
-                      <option value="B.Tech CSE - Sem 2">B.Tech CSE - Sem 2</option>
-                      <option value="B.Tech CSE - Sem 4">B.Tech CSE - Sem 4</option>
-                      <option value="B.Tech CSE - Sem 6">B.Tech CSE - Sem 6</option>
-                    </select>
-                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-slate-400 text-[10px]">▼</span>
-                  </div>
+                  <input
+                    type="text"
+                    required
+                    value={editFormData.course || ""}
+                    onChange={(e) => setEditFormData({ ...editFormData, course: e.target.value })}
+                    className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-[12px] focus:outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-[#613AF5]"
+                  />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-[10.5px] font-bold text-slate-500 uppercase tracking-wider mb-1">Branch *</label>
-                  <div className="relative">
-                    <select
-                      required
-                      value={editFormData.branch || ""}
-                      onChange={(e) => setEditFormData({ ...editFormData, branch: e.target.value })}
-                      className="w-full pl-3 pr-8 py-1.5 border border-slate-200 bg-white rounded-lg text-[12px] font-semibold text-slate-655 focus:outline-none hover:bg-slate-50 cursor-pointer appearance-none"
-                    >
-                      <option value="">Select branch</option>
-                      <option value="Head Office - Delhi">Head Office - Delhi</option>
-                      <option value="Noida Branch">Noida Branch</option>
-                      <option value="Jaipur Branch">Jaipur Branch</option>
-                      <option value="Lucknow Branch">Lucknow Branch</option>
-                      <option value="Bhopal Branch">Bhopal Branch</option>
-                      <option value="Bangalore Branch">Bangalore Branch</option>
-                    </select>
-                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-slate-400 text-[10px]">▼</span>
-                  </div>
+                  <input
+                    type="text"
+                    required
+                    value={editFormData.branch || ""}
+                    onChange={(e) => setEditFormData({ ...editFormData, branch: e.target.value })}
+                    className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-[12px] focus:outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-[#613AF5]"
+                  />
                 </div>
                 <div>
                   <label className="block text-[10.5px] font-bold text-slate-500 uppercase tracking-wider mb-1">Department *</label>
-                  <div className="relative">
-                    <select
-                      required
-                      value={editFormData.department || ""}
-                      onChange={(e) => setEditFormData({ ...editFormData, department: e.target.value })}
-                      className="w-full pl-3 pr-8 py-1.5 border border-slate-200 bg-white rounded-lg text-[12px] font-semibold text-slate-655 focus:outline-none hover:bg-slate-50 cursor-pointer appearance-none"
-                    >
-                      <option value="">Select department</option>
-                      <option value="Computer Science">Computer Science</option>
-                      <option value="Management">Management</option>
-                      <option value="Commerce">Commerce</option>
-                      <option value="Engineering">Engineering</option>
-                    </select>
-                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-slate-400 text-[10px]">▼</span>
-                  </div>
+                  <input
+                    type="text"
+                    required
+                    value={editFormData.department || ""}
+                    onChange={(e) => setEditFormData({ ...editFormData, department: e.target.value })}
+                    className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-[12px] focus:outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-[#613AF5]"
+                  />
                 </div>
                 <div>
                   <label className="block text-[10.5px] font-bold text-slate-500 uppercase tracking-wider mb-1">Academic Year *</label>
-                  <div className="relative">
-                    <select
-                      required
-                      value={editFormData.academicYear || ""}
-                      onChange={(e) => setEditFormData({ ...editFormData, academicYear: e.target.value })}
-                      className="w-full pl-3 pr-8 py-1.5 border border-slate-200 bg-white rounded-lg text-[12px] font-semibold text-slate-655 focus:outline-none hover:bg-slate-50 cursor-pointer appearance-none"
-                    >
-                      <option value="">Select academic year</option>
-                      <option value="2025 - 2026">2025 - 2026</option>
-                      <option value="2024 - 2025">2024 - 2025</option>
-                      <option value="2026 - 2027">2026 - 2027</option>
-                    </select>
-                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-slate-400 text-[10px]">▼</span>
-                  </div>
+                  <input
+                    type="text"
+                    required
+                    value={editFormData.academicYear || ""}
+                    onChange={(e) => setEditFormData({ ...editFormData, academicYear: e.target.value })}
+                    className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-[12px] focus:outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-[#613AF5]"
+                  />
                 </div>
               </div>
 
@@ -1151,10 +1151,7 @@ export default function BatchesPage() {
                   <div className="border-t border-slate-100 my-1" />
                   <button
                     onClick={() => {
-                      if (confirm(`Are you sure you want to delete batch ${batch.name}?`)) {
-                        const updated = batches.filter((b) => b.id !== batch.id);
-                        setBatches(updated);
-                      }
+                      handleDeleteBatch(batch);
                       setActiveDropdownId(null);
                       setDropdownCoords(null);
                     }}

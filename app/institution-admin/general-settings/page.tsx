@@ -766,7 +766,7 @@ export default function GeneralSettingsPage() {
     return (
         <div className="flex flex-col gap-3 min-w-0 w-full text-slate-800 text-left text-[12.5px] font-sans">
             {/* Header Title & Action Row */}
-            <div className="flex items-center justify-between shrink-0 bg-white p-4 rounded-2xl border border-slate-100 shadow-3xs">
+            <div className="flex items-center justify-between shrink-0 py-1">
                 <div className="flex flex-col gap-0.5">
                     <h2 className="text-[20px] font-bold text-slate-900 tracking-tight leading-tight">General Settings</h2>
                     <p className="text-[12px] text-slate-500 font-medium">

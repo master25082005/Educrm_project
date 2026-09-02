@@ -24,7 +24,8 @@ import {
   Mail,
   MapPin,
   Phone,
-  Filter
+  Filter,
+  Loader2
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { supabase } from "@/lib/supabase";
@@ -156,8 +157,8 @@ export default function StudentsPage() {
       doc.setTextColor(148, 163, 184);
       doc.text("© 2026 EduCRM AI. All rights reserved.", 25, 255);
 
-      const sanitizedName = student.name.replace(/[^a-zA-Z0-9]/g, "_");
-      const sanitizedRoll = student.roll.replace(/[^a-zA-Z0-9]/g, "_");
+      const sanitizedName = (student.name || "Student").replace(/[^a-zA-Z0-9]/g, "_");
+      const sanitizedRoll = (student.roll || "ID").replace(/[^a-zA-Z0-9]/g, "_");
       doc.save(`Student_${sanitizedName}_${sanitizedRoll}.pdf`);
     } catch (err) {
       console.error("Failed to generate PDF:", err);
@@ -172,23 +173,24 @@ export default function StudentsPage() {
       if (data && data.length > 0) {
         const mapped = data.map((item: any) => ({
           id: item.id,
-          name: item.name || item.student_name || "Student",
-          roll: item.roll || item.roll_no || item.roll_number || `STU-${item.id}`,
-          email: item.email || "N/A",
-          course: item.course || item.course_name || "General",
-          batch: item.batch || item.batch_name || "2025",
-          branch: item.branch || item.branch_name || "Main",
-          contact: item.contact || item.phone || "N/A",
-          date: item.created_at ? new Date(item.created_at).toLocaleDateString() : "Today",
+          name: item.name || item.student_name || item.full_name || "-",
+          roll: item.roll || item.roll_no || item.roll_number || item.student_id || "-",
+          email: item.email || "-",
+          course: item.course || item.course_name || "-",
+          batch: item.batch || item.batch_name || "-",
+          branch: item.branch || item.branch_name || "-",
+          contact: item.contact || item.phone || item.mobile || "-",
+          date: item.created_at ? new Date(item.created_at).toLocaleDateString() : (item.date || "-"),
           status: item.status || "Active",
-          avatar: item.avatar || item.profile_image || "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?q=80&w=256&h=256&fit=crop"
+          avatar: item.avatar || item.profile_image || "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?q=80&w=256&h=256&fit=crop"
         }));
         setStudents(mapped);
       } else {
         setStudents([]);
       }
     } catch (err) {
-      console.error("Error fetching students:", err);
+      console.error("Error fetching students from Supabase:", err);
+      setStudents([]);
     } finally {
       setLoading(false);
     }
@@ -233,12 +235,12 @@ export default function StudentsPage() {
     return () => window.removeEventListener("keydown", handleGlobalKeyDown);
   }, []);
 
-  const handleImportFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImportFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = (event) => {
+    reader.onload = async (event) => {
       const text = event.target?.result;
       if (typeof text !== "string") return;
 
@@ -268,29 +270,26 @@ export default function StudentsPage() {
           });
         }
 
-        const currentMaxId = students.length > 0 ? Math.max(...students.map(s => s.id)) : 0;
-        const newStudents = importedList.map((item, idx) => {
-          return {
-            id: currentMaxId + idx + 1,
-            name: item.name || item.studentname || "Imported Student",
-            roll: item.roll || item.rollno || `CS25A${String(currentMaxId + idx + 1).padStart(3, "0")}`,
-            email: item.email || "imported@educrm.com",
-            course: item.course || "B.Tech Computer Science",
-            batch: item.batch || "BTC25A",
-            branch: item.branch || "Head Office - Delhi",
-            contact: item.contact || item.phone || "99999 99999",
-            date: item.date || item.admissiondate || "19 Jun, 2026",
-            status: item.status || "Active",
-            avatar: item.avatar || item.photo || "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?q=80&w=256&h=256&fit=crop"
-          };
-        });
+        const newItemsToInsert = importedList.map((item) => ({
+          name: item.name || item.studentname || "Imported Student",
+          roll: item.roll || item.rollno || `STU-${Date.now()}`,
+          email: item.email || "-",
+          course: item.course || "-",
+          batch: item.batch || "-",
+          branch: item.branch || "-",
+          contact: item.contact || item.phone || "-",
+          status: item.status || "Active"
+        }));
 
-        if (newStudents.length > 0) {
-          const updatedStudents = [...students, ...newStudents];
-          setStudents(updatedStudents);
-          alert(`Successfully imported ${newStudents.length} students!`);
-        } else {
-          alert("No valid students found in file.");
+        if (newItemsToInsert.length > 0) {
+          const { error } = await supabase.from("students").insert(newItemsToInsert);
+          if (error) {
+            console.error("Import insert error:", error);
+            alert("Failed to insert imported students into database.");
+          } else {
+            alert(`Successfully imported ${newItemsToInsert.length} students!`);
+            fetchStudents();
+          }
         }
       } catch (err) {
         console.error(err);
@@ -303,7 +302,7 @@ export default function StudentsPage() {
 
   // Filter options derived dynamically from students list
   const courseOptions = useMemo(() => {
-    const courses = new Set(students.map(s => s.course));
+    const courses = new Set(students.map(s => s.course).filter(c => c && c !== "-"));
     return [
       { value: "All", label: "All Courses" },
       ...Array.from(courses).map(c => ({ value: c, label: c }))
@@ -311,7 +310,7 @@ export default function StudentsPage() {
   }, [students]);
 
   const batchOptions = useMemo(() => {
-    const batches = new Set(students.map(s => s.batch));
+    const batches = new Set(students.map(s => s.batch).filter(b => b && b !== "-"));
     return [
       { value: "All", label: "All Batches" },
       ...Array.from(batches).map(b => ({ value: b, label: b }))
@@ -319,7 +318,7 @@ export default function StudentsPage() {
   }, [students]);
 
   const branchOptions = useMemo(() => {
-    const branches = new Set(students.map(s => s.branch));
+    const branches = new Set(students.map(s => s.branch).filter(br => br && br !== "-"));
     return [
       { value: "All", label: "All Branches" },
       ...Array.from(branches).map(br => ({ value: br, label: br }))
@@ -355,6 +354,26 @@ export default function StudentsPage() {
   const paginatedStudents = useMemo(() => {
     return filteredStudents.slice((currentPage - 1) * pageSize, currentPage * pageSize);
   }, [filteredStudents, currentPage]);
+
+  // KPI Metrics computations
+  const totalStudentsCount = students.length;
+  const activeStudentsCount = students.filter(s => s.status === "Active").length;
+  const newThisMonthCount = useMemo(() => {
+    const now = new Date();
+    const currentMonth = now.getMonth();
+    const currentYear = now.getFullYear();
+    return students.filter(s => {
+      if (!s.date || s.date === "-") return false;
+      try {
+        const d = new Date(s.date);
+        return d.getMonth() === currentMonth && d.getFullYear() === currentYear;
+      } catch (e) {
+        return false;
+      }
+    }).length;
+  }, [students]);
+  const totalEnrolledCount = students.length;
+  const placedCompletedCount = students.filter(s => s.status === "Completed" || s.status === "Placed").length;
 
   const handleToggleActions = (e: React.MouseEvent<HTMLButtonElement>, student: any) => {
     e.stopPropagation();
@@ -410,7 +429,7 @@ export default function StudentsPage() {
             onClick={() => handlePageChange(i)}
             className={`w-7 h-7 rounded-lg text-[11px] font-extrabold flex items-center justify-center cursor-pointer transition-colors ${
               currentPage === i
-                ? "bg-violet-650 bg-[#613AF5] text-white shadow-md shadow-violet-100"
+                ? "bg-[#613AF5] text-white shadow-md shadow-violet-100"
                 : "text-slate-500 hover:bg-slate-100"
             }`}
           >
@@ -426,7 +445,7 @@ export default function StudentsPage() {
             onClick={() => handlePageChange(i)}
             className={`w-7 h-7 rounded-lg text-[11px] font-extrabold flex items-center justify-center cursor-pointer transition-colors ${
               currentPage === i
-                ? "bg-violet-650 bg-[#613AF5] text-white shadow-md shadow-violet-100"
+                ? "bg-[#613AF5] text-white shadow-md shadow-violet-100"
                 : "text-slate-500 hover:bg-slate-100"
             }`}
           >
@@ -454,7 +473,7 @@ export default function StudentsPage() {
           onClick={() => handlePageChange(totalPages)}
           className={`w-7 h-7 rounded-lg text-[11px] font-extrabold flex items-center justify-center cursor-pointer transition-colors ${
             currentPage === totalPages
-              ? "bg-violet-650 bg-[#613AF5] text-white shadow-md shadow-violet-100"
+              ? "bg-[#613AF5] text-white shadow-md shadow-violet-100"
               : "text-slate-500 hover:bg-slate-100"
           }`}
         >
@@ -484,22 +503,10 @@ export default function StudentsPage() {
   };
 
   const handleSaveStudentEdit = async () => {
-    if (!editName.trim() || !editRoll.trim() || !editEmail.trim() || !editContact.trim() || !editCourse.trim() || !editBatch.trim() || !editBranch.trim()) {
-      alert("Please fill in all required fields.");
+    if (!editName.trim()) {
+      alert("Please enter a student name.");
       return;
     }
-
-    const updated = {
-      ...selectedStudent,
-      name: editName,
-      roll: editRoll,
-      email: editEmail,
-      contact: editContact,
-      course: editCourse,
-      batch: editBatch,
-      branch: editBranch,
-      status: editStatus
-    };
 
     try {
       const { error } = await supabase
@@ -515,15 +522,16 @@ export default function StudentsPage() {
           status: editStatus
         })
         .eq("id", selectedStudent.id);
-      if (error) throw error;
-      setStudents(prev => prev.map(s => s.id === selectedStudent.id ? updated : s));
-      setIsEditModalOpen(false);
-      setSelectedStudent(null);
+      if (error) {
+        console.error("Error updating student details:", error);
+        alert("Failed to update student in database.");
+      } else {
+        fetchStudents();
+        setIsEditModalOpen(false);
+        setSelectedStudent(null);
+      }
     } catch (err) {
       console.error("Error updating student details:", err);
-      setStudents(prev => prev.map(s => s.id === selectedStudent.id ? updated : s));
-      setIsEditModalOpen(false);
-      setSelectedStudent(null);
     }
   };
 
@@ -555,7 +563,6 @@ export default function StudentsPage() {
               Manage all students across your institute.
             </p>
           </div>
-          {/* Hidden input for import */}
           <input
             ref={importInputRef}
             type="file"
@@ -573,7 +580,7 @@ export default function StudentsPage() {
               <GraduationCap className="w-4.5 h-4.5" />
             </div>
             <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">1,243</span>
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{totalStudentsCount.toLocaleString()}</span>
               <span className="text-[12px] font-semibold text-slate-500 block">Total Students</span>
             </div>
           </div>
@@ -584,7 +591,7 @@ export default function StudentsPage() {
               <UserCheck className="w-4.5 h-4.5" />
             </div>
             <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">1,067</span>
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{activeStudentsCount.toLocaleString()}</span>
               <span className="text-[12px] font-semibold text-slate-500 block">Active Students</span>
             </div>
           </div>
@@ -595,7 +602,7 @@ export default function StudentsPage() {
               <UserPlus className="w-4.5 h-4.5" />
             </div>
             <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">98</span>
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{newThisMonthCount.toLocaleString()}</span>
               <span className="text-[12px] font-semibold text-slate-500 block">New This Month</span>
             </div>
           </div>
@@ -606,7 +613,7 @@ export default function StudentsPage() {
               <Layers className="w-4.5 h-4.5" />
             </div>
             <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">1,326</span>
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{totalEnrolledCount.toLocaleString()}</span>
               <span className="text-[12px] font-semibold text-slate-500 block">Total Enrolled</span>
             </div>
           </div>
@@ -617,7 +624,7 @@ export default function StudentsPage() {
               <ClipboardCheck className="w-4.5 h-4.5" />
             </div>
             <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">256</span>
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{placedCompletedCount.toLocaleString()}</span>
               <span className="text-[12px] font-semibold text-slate-500 block">Placed / Completed</span>
             </div>
           </div>
@@ -764,105 +771,112 @@ export default function StudentsPage() {
         </div>
 
         {/* Table Container Card */}
-        <div className="bg-white border border-slate-200/80 rounded-2xl flex flex-col shadow-sm overflow-hidden text-left">
-          <div className="overflow-x-auto w-full">
-            <table className="w-full text-left border-collapse min-w-[1000px]">
-              <thead>
-                <tr className="border-b border-slate-200 text-slate-500 uppercase text-[11px] font-semibold tracking-wide bg-[#F8FAFC]">
-                  <th className="py-2.5 px-4 w-12 text-center rounded-tl-2xl">#</th>
-                  <th className="py-2.5 px-3 min-w-[200px]">Student Details</th>
-                  <th className="py-2.5 px-3 min-w-[160px]">Course & Batch</th>
-                  <th className="py-2.5 px-3 min-w-[140px]">Branch</th>
-                  <th className="py-2.5 px-3 min-w-[160px]">Contact</th>
-                  <th className="py-2.5 px-3 w-[120px]">Enrollment</th>
-                  <th className="py-2.5 px-3 w-[100px] text-center">Status</th>
-                  <th className="py-2.5 px-3 w-[80px] text-center rounded-tr-2xl">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 bg-white">
-                {paginatedStudents.length > 0 ? (
-                  paginatedStudents.map((student, index) => {
-                    const absoluteIndex = (currentPage - 1) * pageSize + index + 1;
-                    return (
-                      <tr key={student.id} className="hover:bg-[#F8FAFC] transition-colors duration-150 text-[12px] h-[47px] align-middle">
-                        <td className="py-3 px-4 text-center text-slate-400 font-semibold">{absoluteIndex}</td>
-                        <td className="py-3 px-3">
-                          <div className="flex items-center gap-3">
-                            <img
-                              src={student.avatar}
-                              alt={student.name}
-                              className="w-8 h-8 rounded-full object-cover border border-slate-200 shrink-0"
-                            />
-                            <div className="flex flex-col text-left truncate">
-                              <span className="text-[12px] font-bold text-slate-800 leading-none truncate">
-                                {student.name}
-                              </span>
-                              <span className="text-[11px] font-medium text-slate-500 mt-1 leading-none truncate">
-                                Roll No: {student.roll}
+        <div className="bg-white border border-slate-200/80 rounded-2xl flex flex-col shadow-sm overflow-hidden text-left h-auto">
+          {loading ? (
+            <div className="py-12 flex items-center justify-center text-slate-500 gap-2">
+              <Loader2 className="w-5 h-5 animate-spin text-[#613AF5]" />
+              <span className="text-xs font-semibold">Loading students...</span>
+            </div>
+          ) : (
+            <div className="overflow-x-auto w-full">
+              <table className="w-full text-left border-collapse min-w-[1000px]">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-500 uppercase text-[11px] font-semibold tracking-wide bg-[#F8FAFC]">
+                    <th className="py-2.5 px-4 w-12 text-center rounded-tl-2xl">#</th>
+                    <th className="py-2.5 px-3 min-w-[200px]">Student Details</th>
+                    <th className="py-2.5 px-3 min-w-[160px]">Course & Batch</th>
+                    <th className="py-2.5 px-3 min-w-[140px]">Branch</th>
+                    <th className="py-2.5 px-3 min-w-[160px]">Contact</th>
+                    <th className="py-2.5 px-3 w-[120px]">Enrollment</th>
+                    <th className="py-2.5 px-3 w-[100px] text-center">Status</th>
+                    <th className="py-2.5 px-3 w-[80px] text-center rounded-tr-2xl">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 bg-white">
+                  {paginatedStudents.length > 0 ? (
+                    paginatedStudents.map((student, index) => {
+                      const absoluteIndex = (currentPage - 1) * pageSize + index + 1;
+                      return (
+                        <tr key={student.id} className="hover:bg-[#F8FAFC] transition-colors duration-150 text-[12px] h-[47px] align-middle">
+                          <td className="py-3 px-4 text-center text-slate-400 font-semibold">{absoluteIndex}</td>
+                          <td className="py-3 px-3">
+                            <div className="flex items-center gap-3">
+                              <img
+                                src={student.avatar}
+                                alt={student.name}
+                                className="w-8 h-8 rounded-full object-cover border border-slate-200 shrink-0"
+                              />
+                              <div className="flex flex-col text-left truncate">
+                                <span className="text-[12px] font-bold text-slate-800 leading-none truncate">
+                                  {student.name}
+                                </span>
+                                <span className="text-[11px] font-medium text-slate-500 mt-1 leading-none truncate">
+                                  Roll No: {student.roll}
+                                </span>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-3 px-3 text-[12px] font-semibold text-slate-700 text-left">
+                            <div className="flex flex-col truncate">
+                              <span className="truncate leading-tight text-slate-850">{student.course}</span>
+                              <span className="text-[11px] text-slate-400 font-semibold leading-none mt-1">
+                                {student.batch}
                               </span>
                             </div>
-                          </div>
-                        </td>
-                        <td className="py-3 px-3 text-[12px] font-semibold text-slate-700 text-left">
-                          <div className="flex flex-col truncate">
-                            <span className="truncate leading-tight text-slate-850">{student.course}</span>
-                            <span className="text-[11px] text-slate-400 font-semibold leading-none mt-1">
-                              {student.batch}
+                          </td>
+                          <td className="py-3 px-3 text-[12px] font-semibold text-slate-500 text-left truncate">
+                            {student.branch}
+                          </td>
+                          <td className="py-3 px-3 text-[12px] font-semibold text-slate-655 text-left truncate">
+                            <div className="flex flex-col truncate">
+                              <span className="truncate text-slate-700 font-bold">{student.contact}</span>
+                              <span className="text-[11px] text-slate-450 font-semibold leading-none mt-1 truncate">
+                                {student.email}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="py-3 px-3 text-[12px] font-semibold text-slate-500 text-left">
+                            {student.date}
+                          </td>
+                          <td className="py-3 px-3 text-center">
+                            <span
+                              className={cn(
+                                "inline-block px-2.5 py-0.5 rounded-full text-[10px] font-semibold border leading-none uppercase tracking-wide",
+                                student.status === "Active" && "bg-emerald-50 text-emerald-700 border-emerald-200",
+                                student.status === "Inactive" && "bg-rose-50 text-rose-700 border-rose-200",
+                                student.status === "Completed" && "bg-blue-50 text-blue-700 border-blue-200"
+                              )}
+                            >
+                              {student.status}
                             </span>
-                          </div>
-                        </td>
-                        <td className="py-3 px-3 text-[12px] font-semibold text-slate-500 text-left truncate">
-                          {student.branch}
-                        </td>
-                        <td className="py-3 px-3 text-[12px] font-semibold text-slate-655 text-left truncate">
-                          <div className="flex flex-col truncate">
-                            <span className="truncate text-slate-700 font-bold">{student.contact}</span>
-                            <span className="text-[11px] text-slate-450 font-semibold leading-none mt-1 truncate">
-                              {student.email}
-                            </span>
-                          </div>
-                        </td>
-                        <td className="py-3 px-3 text-[12px] font-semibold text-slate-500 text-left">
-                          {student.date}
-                        </td>
-                        <td className="py-3 px-3 text-center">
-                          <span
-                            className={cn(
-                              "inline-block px-2.5 py-0.5 rounded-full text-[10px] font-semibold border leading-none uppercase tracking-wide",
-                              student.status === "Active" && "bg-emerald-50 text-emerald-700 border-emerald-200",
-                              student.status === "Inactive" && "bg-rose-50 text-rose-700 border-rose-200",
-                              student.status === "Completed" && "bg-blue-50 text-blue-700 border-blue-200"
-                            )}
-                          >
-                            {student.status}
-                          </span>
-                        </td>
-                        <td className="py-3 px-3 text-center" onClick={(e) => e.stopPropagation()}>
-                          <button
-                            onClick={(e) => handleToggleActions(e, student)}
-                            className={cn(
-                              "p-1 border rounded-lg cursor-pointer bg-white transition-all",
-                              activeDropdownId === student.id
-                                ? "border-[#613AF5] text-[#613AF5] bg-violet-50/50"
-                                : "border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-700"
-                            )}
-                          >
-                            <MoreVertical className="w-3.5 h-3.5" />
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })
-                ) : (
-                  <tr>
-                    <td colSpan={8} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
-                      No students found matching current filters.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+                          </td>
+                          <td className="py-3 px-3 text-center" onClick={(e) => e.stopPropagation()}>
+                            <button
+                              onClick={(e) => handleToggleActions(e, student)}
+                              className={cn(
+                                "p-1 border rounded-lg cursor-pointer bg-white transition-all",
+                                activeDropdownId === student.id
+                                  ? "border-[#613AF5] text-[#613AF5] bg-violet-50/50"
+                                  : "border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-700"
+                              )}
+                            >
+                              <MoreVertical className="w-3.5 h-3.5" />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  ) : (
+                    <tr>
+                      <td colSpan={8} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
+                        No student records found.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
 
           {/* Pagination Footer */}
           <div className="flex items-center justify-between px-4 py-2.5 border-t border-slate-100 bg-[#F8FAFC] rounded-b-2xl flex-shrink-0">

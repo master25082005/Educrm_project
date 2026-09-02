@@ -24,7 +24,24 @@ import {
   X,
   Save
 } from "lucide-react";
-import { DetailedBranchItem } from "@/components/dashboard/mockData";
+export interface DetailedBranchItem {
+  id: string;
+  name: string;
+  code: string;
+  location: string;
+  region: "North" | "South" | "East" | "West" | "Central";
+  status: "Active" | "Inactive";
+  headName: string;
+  students: number;
+  admissions: number;
+  revenue: number;
+  growth: string;
+  trend: "up" | "down";
+  coursesCount: number;
+  staff: number;
+  image?: string;
+}
+
 import { formatINR } from "@/lib/utils/formatCurrency";
 import { cn } from "@/lib/utils/cn";
 import { supabase } from "@/lib/supabase";
@@ -37,9 +54,13 @@ export default function BranchesPage() {
   const fetchBranches = async () => {
     try {
       setLoading(true);
-      const { data, error } = await supabase.from("institutes").select("*").order("id", { ascending: false });
-      if (data && data.length > 0) {
-        const mapped = data.map((b: any) => ({
+      let res = await supabase.from("branches").select("*").order("id", { ascending: false });
+      if (res.error || !res.data || res.data.length === 0) {
+        res = await supabase.from("institutes").select("*").order("id", { ascending: false });
+      }
+
+      if (res.data && res.data.length > 0) {
+        const mapped = res.data.map((b: any) => ({
           id: String(b.id),
           name: b.name || b.institute_name || "Branch",
           code: b.code || b.institute_code || `BR-${b.id}`,
@@ -47,13 +68,13 @@ export default function BranchesPage() {
           region: (b.region || "North") as any,
           status: (b.status || "Active") as any,
           headName: b.head_name || b.contact_person || "Branch Manager",
-          students: b.total_students || 0,
-          admissions: b.total_admissions || 0,
-          revenue: b.total_revenue || 0,
-          growth: b.growth || "10.0%",
+          students: Number(b.total_students || b.students_count || 0),
+          admissions: Number(b.total_admissions || b.admissions_count || 0),
+          revenue: Number(b.total_revenue || b.revenue || 0),
+          growth: b.growth || "0%",
           trend: "up" as const,
-          coursesCount: b.courses_count || 12,
-          staff: b.total_staff || 15
+          coursesCount: Number(b.courses_count || 0),
+          staff: Number(b.total_staff || b.staff_count || 0)
         }));
         setBranches(mapped);
       } else {
@@ -61,6 +82,7 @@ export default function BranchesPage() {
       }
     } catch (err) {
       console.error("Error fetching branches:", err);
+      setBranches([]);
     } finally {
       setLoading(false);
     }

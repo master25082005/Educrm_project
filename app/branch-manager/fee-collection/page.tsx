@@ -8,8 +8,7 @@ import {
   Filter,
   ChevronRight,
   ChevronLeft,
-  CreditCard,
-  Trash2
+  CreditCard
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 
@@ -223,8 +222,7 @@ export default function FeeCollectionPage() {
                     <th className="py-3 px-4">Course</th>
                     <th className="py-3 px-4">Mode</th>
                     <th className="py-3 px-4 text-right">Amount (₹)</th>
-                    <th className="py-3 px-4 text-center">Status</th>
-                    <th className="py-3 px-4 text-right rounded-tr-2xl">Actions</th>
+                    <th className="py-3 px-4 text-center rounded-tr-2xl">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
@@ -242,16 +240,6 @@ export default function FeeCollectionPage() {
                         <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${getStatusBadgeStyle(fc.status)}`}>
                           {fc.status}
                         </span>
-                      </td>
-                      <td className="py-3 px-4 text-right">
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(fc.id)}
-                          className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                          title="Delete Receipt"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
                       </td>
                     </tr>
                   ))}

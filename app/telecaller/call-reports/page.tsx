@@ -1,20 +1,18 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
+import Link from "next/link";
 import {
   FileText,
   Plus,
-  Calendar,
-  ChevronDown,
   Search,
   Download,
   Trash2,
-  Eye,
   CheckCircle,
-  Clock,
-  HelpCircle,
+  MoreVertical,
   FileBarChart2,
 } from "lucide-react";
+import EduSelect from "@/components/ui/EduSelect";
 import { cn } from "@/lib/utils/cn";
 
 // --- Mock Data ---
@@ -48,7 +46,7 @@ const INITIAL_REPORTS: ReportItem[] = [
     id: "2",
     name: "Leads Conversion Report",
     description: "Conversion analysis of leads",
-    category: "Leads",
+    category: "Leads & Enquiries",
     type: "Analytics",
     date: "May 22, 2025",
     time: "10:30 AM",
@@ -60,7 +58,7 @@ const INITIAL_REPORTS: ReportItem[] = [
     id: "3",
     name: "Follow Ups Report",
     description: "Follow up activities summary",
-    category: "Follow Ups",
+    category: "Calls",
     type: "Summary",
     date: "May 22, 2025",
     time: "09:45 AM",
@@ -108,7 +106,7 @@ const INITIAL_REPORTS: ReportItem[] = [
     id: "7",
     name: "Inactive Leads Report",
     description: "List of inactive leads",
-    category: "Leads",
+    category: "Leads & Enquiries",
     type: "Detailed",
     date: "May 21, 2025",
     time: "11:00 AM",
@@ -156,8 +154,9 @@ const INITIAL_REPORTS: ReportItem[] = [
 
 export default function ReportsPage() {
   const [toast, setToast] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<string>("All Reports");
-  const [dateRange] = useState<string>("May 16 - May 22, 2025");
+  const [activeCategory, setActiveCategory] = useState<string>("All Reports");
+  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
 
   // New Report Modal State
   const [showCreateModal, setShowCreateModal] = useState<boolean>(false);
@@ -167,22 +166,29 @@ export default function ReportsPage() {
 
   const [reports, setReports] = useState<ReportItem[]>(INITIAL_REPORTS);
 
+  // Click outside listener for row action popovers
+  useEffect(() => {
+    const handleClickOutside = () => setOpenMenuId(null);
+    window.addEventListener("click", handleClickOutside);
+    return () => window.removeEventListener("click", handleClickOutside);
+  }, []);
+
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(null), 2500);
   };
 
-  // --- Tab Filter helper ---
+  // --- Search & Category Filter helper ---
   const filteredReports = useMemo(() => {
     return reports.filter((item) => {
-      // Tab check
-      if (activeTab !== "All Reports") {
-        if (activeTab === "Performance" && item.category !== "Performance") return false;
-        if (activeTab === "Leads & Enquiries" && item.category !== "Leads & Enquiries" && item.category !== "Leads") return false;
-        if (activeTab === "Calls" && item.category !== "Calls") return false;
-        if (activeTab === "Students" && item.category !== "Students") return false;
+      // Category Filter check
+      if (activeCategory !== "All Reports") {
+        if (activeCategory === "Performance" && item.category !== "Performance") return false;
+        if (activeCategory === "Leads & Enquiries" && item.category !== "Leads & Enquiries" && item.category !== "Leads") return false;
+        if (activeCategory === "Calls" && item.category !== "Calls") return false;
+        if (activeCategory === "Students" && item.category !== "Students") return false;
         if (
-          activeTab === "Others" &&
+          activeCategory === "Others" &&
           (item.category === "Performance" ||
             item.category === "Leads" ||
             item.category === "Leads & Enquiries" ||
@@ -192,9 +198,19 @@ export default function ReportsPage() {
           return false;
       }
 
+      // Search Query filter
+      if (searchQuery.trim() !== "") {
+        const q = searchQuery.toLowerCase();
+        const matchName = item.name.toLowerCase().includes(q);
+        const matchDesc = item.description.toLowerCase().includes(q);
+        const matchCat = item.category.toLowerCase().includes(q);
+        const matchType = item.type.toLowerCase().includes(q);
+        return matchName || matchDesc || matchCat || matchType;
+      }
+
       return true;
     });
-  }, [reports, activeTab]);
+  }, [reports, activeCategory, searchQuery]);
 
   // --- Create Report Handler ---
   const handleCreateReport = (e: React.FormEvent) => {
@@ -209,7 +225,7 @@ export default function ReportsPage() {
       description: `Custom ${newReportCategory.toLowerCase()} report`,
       category: newReportCategory,
       type: newReportType,
-      date: "May 22, 2025",
+      date: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
       time: "12:00 PM",
       author: "Neha Verma",
       avatar: "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150",
@@ -228,7 +244,7 @@ export default function ReportsPage() {
   };
 
   return (
-    <div className="relative h-full flex flex-col select-none pr-1 p-3 sm:p-6 text-left gap-3 sm:gap-4">
+    <div className="w-full bg-slate-50/40 relative font-sans min-h-screen">
       {/* Toast Alert */}
       {toast && (
         <div className="fixed bottom-5 right-5 z-50 bg-slate-900 text-white text-[11px] font-bold px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-2 animate-in slide-in-from-bottom-5 duration-200">
@@ -237,131 +253,191 @@ export default function ReportsPage() {
         </div>
       )}
 
-      {/* Page Header */}
-      <div className="flex items-center justify-between shrink-0">
-        <div>
-          <h1 className="text-xl font-black text-slate-900 flex items-center gap-1.5 leading-none">
-            Reports
-            <FileText className="w-5 h-5 text-[#4F46E5]" />
-          </h1>
-          <p className="text-xs text-slate-400 font-semibold mt-1">Generate and analyze reports to track performance and activities.</p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setShowCreateModal(true)}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 bg-[#4F46E5] hover:bg-[#4338CA] text-white text-[10px] font-bold rounded-xl shadow-md transition-all cursor-pointer active:scale-95"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>New Report</span>
-          </button>
-        </div>
-      </div>
-
-      {/* KPI Widgets Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 shrink-0">
-        {[
-          { title: "Total Reports", val: String(reports.length), color: "text-indigo-600 bg-indigo-50", hoverBorder: "hover:border-indigo-500 hover:bg-indigo-50/40 hover:shadow-indigo-500/10 hover:shadow-lg" },
-          { title: "Completed", val: String(reports.filter(r => r.status === "Completed").length), color: "text-emerald-600 bg-emerald-50", hoverBorder: "hover:border-emerald-500 hover:bg-emerald-50/40 hover:shadow-emerald-500/10 hover:shadow-lg" },
-          { title: "Scheduled", val: String(reports.filter(r => r.status === "Scheduled").length), color: "text-amber-600 bg-amber-50", hoverBorder: "hover:border-amber-500 hover:bg-amber-50/40 hover:shadow-amber-500/10 hover:shadow-lg" },
-        ].map((kpi, idx) => (
-          <div key={idx} className={cn("bg-white border border-slate-200/80 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5 flex items-center gap-2.5 sm:gap-3 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 cursor-pointer group", kpi.hoverBorder)}>
-            <div className={cn("p-2 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-110", kpi.color)}>
-              <FileBarChart2 className="w-5 h-5" />
-            </div>
-            <div>
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">{kpi.title}</span>
-              <p className="text-xl font-black text-slate-900 mt-0.5 leading-tight">{kpi.val}</p>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Outer Wrapper */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 flex-1">
-        {/* Left Column: Table & Filters */}
-        <div className="lg:col-span-9 bg-white border border-slate-200/80 rounded-xl sm:rounded-2xl shadow-sm/5 flex flex-col flex-1 overflow-hidden">
-          {/* Tabs Selector */}
-          <div className="flex border-b border-slate-100 px-4 shrink-0 overflow-x-auto whitespace-nowrap scrollbar-none">
-            {["All Reports", "Calls", "Leads & Enquiries", "Performance", "Students", "Others"].map((tab) => (
-              <button
-                key={tab}
-                onClick={() => setActiveTab(tab)}
-                className={cn(
-                  "px-3.5 py-2.5 text-[11px] font-bold transition-all relative border-b-2 cursor-pointer shrink-0 whitespace-nowrap",
-                  activeTab === tab
-                    ? "text-indigo-600 border-indigo-600"
-                    : "text-slate-500 border-transparent hover:text-slate-800"
-                )}
-              >
-                {tab}
-              </button>
-            ))}
+      <div className="p-4 md:p-6 flex flex-col space-y-4 w-full max-w-7xl mx-auto text-left">
+        
+        {/* ── 1. Page Header with + New Report Button ────────────────── */}
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 py-1 text-left">
+          <div className="flex-1 min-w-0">
+            <nav aria-label="Breadcrumb" className="flex items-center gap-1 mb-1.5 flex-wrap">
+              <div className="flex items-center text-[10px] font-bold">
+                <Link href="/telecaller/dashboard" className="text-[#613AF5] hover:text-[#4f2de8] transition-colors">
+                  Dashboard
+                </Link>
+              </div>
+              <span className="text-[10px] font-bold text-slate-400 mx-0.5">&gt;</span>
+              <span className="text-[10px] font-bold text-[#64748B]">Reports</span>
+            </nav>
+            <h1 className="text-[20px] font-black text-[#07104d] tracking-tight leading-none flex items-center gap-2">
+              Reports
+              <FileText className="w-5 h-5 text-[#613AF5]" />
+            </h1>
+            <p className="text-[12px] font-semibold text-[#64748B] mt-1.5">
+              Generate and analyze reports to track performance and activities.
+            </p>
           </div>
 
+          <div className="flex items-center gap-2 self-end md:self-center">
+            <button
+              type="button"
+              onClick={() => setShowCreateModal(true)}
+              className="flex items-center gap-1.5 px-4 py-2 bg-[#613AF5] hover:bg-[#4f2de8] text-white rounded-xl text-xs font-semibold transition-all shadow-xs hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>New Report</span>
+            </button>
+          </div>
+        </div>
 
+        {/* ── 2. KPI Cards Row ─────────────────────────────────────────── */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 flex-shrink-0">
+          {[
+            { title: "Total Reports", val: String(reports.length), color: "text-indigo-600 bg-indigo-50", hoverBorder: "hover:border-indigo-500 hover:bg-indigo-50/40 hover:shadow-indigo-500/10 hover:shadow-lg" },
+            { title: "Completed", val: String(reports.filter(r => r.status === "Completed").length), color: "text-emerald-600 bg-emerald-50", hoverBorder: "hover:border-emerald-500 hover:bg-emerald-50/40 hover:shadow-emerald-500/10 hover:shadow-lg" },
+            { title: "Scheduled", val: String(reports.filter(r => r.status === "Scheduled").length), color: "text-amber-600 bg-amber-50", hoverBorder: "hover:border-amber-500 hover:bg-amber-50/40 hover:shadow-amber-500/10 hover:shadow-lg" },
+          ].map((kpi, idx) => (
+            <div key={idx} className={cn("bg-white border border-slate-200/80 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5 flex items-center gap-2.5 sm:gap-3 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 cursor-pointer group", kpi.hoverBorder)}>
+              <div className={cn("p-2 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-110", kpi.color)}>
+                <FileBarChart2 className="w-5 h-5" />
+              </div>
+              <div>
+                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">{kpi.title}</span>
+                <p className="text-xl font-black text-slate-900 mt-0.5 leading-tight">{kpi.val}</p>
+              </div>
+            </div>
+          ))}
+        </div>
 
-          {/* Table list */}
-          <div className="overflow-x-auto flex-1">
-            <table className="w-full text-left border-collapse">
+        {/* ── 3. Admission Manager Style Filter Card ───────────────────── */}
+        <div className="bg-white border border-slate-200/85 rounded-2xl p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shadow-sm flex-shrink-0 relative">
+          <div className="relative flex-1 min-w-[200px]">
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
+            <input
+              type="text"
+              placeholder="Search reports..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full h-9 bg-white border border-slate-200 rounded-lg pl-10 pr-3 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/15 focus:border-[#613AF5] transition-colors font-medium"
+            />
+          </div>
+
+          <div className="flex items-center gap-3 justify-between sm:justify-end">
+            <div className="w-48 shrink-0">
+              <EduSelect
+                value={activeCategory}
+                onChange={(val) => setActiveCategory(val)}
+                options={[
+                  { value: "All Reports", label: "All Reports" },
+                  { value: "Calls", label: "Calls" },
+                  { value: "Leads & Enquiries", label: "Leads & Enquiries" },
+                  { value: "Performance", label: "Performance" },
+                  { value: "Students", label: "Students" },
+                  { value: "Others", label: "Others" }
+                ]}
+                size="sm"
+              />
+            </div>
+
+            <div className="flex-shrink-0 bg-violet-50 text-[#613AF5] border border-[#613AF5]/20 rounded-lg px-3 h-9 flex items-center justify-center font-semibold text-xs">
+              {filteredReports.length} Reports
+            </div>
+          </div>
+        </div>
+
+        {/* ── 4. Admission Manager Style Table Card (Single Column Layout) ─ */}
+        <div className="bg-white border border-slate-200/80 rounded-2xl flex flex-col shadow-sm overflow-hidden h-auto">
+          <div className="overflow-x-auto w-full">
+            <table className="w-full text-left border-collapse min-w-[850px]">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-100 text-[10px] font-bold text-slate-455 uppercase">
-                  <th className="py-2.5 px-3">Report Name</th>
-                  <th className="py-2.5 px-3">Category</th>
-                  <th className="py-2.5 px-3">Type</th>
-                  <th className="py-2.5 px-3">Generated Date</th>
-                  <th className="py-2.5 px-3">Status</th>
-                  <th className="py-2.5 px-3 text-center">Action</th>
+                <tr className="bg-[#F8FAFC] border-b border-slate-200/80 text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                  <th className="py-3 px-4 rounded-tl-2xl">Report Name</th>
+                  <th className="py-3 px-4">Category</th>
+                  <th className="py-3 px-4">Type</th>
+                  <th className="py-3 px-4">Generated Date</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4 text-center rounded-tr-2xl">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-xs text-slate-600 font-medium">
+              <tbody className="divide-y divide-slate-100 text-xs">
                 {filteredReports.length > 0 ? (
                   filteredReports.map((report) => (
-                    <tr key={report.id} className="hover:bg-slate-50/50 transition-colors">
-                      <td className="py-2.5 px-3">
+                    <tr key={report.id} className="hover:bg-[#F8FAFC] transition-colors duration-150">
+                      <td className="py-3 px-4">
                         <div>
-                          <p className="font-bold text-slate-850">{report.name}</p>
-                          <p className="text-[10px] text-slate-400">{report.description}</p>
+                          <strong className="font-bold text-slate-800 leading-tight block">{report.name}</strong>
+                          <span className="text-[10px] text-slate-400 font-medium block">{report.description}</span>
                         </div>
                       </td>
-                      <td className="py-2.5 px-3">
-                        <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-indigo-50 text-indigo-600 uppercase">
+                      <td className="py-3 px-4">
+                        <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-violet-50 text-[#613AF5] border border-violet-100 uppercase">
                           {report.category}
                         </span>
                       </td>
-                      <td className="py-2.5 px-3 font-bold text-slate-500">{report.type}</td>
-                      <td className="py-2.5 px-3 whitespace-nowrap text-slate-400">{report.date}</td>
-                      <td className="py-2.5 px-3">
+                      <td className="py-3 px-4 text-slate-700 font-semibold">{report.type}</td>
+                      <td className="py-3 px-4 text-slate-600 font-medium whitespace-nowrap">{report.date}</td>
+                      <td className="py-3 px-4">
                         <span
                           className={cn(
-                            "px-2 py-0.5 rounded-full text-[9px] font-black uppercase",
-                            report.status === "Completed" ? "bg-emerald-50 text-emerald-600" : "bg-amber-50 text-amber-600"
+                            "inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold border",
+                            report.status === "Completed"
+                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                              : "bg-amber-50 text-amber-700 border-amber-200"
                           )}
                         >
                           {report.status}
                         </span>
                       </td>
-                      <td className="py-2.5 px-3">
-                        <div className="flex items-center justify-center gap-1.5">
+                      <td className="py-3 px-4">
+                        {/* 3-Dots Action Popover Menu */}
+                        <div className="relative flex justify-center">
                           <button
-                            onClick={() => showToast(`Downloading ${report.name}`)}
-                            className="p-1 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition-colors"
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setOpenMenuId(openMenuId === report.id ? null : report.id);
+                            }}
+                            className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-[#613AF5] hover:bg-violet-50 transition-colors cursor-pointer"
+                            title="Actions"
                           >
-                            <Download className="w-3.5 h-3.5" />
+                            <MoreVertical className="w-4 h-4" />
                           </button>
-                          <button
-                            onClick={() => handleDeleteReport(report.id)}
-                            className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+
+                          {openMenuId === report.id && (
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className="absolute right-2 top-9 z-40 w-40 bg-white border border-slate-200/90 rounded-xl shadow-xl p-1.5 flex flex-col gap-1 text-xs font-semibold animate-in fade-in zoom-in-95 duration-150"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  showToast(`Downloading ${report.name}`);
+                                }}
+                                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 transition-colors text-left cursor-pointer"
+                              >
+                                <Download className="w-3.5 h-3.5 text-indigo-600" />
+                                <span>Download</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  handleDeleteReport(report.id);
+                                }}
+                                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-slate-700 hover:bg-rose-50 hover:text-rose-700 transition-colors text-left cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5 text-rose-600" />
+                                <span>Delete</span>
+                              </button>
+                            </div>
+                          )}
                         </div>
                       </td>
                     </tr>
                   ))
                 ) : (
                   <tr>
-                    <td colSpan={6} className="py-8 text-center text-slate-400 font-bold">
+                    <td colSpan={6} className="py-10 text-center text-xs text-slate-400 font-medium">
                       No reports generated match selected filters.
                     </td>
                   </tr>
@@ -371,62 +447,12 @@ export default function ReportsPage() {
           </div>
         </div>
 
-        {/* Right Column: Sidebar Analytics */}
-        <div className="lg:col-span-3 flex flex-col gap-4 sm:gap-6">
-          {/* Quick Analytics Summary */}
-          <div className="bg-white border border-slate-200/80 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5 text-left">
-            <span className="text-[12px] font-bold text-slate-900 block mb-3">Analytics Summary</span>
-            <div className="space-y-3">
-              {[
-                { label: "Call performance reports", count: 4, pct: "40%" },
-                { label: "Lead logs", count: 3, pct: "30%" },
-                { label: "Scheduled automation", count: 2, pct: "20%" },
-                { label: "Other logs", count: 1, pct: "10%" },
-              ].map((item, idx) => (
-                <div key={idx} className="space-y-1">
-                  <div className="flex items-center justify-between text-[10px] font-bold">
-                    <span className="text-slate-450">{item.label}</span>
-                    <span className="text-slate-800">{item.count}</span>
-                  </div>
-                  <div className="w-full bg-slate-100 h-1 rounded-full overflow-hidden">
-                    <div className="h-full bg-indigo-500 rounded-full" style={{ width: item.pct }} />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Quick actions panel */}
-          <div className="bg-white border border-slate-200/80 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5 text-left">
-            <span className="text-[12px] font-bold text-slate-900 block mb-3">Templates Quick Links</span>
-            <div className="space-y-2 text-[11px] font-bold">
-              {[
-                "Daily Agent Call Stats Log",
-                "Conversion Analysis by Source",
-                "Monthly Targets vs Achievements",
-              ].map((link, idx) => (
-                <button
-                  key={idx}
-                  onClick={() => {
-                    setNewReportName(link);
-                    setNewReportCategory("Performance");
-                    setNewReportType("Detailed");
-                    setShowCreateModal(true);
-                  }}
-                  className="w-full text-left p-2.5 rounded-xl border border-slate-100 hover:border-indigo-300 hover:bg-indigo-50/10 text-slate-600 hover:text-indigo-600 transition-all"
-                >
-                  {link}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
       </div>
 
       {/* Create Report Modal */}
       {showCreateModal && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center z-50">
-          <div className="bg-white rounded-3xl p-6 border border-slate-200 shadow-2xl w-full max-w-[400px] text-left space-y-4">
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-3xl p-6 border border-slate-200 shadow-2xl w-full max-w-[400px] text-left space-y-4 font-sans">
             <div>
               <h3 className="text-sm font-black text-slate-900">Generate New Report</h3>
               <p className="text-[10px] text-slate-400 mt-0.5">Select configuration to build your custom report.</p>
@@ -440,7 +466,7 @@ export default function ReportsPage() {
                   value={newReportName}
                   onChange={(e) => setNewReportName(e.target.value)}
                   placeholder="e.g. Agent Outbound Log"
-                  className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none focus:border-indigo-500"
+                  className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none focus:border-[#613AF5]"
                 />
               </div>
 
@@ -449,10 +475,10 @@ export default function ReportsPage() {
                 <select
                   value={newReportCategory}
                   onChange={(e) => setNewReportCategory(e.target.value)}
-                  className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none focus:border-indigo-500 bg-white"
+                  className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none focus:border-[#613AF5] bg-white"
                 >
                   <option value="Calls">Calls</option>
-                  <option value="Leads">Leads & Enquiries</option>
+                  <option value="Leads & Enquiries">Leads & Enquiries</option>
                   <option value="Performance">Performance</option>
                   <option value="Students">Students</option>
                 </select>
@@ -463,7 +489,7 @@ export default function ReportsPage() {
                 <select
                   value={newReportType}
                   onChange={(e) => setNewReportType(e.target.value)}
-                  className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none focus:border-indigo-500 bg-white"
+                  className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none focus:border-[#613AF5] bg-white"
                 >
                   <option value="Summary">Summary</option>
                   <option value="Analytics">Analytics</option>
@@ -478,13 +504,13 @@ export default function ReportsPage() {
                     setShowCreateModal(false);
                     setNewReportName("");
                   }}
-                  className="px-3.5 py-2 text-xs font-bold text-slate-500 hover:text-slate-700 bg-white border border-slate-200 rounded-xl"
+                  className="px-3.5 py-2 text-xs font-bold text-slate-500 hover:text-slate-700 bg-white border border-slate-200 rounded-xl cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-xs font-bold text-white bg-[#4F46E5] hover:bg-[#4338CA] rounded-xl shadow-md"
+                  className="px-4 py-2 text-xs font-bold text-white bg-[#613AF5] hover:bg-[#4f2de8] rounded-xl shadow-xs cursor-pointer"
                 >
                   Generate
                 </button>

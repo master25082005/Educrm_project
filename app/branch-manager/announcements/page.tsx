@@ -8,8 +8,7 @@ import {
   Filter,
   ChevronRight,
   ChevronLeft,
-  Pin,
-  Trash2
+  Pin
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 
@@ -192,8 +191,7 @@ export default function AnnouncementsPage() {
                     <th className="py-3 px-4">Category</th>
                     <th className="py-3 px-4">Description</th>
                     <th className="py-3 px-4">Audience</th>
-                    <th className="py-3 px-4">Published Date</th>
-                    <th className="py-3 px-4 text-right rounded-tr-2xl">Actions</th>
+                    <th className="py-3 px-4 rounded-tr-2xl">Published Date</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
@@ -215,16 +213,6 @@ export default function AnnouncementsPage() {
                       </td>
                       <td className="py-3 px-4 text-slate-600 font-medium">{ann.audience}</td>
                       <td className="py-3 px-4 text-slate-600 font-medium">{ann.publishedDate}</td>
-                      <td className="py-3 px-4 text-right">
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(ann.id)}
-                          className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                          title="Delete Announcement"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </td>
                     </tr>
                   ))}
                 </tbody>

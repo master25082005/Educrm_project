@@ -128,7 +128,7 @@ export default function LeadsPage() {
   return (
     <div className="space-y-5 text-slate-800 font-inter text-xs">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 bg-white p-4 border border-slate-200 rounded-xl shadow-sm">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 py-1">
         <div>
           <h1 className="font-sora font-extrabold text-2xl text-slate-900 tracking-tight">Leads Pipeline</h1>
           <p className="text-slate-500 font-medium text-xs mt-0.5">Manage and track all lead acquisitions in real-time.</p>

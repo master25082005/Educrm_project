@@ -8,8 +8,7 @@ import {
   Filter,
   ChevronRight,
   ChevronLeft,
-  Receipt,
-  Trash2
+  Receipt
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 
@@ -213,8 +212,7 @@ export default function ExpensesPage() {
                     <th className="py-3 px-4">Department</th>
                     <th className="py-3 px-4">Paid To</th>
                     <th className="py-3 px-4 text-right">Amount (₹)</th>
-                    <th className="py-3 px-4 text-center">Status</th>
-                    <th className="py-3 px-4 text-right rounded-tr-2xl">Actions</th>
+                    <th className="py-3 px-4 text-center rounded-tr-2xl">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
@@ -229,16 +227,6 @@ export default function ExpensesPage() {
                         <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${getStatusBadgeStyle(e.status)}`}>
                           {e.status}
                         </span>
-                      </td>
-                      <td className="py-3 px-4 text-right">
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteExpense(e.id)}
-                          className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                          title="Delete Expense"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
                       </td>
                     </tr>
                   ))}
