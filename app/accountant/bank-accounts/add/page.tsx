@@ -7,7 +7,6 @@ import { supabase } from "@/lib/supabaseClient";
 import {
   Landmark,
   Building,
-  HelpCircle,
   Save,
   AlertCircle,
   CheckCircle2,
@@ -76,7 +75,7 @@ export default function AddBankAccountPage() {
   const [branchAddress, setBranchAddress] = useState("");
   const [accountHolderName, setAccountHolderName] = useState("");
   const [accountHolderType, setAccountHolderType] = useState("");
-  const [openingBalance, setOpeningBalance] = useState("0.00");
+  const [openingBalance, setOpeningBalance] = useState("");
   const [balanceType, setBalanceType] = useState("");
   const [openingBalanceDate, setOpeningBalanceDate] = useState("");
   const [status, setStatus] = useState<"Active" | "Inactive">("Active");
@@ -89,7 +88,6 @@ export default function AddBankAccountPage() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [ifscHelperMsg, setIfscHelperMsg] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
-  const [showIfscModal, setShowIfscModal] = useState(false);
 
   // --- Dirty / Unsaved Changes Tracking ---
   const isDirty = useMemo(() => {
@@ -104,7 +102,7 @@ export default function AddBankAccountPage() {
       branchAddress !== "" ||
       (accountHolderName !== "" && accountHolderName !== tenantInfo?.name) ||
       accountHolderType !== "" ||
-      openingBalance !== "0.00" ||
+      openingBalance !== "" ||
       balanceType !== "" ||
       openingBalanceDate !== "" ||
       status !== "Active" ||
@@ -286,9 +284,35 @@ export default function AddBankAccountPage() {
     }
   };
 
-  // Click handler for "Find IFSC Code" helper
-  const handleFindIfscHelp = () => {
-    setShowIfscModal(true);
+
+  // Formatted numeric input handler for Opening Balance
+  const handleOpeningBalanceChange = (val: string) => {
+    // 1. Allow only digits and at most one decimal point
+    let cleaned = val.replace(/[^0-9.]/g, "");
+
+    // 2. Prevent multiple decimal points
+    const parts = cleaned.split(".");
+    if (parts.length > 2) {
+      cleaned = parts[0] + "." + parts.slice(1).join("");
+    }
+
+    // 3. Limit to 2 decimal places max
+    if (parts.length === 2 && parts[1].length > 2) {
+      cleaned = parts[0] + "." + parts[1].slice(0, 2);
+    }
+
+    // 4. Remove unwanted leading zeros (e.g. "000123" -> "123", "05" -> "5", "00" -> "0")
+    // but keep "0" or "0.xx" if it starts with "0."
+    if (cleaned.startsWith("0") && cleaned.length > 1 && !cleaned.startsWith("0.")) {
+      cleaned = cleaned.replace(/^0+(?=\d)/, "");
+    }
+
+    // 5. If user types starting with '.', prepend '0' -> ".5" -> "0.5"
+    if (cleaned.startsWith(".")) {
+      cleaned = "0" + cleaned;
+    }
+
+    setOpeningBalance(cleaned);
   };
 
   // Form Cancellation Action
@@ -316,7 +340,7 @@ export default function AddBankAccountPage() {
     if (!ifscCode) newErrors.ifscCode = "IFSC Code is required.";
     if (!accountHolderName) newErrors.accountHolderName = "Account Holder Name is required.";
     if (!accountHolderType) newErrors.accountHolderType = "Account Holder Type is required.";
-    if (!openingBalance) newErrors.openingBalance = "Opening Balance is required.";
+    if (openingBalance === "" || openingBalance.trim() === "") newErrors.openingBalance = "Opening Balance is required.";
     if (!balanceType) newErrors.balanceType = "Balance Type is required.";
     if (!openingBalanceDate) newErrors.openingBalanceDate = "Opening Balance Date is required.";
 
@@ -364,7 +388,7 @@ export default function AddBankAccountPage() {
     setErrors({});
     const newErrors: Record<string, string> = {};
 
-    if (!bankName || !accountName || !accountNumber || !confirmAccountNumber || !accountType || !branchName || !ifscCode || !accountHolderName || !accountHolderType || !openingBalance || !balanceType || !openingBalanceDate) {
+    if (!bankName || !accountName || !accountNumber || !confirmAccountNumber || !accountType || !branchName || !ifscCode || !accountHolderName || !accountHolderType || openingBalance === "" || !balanceType || !openingBalanceDate) {
       alert("Please fill in all required fields.");
       setCurrentStep(1);
       return;
@@ -727,18 +751,9 @@ export default function AddBankAccountPage() {
                   {errors.branchName && <p className="text-[11px] text-rose-500 font-bold flex items-center gap-1 mt-1"><AlertCircle className="w-3 h-3" /> {errors.branchName}</p>}
                 </div>
 
-                {/* IFSC Code Input with Action Lookup */}
+                {/* IFSC Code Input */}
                 <div className="space-y-1">
-                  <div className="flex justify-between items-center mb-0.5">
-                    <label className="block text-[11.5px] font-bold text-slate-500 uppercase tracking-wider">IFSC Code <span className="text-rose-500">*</span></label>
-                    <button
-                      type="button"
-                      onClick={handleFindIfscHelp}
-                      className="text-[11px] font-extrabold text-indigo-600 hover:text-indigo-800 hover:underline cursor-pointer"
-                    >
-                      Find IFSC Code
-                    </button>
-                  </div>
+                  <label className="block text-[11.5px] font-bold text-slate-500 uppercase tracking-wider mb-0.5">IFSC Code <span className="text-rose-500">*</span></label>
                   <input
                     type="text"
                     name="ifscCode"
@@ -837,12 +852,13 @@ export default function AddBankAccountPage() {
                   <div className="relative">
                     <span className="absolute left-3.5 top-3.5 text-slate-400 font-bold text-[12px]">₹</span>
                     <input
-                      type="number"
-                      step="0.01"
+                      type="text"
+                      inputMode="decimal"
                       name="openingBalance"
                       placeholder="0.00"
                       value={openingBalance}
-                      onChange={(e) => setOpeningBalance(e.target.value)}
+                      onChange={(e) => handleOpeningBalanceChange(e.target.value)}
+                      onWheel={(e) => e.currentTarget.blur()}
                       className={cn(
                         "w-full bg-white border pl-7 pr-3.5 py-2.5 rounded-xl text-slate-800 text-[12px] font-semibold focus:outline-none focus:ring-1 focus:ring-indigo-500 font-mono",
                         errors.openingBalance ? "border-rose-300 focus:ring-rose-500" : "border-slate-200"
@@ -1203,56 +1219,6 @@ export default function AddBankAccountPage() {
         )}
       </div>
 
-      {/* Optional IFSC Code Information Help Modal */}
-      {showIfscModal && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full shadow-2xl flex flex-col overflow-hidden text-[12px] font-semibold text-slate-700">
-            
-            {/* Modal Header */}
-            <div className="px-6 py-4.5 border-b border-slate-100 flex items-center justify-between bg-slate-50">
-              <div className="flex items-center gap-2">
-                <HelpCircle className="w-5 h-5 text-indigo-650" />
-                <h3 className="text-[14px] font-black text-slate-800">Find IFSC Code Helper</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowIfscModal(false)}
-                className="p-1 rounded-lg hover:bg-slate-200 text-slate-400 hover:text-slate-600 transition cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Modal Body */}
-            <div className="p-6 space-y-4">
-              <p className="text-slate-500 font-medium leading-relaxed">
-                This utility is not connected to a live banking registry API. Please enter your branch's official 11-character IFSC code manually.
-              </p>
-              <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-100 space-y-2">
-                <span className="font-bold text-slate-800 block text-[11px] uppercase tracking-wider">Test IFSC codes (will auto-fill branch details):</span>
-                <ul className="space-y-1.5 font-mono text-[11px] text-indigo-650">
-                  <li>• SBI: <span className="font-bold text-slate-700 select-all">SBIN0001234</span></li>
-                  <li>• HDFC: <span className="font-bold text-slate-700 select-all">HDFC0004567</span></li>
-                  <li>• ICICI: <span className="font-bold text-slate-700 select-all">ICIC0007890</span></li>
-                  <li>• AXIS: <span className="font-bold text-slate-700 select-all">UTIB0001234</span></li>
-                </ul>
-              </div>
-            </div>
-
-            {/* Modal Footer */}
-            <div className="px-6 py-4 border-t border-slate-100 flex items-center justify-end bg-slate-50">
-              <button
-                type="button"
-                onClick={() => setShowIfscModal(false)}
-                className="px-5 py-2 bg-indigo-650 text-white rounded-xl font-bold hover:bg-indigo-700 transition cursor-pointer"
-              >
-                Got It
-              </button>
-            </div>
-
-          </div>
-        </div>
-      )}
 
       {/* Success Toast banner */}
       {toastMsg && (

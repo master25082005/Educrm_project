@@ -8,6 +8,7 @@ function cn(...classes: (string | boolean | undefined)[]) {
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   FinancePageHeader,
   FinanceSummaryCard,
@@ -58,6 +59,7 @@ const initialJournalEntries = [
 ];
 
 export default function JournalEntriesPage() {
+    const router = useRouter();
     const [activeTab, setActiveTab] = useState("All Entries");
   const [isSidePanelOpen, setIsSidePanelOpen] = useState(false);
   const [selectedEntry, setSelectedEntry] = useState<any | null>(null);
@@ -394,6 +396,7 @@ export default function JournalEntriesPage() {
                             <FinanceActionButton
                                 label="New Journal Entry"
                                 icon={Plus}
+                                onClick={() => router.push("/accountant/journal-entries/add")}
                             />
                         </div>
                     </div>

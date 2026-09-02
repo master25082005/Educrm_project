@@ -40,10 +40,40 @@ import {
   Upload,
   RefreshCw,
   EyeOff,
-  MoreHorizontal
+  MoreHorizontal,
+  ChevronDown
 } from "lucide-react";
 
 // --- Types ---
+interface VoucherItem {
+  id: string;
+  accountHead: string;
+  description: string;
+  amount: string;
+}
+
+const ACCOUNT_HEADS = [
+  "1200 - Tuition Fees",
+  "1210 - Admission Fees",
+  "1220 - Examination Fees",
+  "1230 - Registration Fees",
+  "1300 - Transport Fees",
+  "1350 - Hostel & Mess Fees",
+  "1400 - Library Income & Fines",
+  "1500 - General Receipts",
+  "1600 - Miscellaneous Income",
+  "5100 - Salaries & Staff Wages",
+  "5150 - Staff Advance",
+  "5200 - Office Expenses",
+  "5250 - Printing & Stationery",
+  "5300 - Repairs & Maintenance",
+  "5400 - Electricity & Water Charges",
+  "5500 - Internet & Communication",
+  "5600 - Travel & Conveyance",
+  "5700 - Lab & Classroom Consumables",
+  "5800 - Miscellaneous Expenses"
+];
+
 interface CashTransaction {
   id: string; // Voucher No
   date: string; // YYYY-MM-DD
@@ -297,16 +327,67 @@ export default function CashBookPage() {
   // --- Form States for Add/Edit Transaction ---
   const [formType, setFormType] = useState<"Receipt" | "Payment">("Receipt");
   const [formDate, setFormDate] = useState("2025-05-22");
-  const [formVoucherNo, setFormVoucherNo] = useState("");
-  const [formRefType, setFormRefType] = useState("");
+  const [formVoucherNo, setFormVoucherNo] = useState("AUTO");
   const [formRefNo, setFormRefNo] = useState("");
   const [formDescription, setFormDescription] = useState("");
-  const [formAmount, setFormAmount] = useState("");
-  const [formMethod, setFormMethod] = useState("Cash");
-  const [formCategory, setFormCategory] = useState("");
-  const [formChartAccount, setFormChartAccount] = useState("");
   const [formRemarks, setFormRemarks] = useState("");
-  const [formSaveAnother, setFormSaveAnother] = useState(false);
+  const [voucherItems, setVoucherItems] = useState<VoucherItem[]>([
+    { id: "1", accountHead: "", description: "", amount: "" },
+    { id: "2", accountHead: "", description: "", amount: "" }
+  ]);
+
+  // Total amount computed from items
+  const totalVoucherAmount = useMemo(() => {
+    return voucherItems.reduce((sum, item) => {
+      const n = parseFloat(item.amount);
+      return sum + (isNaN(n) ? 0 : n);
+    }, 0);
+  }, [voucherItems]);
+
+  const formatAmountValue = (num: number) => {
+    return num.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  };
+
+  const handleAddItem = () => {
+    setVoucherItems((prev) => [
+      ...prev,
+      { id: Date.now().toString(), accountHead: "", description: "", amount: "" }
+    ]);
+  };
+
+  const handleRemoveItem = (id: string) => {
+    if (voucherItems.length <= 1) {
+      setVoucherItems([{ id: "1", accountHead: "", description: "", amount: "" }]);
+      return;
+    }
+    setVoucherItems((prev) => prev.filter((item) => item.id !== id));
+  };
+
+  const handleUpdateItem = (id: string, field: keyof VoucherItem, value: string) => {
+    setVoucherItems((prev) =>
+      prev.map((item) => {
+        if (item.id !== id) return item;
+        if (field === "amount") {
+          let cleaned = value.replace(/[^0-9.]/g, "");
+          const parts = cleaned.split(".");
+          if (parts.length > 2) {
+            cleaned = parts[0] + "." + parts.slice(1).join("");
+          }
+          if (parts.length === 2 && parts[1].length > 2) {
+            cleaned = parts[0] + "." + parts[1].slice(0, 2);
+          }
+          if (cleaned.startsWith("0") && cleaned.length > 1 && !cleaned.startsWith("0.")) {
+            cleaned = cleaned.replace(/^0+(?=\d)/, "");
+          }
+          if (cleaned.startsWith(".")) {
+            cleaned = "0" + cleaned;
+          }
+          return { ...item, amount: cleaned };
+        }
+        return { ...item, [field]: value };
+      })
+    );
+  };
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -437,17 +518,16 @@ export default function CashBookPage() {
   // --- Action Handlers ---
   const handleOpenAdd = (type: "Receipt" | "Payment" = "Receipt") => {
     setFormType(type);
-    setFormDate("2025-05-22");
-    setFormVoucherNo("");
-    setFormRefType("");
+    const today = new Date().toISOString().split("T")[0];
+    setFormDate(today);
+    setFormVoucherNo("AUTO");
     setFormRefNo("");
     setFormDescription("");
-    setFormAmount("");
-    setFormMethod("Cash");
-    setFormCategory("");
-    setFormChartAccount("");
     setFormRemarks("");
-    setFormSaveAnother(false);
+    setVoucherItems([
+      { id: "1", accountHead: "", description: "", amount: "" },
+      { id: "2", accountHead: "", description: "", amount: "" }
+    ]);
     setView("add-transaction");
   };
 
@@ -456,15 +536,13 @@ export default function CashBookPage() {
     setFormType(tx.type);
     setFormDate(tx.date);
     setFormVoucherNo(tx.id);
-    setFormRefType(tx.referenceType);
-    setFormRefNo(tx.referenceNo);
+    setFormRefNo(tx.referenceNo === "-" ? "" : tx.referenceNo);
     setFormDescription(tx.particulars);
-    setFormAmount((tx.type === "Receipt" ? tx.receiptAmount : tx.paymentAmount)?.toString() || "");
-    setFormMethod("Cash");
-    setFormCategory(tx.category);
-    setFormChartAccount(tx.chartOfAccount);
     setFormRemarks(tx.remarks || "");
-    setFormSaveAnother(false);
+    const amt = (tx.type === "Receipt" ? tx.receiptAmount : tx.paymentAmount)?.toString() || "";
+    setVoucherItems([
+      { id: "1", accountHead: tx.chartOfAccount || "", description: tx.particulars || "", amount: amt }
+    ]);
     setView("edit-transaction");
   };
 
@@ -483,36 +561,39 @@ export default function CashBookPage() {
   const handleSaveTransaction = (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!formDate || !formDescription || !formAmount) {
-      alert("Please enter required fields (Date, Particulars/Description, and Amount).");
+    if (!formDate || !formDescription.trim()) {
+      alert("Please enter the required fields (Voucher Date and Particulars).");
       return;
     }
 
-    const amt = parseFloat(formAmount) || 0;
-    if (amt <= 0) {
-      alert("Amount must be a positive number.");
+    if (totalVoucherAmount <= 0) {
+      alert("Please enter at least one valid amount in Amount Details.");
       return;
     }
 
-    // Auto-generate voucher number if left blank
+    // Auto-generate voucher number if "AUTO" or left blank
     let voucherId = formVoucherNo;
-    if (!voucherId) {
+    if (!voucherId || voucherId === "AUTO") {
       const yearPrefix = formDate.substring(2, 4) + formDate.substring(5, 7);
       const randNum = Math.floor(100 + Math.random() * 900);
       voucherId = formType === "Receipt" ? `CR/${yearPrefix}/${randNum}` : `CP/${yearPrefix}/${randNum}`;
     }
 
+    const firstValidItem = voucherItems.find((i) => i.accountHead) || voucherItems[0];
+    const chartAccount = firstValidItem?.accountHead || (formType === "Receipt" ? "1200 - Tuition Fees" : "5200 - Office Expenses");
+    const category = chartAccount.includes("-") ? chartAccount.split("-")[1].trim() : (formType === "Receipt" ? "Fee Collection" : "Office Expenses");
+
     const newTx: CashTransaction = {
       id: voucherId,
       date: formDate,
       particulars: formDescription,
-      receiptAmount: formType === "Receipt" ? amt : null,
-      paymentAmount: formType === "Payment" ? amt : null,
+      receiptAmount: formType === "Receipt" ? totalVoucherAmount : null,
+      paymentAmount: formType === "Payment" ? totalVoucherAmount : null,
       type: formType,
-      referenceType: formRefType || "None",
+      referenceType: formRefNo ? "Reference" : "None",
       referenceNo: formRefNo || "-",
-      category: formCategory || (formType === "Receipt" ? "Misc Income" : "Office Expenses"),
-      chartOfAccount: formChartAccount || (formType === "Receipt" ? "1500 - General Receipts" : "5200 - Office Expenses"),
+      category: category,
+      chartOfAccount: chartAccount,
       remarks: formRemarks
     };
 
@@ -559,17 +640,8 @@ export default function CashBookPage() {
       triggerToast(`Cash transaction ${voucherId} details updated.`);
     }
 
-    if (formSaveAnother && view === "add-transaction") {
-      // Reset form fields but keep Save Another checked and update Opening Balance view
-      setFormVoucherNo("");
-      setFormRefNo("");
-      setFormDescription("");
-      setFormAmount("");
-      setFormRemarks("");
-    } else {
-      setView("dashboard");
-      setSelectedTransaction(null);
-    }
+    setView("dashboard");
+    setSelectedTransaction(null);
   };
 
   // Export cash book
@@ -788,19 +860,16 @@ export default function CashBookPage() {
 
   // --- Dynamic Cash Balance Calculations for Add Transaction Screen ---
   const openingBalanceForAddScreen = useMemo(() => {
-    // If saving another, calculate what the balance will be *after* current mock list,
-    // which is equal to stats.closingBalance
     return stats.closingBalance;
   }, [stats]);
 
   const liveClosingBalance = useMemo(() => {
-    const inputAmt = parseFloat(formAmount) || 0;
     if (formType === "Receipt") {
-      return openingBalanceForAddScreen + inputAmt;
+      return openingBalanceForAddScreen + totalVoucherAmount;
     } else {
-      return openingBalanceForAddScreen - inputAmt;
+      return openingBalanceForAddScreen - totalVoucherAmount;
     }
-  }, [openingBalanceForAddScreen, formAmount, formType]);
+  }, [openingBalanceForAddScreen, totalVoucherAmount, formType]);
 
   return (
     <div className="space-y-4 font-sans text-left">
@@ -1032,6 +1101,332 @@ export default function CashBookPage() {
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {/* ---------------------------------------------------- */}
+      {/* 2. ADD / EDIT VOUCHER VIEW                           */}
+      {/* ---------------------------------------------------- */}
+      {(view === "add-transaction" || view === "edit-transaction") && (
+        <div className="space-y-6 animate-in fade-in duration-200">
+          
+          {/* Top Header / Breadcrumb */}
+          <div>
+            <button
+              type="button"
+              onClick={() => {
+                setView("dashboard");
+                setSelectedTransaction(null);
+              }}
+              className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-indigo-600 hover:text-indigo-800 transition-colors cursor-pointer mb-2"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>Back to Cash Book</span>
+            </button>
+
+            <h1 className="text-2xl font-black text-slate-900 tracking-tight">
+              {view === "edit-transaction" ? "Edit Cash Book Voucher" : "Add Cash Book Voucher"}
+            </h1>
+            <p className="text-[13px] text-slate-500 font-normal mt-0.5">
+              {view === "edit-transaction" ? "Update cash transaction details" : "Record a new cash transaction"}
+            </p>
+          </div>
+
+          {/* Main White Card Form */}
+          <form onSubmit={handleSaveTransaction} className="bg-white rounded-2xl border border-slate-200/90 p-6 md:p-8 shadow-xs space-y-7">
+            
+            {/* Section 1: Voucher Details */}
+            <div className="space-y-4">
+              <h3 className="text-[14px] font-bold text-slate-800 tracking-tight">
+                Voucher Details
+              </h3>
+
+              {/* Row 1: Voucher No, Voucher Date, Reference */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+                
+                {/* Voucher No */}
+                <div className="space-y-1.5">
+                  <label className="block text-[12px] font-semibold text-slate-700">
+                    Voucher No.
+                  </label>
+                  <input
+                    type="text"
+                    disabled
+                    value={formVoucherNo || "AUTO"}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-[13px] text-slate-500 font-mono font-medium focus:outline-none cursor-not-allowed"
+                  />
+                </div>
+
+                {/* Voucher Date */}
+                <div className="space-y-1.5">
+                  <label className="block text-[12px] font-semibold text-slate-700">
+                    Voucher Date <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="relative">
+                    <input
+                      type="date"
+                      value={formDate}
+                      onChange={(e) => setFormDate(e.target.value)}
+                      required
+                      className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-[13px] text-slate-800 font-medium focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 cursor-pointer"
+                    />
+                  </div>
+                </div>
+
+                {/* Reference */}
+                <div className="space-y-1.5">
+                  <label className="block text-[12px] font-semibold text-slate-700">
+                    Reference (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Bill No., Cheque No., Ref No."
+                    value={formRefNo}
+                    onChange={(e) => setFormRefNo(e.target.value)}
+                    className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-[13px] text-slate-800 placeholder:text-slate-400 font-medium focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500"
+                  />
+                </div>
+              </div>
+
+              {/* Row 2: Particulars, Narration */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-1">
+                
+                {/* Particulars */}
+                <div className="space-y-1.5">
+                  <label className="block text-[12px] font-semibold text-slate-700">
+                    Particulars <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Enter particular details"
+                    value={formDescription}
+                    onChange={(e) => setFormDescription(e.target.value)}
+                    required
+                    className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-[13px] text-slate-800 placeholder:text-slate-400 font-medium focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500"
+                  />
+                </div>
+
+                {/* Narration */}
+                <div className="space-y-1.5">
+                  <label className="block text-[12px] font-semibold text-slate-700">
+                    Narration (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Enter narration (optional)"
+                    value={formRemarks}
+                    onChange={(e) => setFormRemarks(e.target.value)}
+                    className="w-full bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-[13px] text-slate-800 placeholder:text-slate-400 font-medium focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Section 2: Transaction Type */}
+            <div className="space-y-3 pt-2">
+              <h3 className="text-[14px] font-bold text-slate-800 tracking-tight">
+                Transaction Type
+              </h3>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                
+                {/* Receipt Card */}
+                <div
+                  onClick={() => setFormType("Receipt")}
+                  className={cn(
+                    "p-4 rounded-xl border transition-all cursor-pointer flex items-center justify-between",
+                    formType === "Receipt"
+                      ? "border-indigo-500 bg-indigo-50/20 ring-1 ring-indigo-500/30"
+                      : "border-slate-200 bg-white hover:border-slate-300"
+                  )}
+                >
+                  <div className="flex items-center gap-3.5">
+                    <div className="w-10 h-10 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-200/60 shrink-0">
+                      <div className="w-4 h-4 rounded-full border-2 border-emerald-600 flex items-center justify-center">
+                        <div className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
+                      </div>
+                    </div>
+                    <div>
+                      <h4 className="font-bold text-[14px] text-slate-900">Receipt</h4>
+                      <p className="text-[12px] text-slate-400 font-medium">Money received</p>
+                    </div>
+                  </div>
+                  
+                  {/* Radio indicator */}
+                  <div className={cn(
+                    "w-5 h-5 rounded-full border flex items-center justify-center transition-all",
+                    formType === "Receipt"
+                      ? "border-indigo-600"
+                      : "border-slate-300"
+                  )}>
+                    {formType === "Receipt" && (
+                      <div className="w-2.5 h-2.5 rounded-full bg-indigo-600" />
+                    )}
+                  </div>
+                </div>
+
+                {/* Payment Card */}
+                <div
+                  onClick={() => setFormType("Payment")}
+                  className={cn(
+                    "p-4 rounded-xl border transition-all cursor-pointer flex items-center justify-between",
+                    formType === "Payment"
+                      ? "border-indigo-500 bg-indigo-50/20 ring-1 ring-indigo-500/30"
+                      : "border-slate-200 bg-white hover:border-slate-300"
+                  )}
+                >
+                  <div className="flex items-center gap-3.5">
+                    <div className="w-10 h-10 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center border border-rose-200/60 shrink-0">
+                      <div className="w-4 h-4 rounded-full border-2 border-rose-600 flex items-center justify-center">
+                        <div className="w-1.5 h-1.5 rounded-full bg-rose-600" />
+                      </div>
+                    </div>
+                    <div>
+                      <h4 className="font-bold text-[14px] text-slate-900">Payment</h4>
+                      <p className="text-[12px] text-slate-400 font-medium">Money paid</p>
+                    </div>
+                  </div>
+
+                  {/* Radio indicator */}
+                  <div className={cn(
+                    "w-5 h-5 rounded-full border flex items-center justify-center transition-all",
+                    formType === "Payment"
+                      ? "border-indigo-600"
+                      : "border-slate-300"
+                  )}>
+                    {formType === "Payment" && (
+                      <div className="w-2.5 h-2.5 rounded-full bg-indigo-600" />
+                    )}
+                  </div>
+                </div>
+
+              </div>
+            </div>
+
+            {/* Section 3: Amount Details */}
+            <div className="space-y-4 pt-2">
+              <h3 className="text-[14px] font-bold text-slate-800 tracking-tight">
+                Amount Details
+              </h3>
+
+              {/* Table Header */}
+              <div className="grid grid-cols-12 gap-3 text-[12px] font-semibold text-slate-700 px-1">
+                <div className="col-span-12 md:col-span-5">
+                  Account Head <span className="text-rose-500">*</span>
+                </div>
+                <div className="col-span-12 md:col-span-4">
+                  Description
+                </div>
+                <div className="col-span-12 md:col-span-3">
+                  Amount (₹)
+                </div>
+              </div>
+
+              {/* Item Rows */}
+              <div className="space-y-3">
+                {voucherItems.map((item) => (
+                  <div key={item.id} className="grid grid-cols-12 gap-3 items-center">
+                    
+                    {/* Account Head Dropdown */}
+                    <div className="col-span-12 md:col-span-5 relative">
+                      <select
+                        value={item.accountHead}
+                        onChange={(e) => handleUpdateItem(item.id, "accountHead", e.target.value)}
+                        className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-[13px] text-slate-800 font-medium focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 appearance-none cursor-pointer"
+                      >
+                        <option value="">Select Account Head</option>
+                        {ACCOUNT_HEADS.map((head) => (
+                          <option key={head} value={head}>
+                            {head}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3.5 top-3.5 pointer-events-none" />
+                    </div>
+
+                    {/* Description Input */}
+                    <div className="col-span-12 md:col-span-4">
+                      <input
+                        type="text"
+                        placeholder="Enter description"
+                        value={item.description}
+                        onChange={(e) => handleUpdateItem(item.id, "description", e.target.value)}
+                        className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-[13px] text-slate-800 placeholder:text-slate-400 font-medium focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500"
+                      />
+                    </div>
+
+                    {/* Amount Input with Delete button */}
+                    <div className="col-span-12 md:col-span-3 flex items-center gap-2">
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        placeholder="Enter amount"
+                        value={item.amount}
+                        onChange={(e) => handleUpdateItem(item.id, "amount", e.target.value)}
+                        onWheel={(e) => e.currentTarget.blur()}
+                        className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-[13px] text-slate-800 placeholder:text-slate-400 font-medium focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 font-mono"
+                      />
+                      
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveItem(item.id)}
+                        className="p-2 text-slate-300 hover:text-rose-500 rounded-lg transition-colors cursor-pointer shrink-0"
+                        title="Remove row"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                  </div>
+                ))}
+              </div>
+
+              {/* Add More Button */}
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={handleAddItem}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-[12px] font-bold text-indigo-600 bg-indigo-50/70 hover:bg-indigo-100/70 border border-indigo-100 rounded-xl transition cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add More</span>
+                </button>
+              </div>
+
+              {/* Total Amount Summary Box */}
+              <div className="flex items-center justify-end gap-3 pt-4">
+                <span className="text-[13px] font-bold text-slate-800">
+                  Total Amount (₹)
+                </span>
+                <div className="bg-slate-50 border border-slate-200 rounded-xl px-5 py-2.5 text-right font-mono font-bold text-[14px] text-slate-900 min-w-[140px]">
+                  {formatAmountValue(totalVoucherAmount)}
+                </div>
+              </div>
+
+            </div>
+
+            {/* Footer Action Buttons */}
+            <div className="flex items-center justify-end gap-3 pt-6 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => {
+                  setView("dashboard");
+                  setSelectedTransaction(null);
+                }}
+                className="px-6 py-2.5 bg-white border border-slate-200 text-slate-700 rounded-xl font-bold text-[13px] hover:bg-slate-50 transition cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-[13px] transition cursor-pointer shadow-sm shadow-indigo-200"
+              >
+                Save Voucher
+              </button>
+            </div>
+
+          </form>
+
         </div>
       )}
     </div>
