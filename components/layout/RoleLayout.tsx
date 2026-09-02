@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect } from "react";
 import * as Icons from "lucide-react";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useUIStore } from "@/store/uiStore";
 import { useAuthStore } from "@/store/authStore";
 import { ROLES } from "@/config/roles";
@@ -81,6 +81,7 @@ export default function RoleLayout({
   };
 }) {
   const pathname = usePathname();
+  const router = useRouter();
   const setUser = useAuthStore((state) => state.setUser);
   const { sidebarOpen, toggleSidebar } = useUIStore();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -303,7 +304,7 @@ export default function RoleLayout({
         sidebarOpen ? "content-sidebar-open" : "content-sidebar-closed"
       )}>
         {/* Topbar */}
-        <header className="sticky top-0 z-20 flex items-center justify-between h-[60px] px-6 bg-white border-b border-slate-200/70 shadow-sm/5">
+        <header className="sticky top-0 z-20 flex items-center justify-between h-[60px] px-3 sm:px-6 bg-white border-b border-slate-200/70 shadow-sm/5">
           {/* Left section: Hamburger & Breadcrumbs */}
           <div className="flex items-center gap-[16px]">
             <button
@@ -499,7 +500,7 @@ export default function RoleLayout({
         </header>
 
         {/* Content Area */}
-        <main className="flex-grow p-6 max-[430px]:px-[14px]">
+        <main className="flex-grow p-3 sm:p-6 min-w-0 max-w-full">
           {children}
         </main>
       </div>

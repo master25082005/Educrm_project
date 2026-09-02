@@ -374,7 +374,7 @@ export default function FinancialReportsPage() {
       </div>
 
       {/* 1. KPI Cards Row */}
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
+      <div className="grid grid-cols-1 min-[420px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3 sm:gap-4">
         {statCards.map((card, idx) => (
           <motion.div
             key={card.id}
@@ -382,7 +382,7 @@ export default function FinancialReportsPage() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.3, delay: idx * 0.05 }}
             className={cn(
-              "bg-white rounded-2xl border border-slate-100 p-4 shadow-sm transition-all duration-200 flex items-center gap-3 group cursor-pointer hover:-translate-y-0.5 h-[96px]",
+              "bg-white rounded-2xl border border-slate-100 p-3.5 sm:p-4 shadow-sm transition-all duration-200 flex items-center gap-2.5 sm:gap-3 group cursor-pointer hover:-translate-y-0.5 min-h-[84px] sm:min-h-[96px] h-auto",
               card.hoverBorderClass
             )}
           >
@@ -393,16 +393,16 @@ export default function FinancialReportsPage() {
 
             {/* Content on the right, title and value starting at same alignment */}
             <div className="flex-1 min-w-0 flex flex-col justify-center text-left">
-              <span className="text-[13px] font-bold text-slate-500 block leading-tight">
+              <span className="text-[12px] sm:text-[13px] font-bold text-slate-500 block leading-tight truncate">
                 {card.title}
               </span>
-              <h3 className="text-[12px] font-bold text-slate-800 tracking-tight leading-none mt-1">
+              <h3 className="text-[12px] sm:text-[13px] font-bold text-slate-800 tracking-tight leading-none mt-1 truncate">
                 {card.isCurrency === false ? card.value.toLocaleString() : formatINR(card.value)}
               </h3>
               {card.change && (
-                <div className="flex items-center gap-1.5 mt-1">
+                <div className="flex items-center gap-1 mt-1">
                   <span className={cn(
-                    "flex items-center gap-0.5 text-[11px] font-medium",
+                    "flex items-center gap-0.5 text-[10px] sm:text-[11px] font-medium leading-none truncate",
                     card.isUp ? "text-emerald-600" : "text-rose-600"
                   )}>
                     {card.isUp ? (
@@ -410,7 +410,7 @@ export default function FinancialReportsPage() {
                     ) : (
                       <Icons.ArrowDownRight className="w-3 h-3 text-rose-600 flex-shrink-0" />
                     )}
-                    <span>{card.change}</span>
+                    <span className="truncate">{card.change}</span>
                   </span>
                 </div>
               )}

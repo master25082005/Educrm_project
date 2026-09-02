@@ -596,7 +596,7 @@ export default function ExpensesPage() {
         <div className="space-y-6">
           
           {/* --- KPI SUMMARY METRICS ROW --- */}
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+          <div className="grid grid-cols-1 min-[420px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3 sm:gap-4">
             {dynamicKpiData.map((kpi, idx) => {
               let hoverBorderClass = "";
               if (idx === 0) hoverBorderClass = "hover:border-indigo-300 hover:shadow-md hover:shadow-indigo-500/5";
@@ -622,10 +622,10 @@ export default function ExpensesPage() {
           </div>
 
           {/* --- CONTENT LAYOUT CONTAINER SPLIT --- */}
-          <div className="flex flex-col lg:flex-row gap-6 items-start">
+          <div className="flex flex-col lg:flex-row gap-4 sm:gap-6 items-start w-full">
             <FinanceContentCard isSidePanelOpen={isSidePanelOpen}>
               {/* Ribbon Header tabs and Search bar */}
-              <div className="border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between px-4 gap-4 py-1.5 bg-slate-50/10">
+              <div className="border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between px-3 sm:px-4 gap-3 sm:gap-4 py-2 bg-slate-50/10">
                 <FinanceTabs
                   tabs={["All Expenses", "Approved", "Pending", "Rejected"]}
                   activeTab={activeTab}
@@ -635,7 +635,7 @@ export default function ExpensesPage() {
                   }}
                 />
 
-                <div className="flex items-center gap-2 mb-1 sm:mb-0 shrink-0">
+                <div className="flex items-center gap-2 w-full sm:w-auto shrink-0 justify-between sm:justify-end">
                   <FinanceSearchBar value={search} onChange={(s) => { setSearch(s); setCurrentPage(1); }} placeholder="Search expenses..." />
                   
                   <FinanceActionButton
@@ -650,8 +650,8 @@ export default function ExpensesPage() {
               </div>
 
               {/* Table */}
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
+              <div className="overflow-x-auto w-full">
+                <table className="w-full min-w-[760px] text-left border-collapse">
                   <thead>
                     <tr className="bg-slate-50/60 border-b border-slate-100 text-[12px] font-semibold text-slate-500">
                       <th className="p-3 pl-4">Expense No.</th>

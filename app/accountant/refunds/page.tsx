@@ -2,12 +2,14 @@
 
 import React, { useState, useMemo, useRef, useEffect } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { jsPDF } from "jspdf";
 import * as Icons from "lucide-react";
 import * as XLSX from "xlsx";
 import { formatINR } from "@/lib/utils/formatCurrency";
 import { formatDate } from "@/lib/utils/formatDate";
 import { supabase } from "@/lib/supabaseClient";
+
 import {
   FinancePageHeader,
   FinanceSummaryCard,
@@ -178,7 +180,9 @@ const studentsList = [
 ];
 
 export default function RefundsPage() {
-    const [activeTab, setActiveTab] = useState("All Refunds");
+  const router = useRouter();
+  const [activeTab, setActiveTab] = useState("All Refunds");
+
   const [isSidePanelOpen, setIsSidePanelOpen] = useState(false);
   const [selectedRefund, setSelectedRefund] = useState<RefundRecord | null>(null);
   const [view, setView] = useState<"list" | "new">("list");
@@ -318,7 +322,14 @@ export default function RefundsPage() {
   useEffect(() => {
     fetchRefunds();
     fetchTenantInfo();
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("view") === "new") {
+        setView("new");
+      }
+    }
   }, []);
+
 
   // Form State
   const [selectedStudentId, setSelectedStudentId] = useState("1");
@@ -666,7 +677,55 @@ export default function RefundsPage() {
 
   return (
     <div className="space-y-4 font-sans text-left">
-      <FinancePageHeader title={view === "list" ? "Refunds" : "New Refund"} />
+      {view === "list" ? (
+        <FinancePageHeader title="Refunds" />
+      ) : (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-1.5 text-slate-400 text-[11px] font-semibold">
+              <Link href="/accountant/dashboard" className="hover:text-slate-600">
+                Dashboard
+              </Link>
+              <span>&gt;</span>
+              <span className="text-slate-400">Finance</span>
+              <span>&gt;</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setView("list");
+                  router.push("/accountant/refunds");
+                }}
+                className="hover:text-slate-600 text-slate-400 cursor-pointer"
+              >
+                Refunds
+              </button>
+              <span>&gt;</span>
+              <span className="text-slate-600">New Refund</span>
+            </div>
+            <h1 className="text-2xl font-black text-slate-800 tracking-tight font-sora mt-2">
+              New Refund
+            </h1>
+            <p className="text-[12px] text-slate-400 font-semibold mt-1">
+              Process and record a new student fee refund.
+            </p>
+          </div>
+
+          <div>
+            <button
+              type="button"
+              onClick={() => {
+                setView("list");
+                router.push("/accountant/refunds");
+              }}
+              className="flex items-center gap-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 text-[12px] font-bold px-4 py-2 rounded-xl cursor-pointer transition-colors shadow-sm shrink-0"
+            >
+              <Icons.ArrowLeft className="w-4 h-4" />
+              <span>Back to Refunds</span>
+            </button>
+          </div>
+        </div>
+      )}
+
 
       {successMessage && (
         <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl p-3.5 text-xs font-semibold flex items-center justify-between shadow-sm animate-in fade-in slide-in-from-top-2">
@@ -688,7 +747,7 @@ export default function RefundsPage() {
         <div className="space-y-6">
           
           {/* --- KPI SUMMARY METRICS ROW --- */}
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+          <div className="grid grid-cols-1 min-[420px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3 sm:gap-4">
             {dynamicKpiData.map((kpi, idx) => {
               let hoverBorderClass = "";
               if (idx === 0) hoverBorderClass = "hover:border-indigo-300 hover:shadow-md hover:shadow-indigo-500/5";
@@ -714,13 +773,13 @@ export default function RefundsPage() {
           </div>
 
           {/* --- CONTENT LAYOUT CONTAINER SPLIT --- */}
-          <div className="flex flex-col lg:flex-row gap-6 items-start">
+          <div className="flex flex-col lg:flex-row gap-4 sm:gap-6 items-start w-full">
             
             {/* Primary View Table Container */}
             <FinanceContentCard isSidePanelOpen={isSidePanelOpen}>
               
               {/* Ribbon Header tabs and Search bar */}
-              <div className="border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between px-4 gap-4 py-1.5 bg-slate-50/10">
+              <div className="border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between px-3 sm:px-4 gap-3 sm:gap-4 py-2 bg-slate-50/10">
                 <FinanceTabs
                   tabs={["All Refunds", "Completed", "Pending", "Failed"]}
                   activeTab={activeTab === "Completed" ? "Completed" : activeTab === "Pending" ? "Pending" : activeTab === "Failed" ? "Failed" : "All Refunds"}
@@ -730,7 +789,7 @@ export default function RefundsPage() {
                   }}
                 />
 
-                <div className="flex items-center gap-2 mb-1 sm:mb-0 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0 justify-between sm:justify-end">
                   <FinanceSearchBar value={search} onChange={(s) => { setSearch(s); setCurrentPage(1); }} placeholder="Search refunds..." />
                   
                   <FinanceActionButton
@@ -751,8 +810,8 @@ export default function RefundsPage() {
               </div>
 
               {/* Table */}
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
+              <div className="overflow-x-auto w-full">
+                <table className="w-full min-w-[760px] text-left border-collapse">
                   <thead>
                     <tr className="bg-slate-50/60 border-b border-slate-100 text-[12px] font-semibold text-slate-500">
                       <th className="p-3 pl-4">Refund No.</th>

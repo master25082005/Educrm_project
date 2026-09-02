@@ -533,14 +533,14 @@ export default function AddBankAccountPage() {
       </div>
 
       {/* Stepper Component */}
-      <div className="bg-white border border-slate-100 rounded-2xl p-4.5 shadow-xs flex items-center justify-center max-w-3xl mx-auto">
-        <div className="flex items-center gap-4 md:gap-8 w-full justify-between max-w-xl">
+      <div className="bg-white border border-slate-100 rounded-2xl p-4 shadow-xs flex items-center justify-center max-w-3xl mx-auto w-full">
+        <div className="flex flex-col sm:flex-row items-center gap-3 sm:gap-6 w-full justify-between max-w-xl">
           
           {/* Step 1 Indicator */}
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 w-full sm:w-auto">
             <div
               className={cn(
-                "w-7.5 h-7.5 rounded-full flex items-center justify-center text-[12px] font-extrabold transition-all duration-300",
+                "w-7 h-7 rounded-full flex items-center justify-center text-[12px] font-extrabold transition-all duration-300 flex-shrink-0",
                 currentStep === 1
                   ? "bg-indigo-600 text-white ring-4 ring-indigo-50"
                   : "bg-emerald-100 text-emerald-700"
@@ -548,23 +548,23 @@ export default function AddBankAccountPage() {
             >
               {currentStep > 1 ? "✓" : "1"}
             </div>
-            <div className="text-left">
+            <div className="text-left min-w-0">
               <span
                 className={cn(
-                  "text-[12px] font-bold block leading-none",
+                  "text-[12px] font-bold block leading-none truncate",
                   currentStep === 1 ? "text-indigo-900" : "text-slate-500"
                 )}
               >
                 Bank Account Details
               </span>
-              <span className="text-[10px] text-slate-400 font-bold mt-0.5 block">
+              <span className="text-[10px] text-slate-400 font-bold mt-0.5 block truncate">
                 Fill the bank account information
               </span>
             </div>
           </div>
 
           {/* Connector Line */}
-          <div className="flex-1 h-0.5 bg-slate-150 mx-4 relative rounded-full">
+          <div className="hidden sm:block flex-1 h-0.5 bg-slate-150 mx-2 relative rounded-full">
             <div
               className={cn(
                 "absolute left-0 top-0 h-full bg-indigo-600 transition-all duration-500 rounded-full",
@@ -574,10 +574,10 @@ export default function AddBankAccountPage() {
           </div>
 
           {/* Step 2 Indicator */}
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 w-full sm:w-auto">
             <div
               className={cn(
-                "w-7.5 h-7.5 rounded-full flex items-center justify-center text-[12px] font-extrabold transition-all duration-300",
+                "w-7 h-7 rounded-full flex items-center justify-center text-[12px] font-extrabold transition-all duration-300 flex-shrink-0",
                 currentStep === 2
                   ? "bg-indigo-600 text-white ring-4 ring-indigo-50"
                   : "bg-slate-100 text-slate-400"
@@ -585,16 +585,16 @@ export default function AddBankAccountPage() {
             >
               2
             </div>
-            <div className="text-left">
+            <div className="text-left min-w-0">
               <span
                 className={cn(
-                  "text-[12px] font-bold block leading-none",
+                  "text-[12px] font-bold block leading-none truncate",
                   currentStep === 2 ? "text-indigo-900" : "text-slate-400"
                 )}
               >
                 Preview & Confirm
               </span>
-              <span className="text-[10px] text-slate-400 font-bold mt-0.5 block">
+              <span className="text-[10px] text-slate-400 font-bold mt-0.5 block truncate">
                 Review and confirm the details
               </span>
             </div>

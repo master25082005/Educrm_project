@@ -49,7 +49,7 @@ export function FinanceSummaryCard({
     <div
       onClick={onClick}
       className={cn(
-        "bg-white rounded-2xl border border-slate-100 p-4 shadow-sm transition-all duration-200 flex items-center gap-3 group h-[96px]",
+        "bg-white rounded-2xl border border-slate-100 p-3.5 sm:p-4 shadow-sm transition-all duration-200 flex items-center gap-2.5 sm:gap-3 group min-h-[84px] sm:min-h-[96px] h-auto",
         onClick ? "cursor-pointer hover:-translate-y-0.5" : "",
         hoverBorderClass
       )}
@@ -59,16 +59,16 @@ export function FinanceSummaryCard({
       </div>
 
       <div className="flex-1 min-w-0 flex flex-col justify-center text-left">
-        <span className="text-[13px] font-bold text-slate-500 block leading-tight">
+        <span className="text-[12px] sm:text-[13px] font-bold text-slate-500 block leading-tight truncate">
           {label}
         </span>
-        <h3 className="text-[12px] font-bold text-slate-800 tracking-tight leading-none mt-1">
+        <h3 className="text-[12px] sm:text-[13px] font-bold text-slate-800 tracking-tight leading-none mt-1 truncate">
           {value}
         </h3>
         {change && (
-          <div className="flex items-center gap-1.5 mt-1.5">
+          <div className="flex items-center gap-1 mt-1">
             <span className={cn(
-              "flex items-center gap-0.5 text-[11px] font-medium",
+              "flex items-center gap-0.5 text-[10px] sm:text-[11px] font-medium leading-none truncate",
               isUp ? "text-emerald-600" : "text-rose-600"
             )}>
               {isUp ? (
@@ -76,7 +76,7 @@ export function FinanceSummaryCard({
               ) : (
                 <ArrowDownRight className="w-3 h-3 text-rose-600 flex-shrink-0" />
               )}
-              <span>{change}</span>
+              <span className="truncate">{change}</span>
             </span>
           </div>
         )}
@@ -95,7 +95,7 @@ export interface FinanceContentCardProps {
 export function FinanceContentCard({ children, isSidePanelOpen = false, className }: FinanceContentCardProps) {
   return (
     <div className={cn(
-      "bg-white border border-slate-100 rounded-xl shadow-sm overflow-hidden transition-all duration-300 flex flex-col",
+      "bg-white border border-slate-100 rounded-xl shadow-sm overflow-hidden transition-all duration-300 flex flex-col min-w-0 max-w-full",
       isSidePanelOpen ? "w-full lg:w-2/3" : "w-full",
       className
     )}>
@@ -114,7 +114,7 @@ export interface FinanceTabsProps {
 
 export function FinanceTabs({ tabs, activeTab, setActiveTab, className }: FinanceTabsProps) {
   return (
-    <div className={cn("flex items-center gap-1 overflow-x-auto scrollbar-none pt-1", className)}>
+    <div className={cn("flex items-center gap-1 overflow-x-auto max-w-full pt-1 pb-0.5", className)}>
       {tabs.map((tab) => {
         const isSelected = activeTab === tab;
         return (
@@ -122,7 +122,7 @@ export function FinanceTabs({ tabs, activeTab, setActiveTab, className }: Financ
             key={tab}
             onClick={() => setActiveTab(tab)}
             type="button"
-            className={`pb-2 px-3 text-[12px] font-semibold border-b-2 whitespace-nowrap transition-colors ${
+            className={`pb-2 px-3 text-[12px] font-semibold border-b-2 whitespace-nowrap transition-colors flex-shrink-0 cursor-pointer ${
               isSelected ? "border-indigo-650 text-indigo-650 font-bold" : "border-transparent text-slate-400 hover:text-slate-600"
             }`}
           >
@@ -144,8 +144,8 @@ export interface FinanceSearchBarProps {
 
 export function FinanceSearchBar({ value, onChange, placeholder = "Search...", className }: FinanceSearchBarProps) {
   return (
-    <div className={cn("relative w-44 sm:w-60", className)}>
-      <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
+    <div className={cn("relative w-full sm:w-60 min-w-0", className)}>
+      <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400 pointer-events-none" />
       <input
         type="text"
         placeholder={placeholder}
@@ -179,7 +179,7 @@ export function FinanceStatusBadge({ status, className }: FinanceStatusBadgeProp
   };
 
   return (
-    <span className={cn(`px-2 py-0.5 rounded text-[12px] font-semibold border whitespace-nowrap`, getStatusClass(status), className)}>
+    <span className={cn(`px-2 py-0.5 rounded text-[11px] sm:text-[12px] font-semibold border whitespace-nowrap inline-flex items-center`, getStatusClass(status), className)}>
       {status}
     </span>
   );
@@ -218,13 +218,13 @@ export function FinanceActionButton({
       onClick={onClick}
       disabled={disabled}
       className={cn(
-        "flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-semibold transition shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
+        "flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-semibold transition shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed min-h-[36px]",
         variantClass,
         className
       )}
     >
-      {Icon && <Icon className="w-3.5 h-3.5" />}
-      <span>{label}</span>
+      {Icon && <Icon className="w-3.5 h-3.5 flex-shrink-0" />}
+      <span className="whitespace-nowrap">{label}</span>
     </button>
   );
 }
@@ -249,8 +249,8 @@ export function FinancePagination({
 }: FinancePaginationProps) {
   if (totalPages <= 1) {
     return (
-      <div className="p-4 border-t border-slate-100 flex items-center justify-between flex-wrap gap-3">
-        <div className="text-[12px] font-medium text-slate-500">
+      <div className="p-3 sm:p-4 border-t border-slate-100 flex items-center justify-between flex-wrap gap-2 text-center sm:text-left">
+        <div className="text-[11px] sm:text-[12px] font-medium text-slate-500 w-full sm:w-auto">
           Showing <span className="font-semibold text-slate-800">
             {totalItems === 0 ? 0 : 1} to {totalItems}
           </span> of {totalItems} {itemsLabel}
@@ -260,17 +260,18 @@ export function FinancePagination({
   }
 
   return (
-    <div className="p-4 border-t border-slate-100 flex items-center justify-between flex-wrap gap-3">
-      <div className="text-[12px] font-medium text-slate-500">
+    <div className="p-3 sm:p-4 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left">
+      <div className="text-[11px] sm:text-[12px] font-medium text-slate-500">
         Showing <span className="font-semibold text-slate-800">
           {totalItems === 0 ? 0 : (currentPage - 1) * itemsPerPage + 1} to {Math.min(currentPage * itemsPerPage, totalItems)}
         </span> of {totalItems} {itemsLabel}
       </div>
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center flex-wrap justify-center gap-1 sm:gap-1.5">
         <button
           onClick={() => onPageChange(Math.max(currentPage - 1, 1))}
           disabled={currentPage === 1}
           type="button"
+          aria-label="Previous Page"
           className="p-1.5 border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-400 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
         >
           <ChevronLeft className="w-4 h-4" />
@@ -281,7 +282,7 @@ export function FinancePagination({
             onClick={() => onPageChange(page)}
             type="button"
             className={cn(
-              "px-3 py-1 rounded-lg text-[12px] font-semibold cursor-pointer",
+              "px-2.5 sm:px-3 py-1 rounded-lg text-[11px] sm:text-[12px] font-semibold cursor-pointer min-w-[32px]",
               currentPage === page ? "bg-indigo-600 text-white" : "border border-slate-200 hover:bg-slate-50 text-slate-650"
             )}
           >
@@ -292,6 +293,7 @@ export function FinancePagination({
           onClick={() => onPageChange(Math.min(currentPage + 1, totalPages))}
           disabled={currentPage === totalPages}
           type="button"
+          aria-label="Next Page"
           className="p-1.5 border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-400 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
         >
           <ChevronRight className="w-4 h-4" />

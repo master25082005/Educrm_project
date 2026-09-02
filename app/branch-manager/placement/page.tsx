@@ -46,7 +46,7 @@ export default function PlacementPage() {
       } else {
         setPlacements([
           { id: "DRV-101", companyName: "Google India", role: "Software Engineer", location: "Bangalore", packageLPA: "14 - 18", eligibleStudents: 30, driveDate: "2026-09-15", status: "Active" },
-          { id: "DRV-102", companyName: "Microsoft", role: "Cloud Support Associate", type: "On-site", location: "Hyderabad", packageLPA: "10 - 12", eligibleStudents: 25, driveDate: "2026-09-20", status: "Active" },
+          { id: "DRV-102", companyName: "Microsoft", role: "Cloud Support Associate", location: "Hyderabad", packageLPA: "10 - 12", eligibleStudents: 25, driveDate: "2026-09-20", status: "Active" },
           { id: "DRV-103", companyName: "Amazon", role: "SDE-1", location: "Chennai", packageLPA: "16 - 20", eligibleStudents: 20, driveDate: "2026-08-01", status: "Closed" }
         ]);
       }

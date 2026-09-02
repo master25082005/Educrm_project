@@ -42,7 +42,7 @@ export default function CollectFeePage() {
             <div className="flex items-center justify-between flex-wrap gap-4">
                 <div>
                     <div className="flex items-center gap-2 text-[12px] font-medium text-slate-400">
-                        <Link href="/institution-admin/fee-collection" className="hover:text-indigo-600 transition-colors">Fee Collection</Link>
+                        <Link href="/accountant/fee-collection" className="hover:text-indigo-600 transition-colors">Fee Collection</Link>
                         <span>&gt;</span>
                         <span className="text-indigo-600">Collect Fee</span>
                     </div>
@@ -50,7 +50,7 @@ export default function CollectFeePage() {
                     <p className="text-[12px] font-medium text-slate-500 mt-0.5">Collect a fee payment from a student.</p>
                 </div>
 
-                <Link href="/institution-admin/fee-collection" className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-[12px] font-semibold text-[#000000] hover:bg-slate-50 transition shadow-sm">
+                <Link href="/accountant/fee-collection" className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-[12px] font-semibold text-[#000000] hover:bg-slate-50 transition shadow-sm">
                     <ArrowLeft className="w-3.5 h-3.5 text-slate-500" />
                     Back to Fee Collection
                 </Link>
@@ -110,7 +110,7 @@ export default function CollectFeePage() {
                             </div>
 
                             {/* Sub-Invoice dynamic display grid */}
-                            <div className="mt-4 bg-slate-50/70 border border-slate-100 rounded-xl p-4 grid grid-cols-2 sm:grid-cols-5 gap-4 text-center">
+                            <div className="mt-4 bg-slate-50/70 border border-slate-100 rounded-xl p-3 sm:p-4 grid grid-cols-2 min-[480px]:grid-cols-3 sm:grid-cols-5 gap-3 text-center">
                                 <div>
                                     <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Invoice No.</div>
                                     <div className="text-[12px] font-semibold text-slate-600 mt-1">—</div>
@@ -265,7 +265,7 @@ export default function CollectFeePage() {
 
                         {/* Action Triggers Footer */}
                         <div className="flex items-center gap-2 pt-4 border-t border-slate-100">
-                            <Link href="/institution-admin/fee-collection" className="px-4 py-1.5 bg-white border border-slate-200 rounded-lg text-[12px] font-semibold text-slate-700 hover:bg-slate-50 transition shadow-sm text-center">
+                            <Link href="/accountant/fee-collection" className="px-4 py-1.5 bg-white border border-slate-200 rounded-lg text-[12px] font-semibold text-slate-700 hover:bg-slate-50 transition shadow-sm text-center">
                                 Cancel
                             </Link>
                             <button type="submit" className="px-4 py-1.5 bg-indigo-600 rounded-lg text-[12px] font-semibold text-white hover:bg-indigo-700 transition shadow-sm">

@@ -289,7 +289,7 @@ export default function TaxReport() {
       </div>
 
       {/* KPI Cards Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3.5">
+      <div className="grid grid-cols-1 min-[420px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3 sm:gap-3.5">
         {/* Total Tax Liability */}
         <div className="bg-white border border-slate-100 p-3 rounded-xl shadow-sm flex items-center space-x-3">
           <div className="p-2 bg-violet-50 text-violet-600 rounded-lg flex-shrink-0">
@@ -835,8 +835,8 @@ export default function TaxReport() {
         </div>
 
         {/* Table Container */}
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left">
+        <div className="overflow-x-auto w-full">
+          <table className="w-full min-w-[700px] border-collapse text-left">
             <thead>
               <tr className="bg-slate-50/70 border-b border-slate-100 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
                 <th className="py-3 px-6">Transaction ID</th>

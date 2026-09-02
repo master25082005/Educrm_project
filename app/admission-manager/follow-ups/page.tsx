@@ -8,7 +8,6 @@ import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import CSVImporter, { FieldDefinition } from "@/app/components/CSVImporter";
 import { exportToCSV } from "@/app/components/csvUtils";
 import { jsPDF } from "jspdf";
-import "jspdf-autotable";
 import {
   Search,
   Plus,

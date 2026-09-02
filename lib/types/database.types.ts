@@ -168,7 +168,72 @@ export interface DBMessage {
   created_at: string;
 }
 
+export interface DBAdjustment {
+  id: string;
+  student_name: string;
+  roll_no: string;
+  department: string;
+  date: string;
+  time: string;
+  type: string;
+  reason_category: string;
+  reason_details: string | null;
+  amount: number;
+  affects: string;
+  affects_no: string;
+  status: string;
+  reference_no: string | null;
+  tags: string | null;
+  notes: string | null;
+  institute_id: number | null;
+  created_by: string | null;
+  approved_by: string | null;
+  approved_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DBAdjustmentAttachment {
+  id: string;
+  adjustment_id: string;
+  file_name: string;
+  file_path: string;
+  file_type: string | null;
+  file_size: number | null;
+  uploaded_by: string | null;
+  created_at: string;
+}
+
+export interface DBInvoice {
+  id: string;
+  name: string;
+  roll: string;
+  course: string;
+  batch: string;
+  date: string;
+  due_date: string;
+  amount: number;
+  paid: number;
+  status: string;
+  academic_year?: string | null;
+  invoice_type?: string | null;
+  payment_terms?: string | null;
+  reference_no?: string | null;
+  subtotal?: number | null;
+  discount?: number | null;
+  tax?: number | null;
+  notes?: string | null;
+  terms?: string | null;
+  items?: any;
+  institute_id?: number | null;
+  created_by?: string | null;
+  created_at: string;
+  updated_at?: string | null;
+}
+
+
 export interface RepositoryResult<T> {
   data: T | null;
   error: Error | null;
 }
+

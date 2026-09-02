@@ -2,7 +2,6 @@
 
 import React, { useState, useMemo, useRef, useEffect } from "react";
 import Link from "next/link";
-import { supabase } from "@/lib/supabaseClient";
 import {
   FinancePageHeader,
   FinanceSummaryCard,
@@ -39,8 +38,19 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
-  Settings
+  Settings,
+  RotateCcw
 } from "lucide-react";
+import {
+  getAdjustmentsAction,
+  getInvoicesForAdjustmentsAction,
+  saveAdjustmentAction,
+  updateAdjustmentStatusAction,
+  deleteAdjustmentAction,
+  uploadAdjustmentAttachmentAction,
+  type AdjustmentDTO,
+  type InvoiceWithCalculationDTO
+} from "./actions";
 
 // --- Types ---
 export type AdjustmentReasonCategory =
@@ -56,7 +66,7 @@ export type AdjustmentReasonCategory =
   | "Others"
   | string;
 
-interface Adjustment {
+export interface Adjustment {
   id: string;
   studentName: string;
   rollNo: string;
@@ -69,14 +79,21 @@ interface Adjustment {
   amount: number;
   affects: "Invoice" | "Receipt" | "Payment" | "None";
   affectsNo: string;
-  status: "Approved" | "Pending" | "Rejected";
+  status: "Draft" | "Pending" | "Approved" | "Rejected" | "Reversed";
   referenceNo?: string;
   tags?: string[];
   notes?: string;
   supportingDocuments?: string[];
+  attachments?: {
+    id: string;
+    fileName: string;
+    filePath: string;
+    fileType: string | null;
+    fileSize: number | null;
+  }[];
 }
 
-interface Invoice {
+export interface Invoice {
   invoiceNo: string;
   studentName: string;
   rollNo: string;
@@ -84,580 +101,67 @@ interface Invoice {
   amount: number;
   payments: number;
   previousAdjustments: number;
+  approvedCredits: number;
+  approvedDebits: number;
+  currentBalance: number;
+  status: string;
+  dueDate: string;
 }
-
-// --- Mock Invoices ---
-const MOCK_INVOICES: Invoice[] = [
-  {
-    invoiceNo: "INV25005145",
-    studentName: "Rohit Verma",
-    rollNo: "IT2024001",
-    department: "B.Tech CSE",
-    amount: 32000.0,
-    payments: 6400.0,
-    previousAdjustments: 0.0
-  },
-  {
-    invoiceNo: "INV25005144",
-    studentName: "Neha Singh",
-    rollNo: "IT2024005",
-    department: "B.Tech ECE",
-    amount: 15000.0,
-    payments: 5000.0,
-    previousAdjustments: 1500.0
-  },
-  {
-    invoiceNo: "INV25005143",
-    studentName: "Ayan Mehta",
-    rollNo: "CS2024002",
-    department: "B.Tech CSE",
-    amount: 22000.0,
-    payments: 10000.0,
-    previousAdjustments: 2000.0
-  },
-  {
-    invoiceNo: "INV25005140",
-    studentName: "Sneha Kapoor",
-    rollNo: "BA2024006",
-    department: "BBA",
-    amount: 18000.0,
-    payments: 9000.0,
-    previousAdjustments: 500.0
-  },
-  {
-    invoiceNo: "INV25005138",
-    studentName: "Riya Gupta",
-    rollNo: "IT2024008",
-    department: "B.Tech IT",
-    amount: 25000.0,
-    payments: 12000.0,
-    previousAdjustments: 1200.0
-  },
-  {
-    invoiceNo: "INV25005137",
-    studentName: "Karan Mehta",
-    rollNo: "CS2024001",
-    department: "B.Tech CSE",
-    amount: 35000.0,
-    payments: 15000.0,
-    previousAdjustments: 7000.0
-  },
-  {
-    invoiceNo: "INV25005136",
-    studentName: "Pooja Verma",
-    rollNo: "BA2024001",
-    department: "BBA",
-    amount: 12000.0,
-    payments: 6000.0,
-    previousAdjustments: 800.0
-  },
-  {
-    invoiceNo: "INV25005135",
-    studentName: "Vikram Yadav",
-    rollNo: "ME2024003",
-    department: "B.Tech ME",
-    amount: 28000.0,
-    payments: 10000.0,
-    previousAdjustments: 4500.0
-  },
-  {
-    invoiceNo: "INV25005130",
-    studentName: "Priya Sharma",
-    rollNo: "CS2024007",
-    department: "B.Tech CSE",
-    amount: 30000.0,
-    payments: 15000.0,
-    previousAdjustments: 3200.0
-  },
-  {
-    invoiceNo: "INV25005120",
-    studentName: "Arjun Patel",
-    rollNo: "BA2024002",
-    department: "BBA",
-    amount: 24000.0,
-    payments: 8000.0,
-    previousAdjustments: 6000.0
-  }
-];
-
-// --- Seed Adjustments ---
-// Combining visible items (rows 1-10 of the image) with background items
-// to exactly match the KPI summary values:
-// Total Volume: 6,45,700
-// Positive (Credit): 4,05,200
-// Negative (Debit): 2,40,500
-// Pending: 85,300 (8 adjustments)
-// Rejected: 25,300
-// Approved: 5,35,100
-const INITIAL_ADJUSTMENTS: Adjustment[] = [
-  // --- Visible Row 1 ---
-  {
-    id: "ADJ2500512",
-    studentName: "Rohit Verma",
-    rollNo: "IT2024001",
-    department: "B.Tech CSE",
-    date: "2025-05-22",
-    time: "11:30 AM",
-    type: "Credit",
-    reasonCategory: "Fee concession / Scholarship",
-    reasonDetails: "Scholarship 20% granted as per academic performance.",
-    amount: 5600,
-    affects: "Invoice",
-    affectsNo: "INV25005145",
-    status: "Approved",
-    referenceNo: "REF-250012",
-    tags: ["Scholarship", "Academic"],
-    notes: "Approved by Principal Office."
-  },
-  // --- Visible Row 2 ---
-  {
-    id: "ADJ2500511",
-    studentName: "Neha Singh",
-    rollNo: "IT2024005",
-    department: "B.Tech ECE",
-    date: "2025-05-22",
-    time: "10:45 AM",
-    type: "Debit",
-    reasonCategory: "Late Fee",
-    reasonDetails: "Late fee charge April installment.",
-    amount: 1500,
-    affects: "Invoice",
-    affectsNo: "INV25005144",
-    status: "Approved",
-    referenceNo: "REF-250011",
-    tags: ["Fine", "LateFee"]
-  },
-  // --- Visible Row 3 ---
-  {
-    id: "ADJ2500510",
-    studentName: "Priya Sharma",
-    rollNo: "CS2024007",
-    department: "B.Tech CSE",
-    date: "2025-05-21",
-    time: "04:20 PM",
-    type: "Credit",
-    reasonCategory: "Refund",
-    reasonDetails: "Course material return Partial refund.",
-    amount: 3200,
-    affects: "Receipt",
-    affectsNo: "RCP2500512",
-    status: "Approved",
-    referenceNo: "REF-250010",
-    tags: ["Refund", "Material"]
-  },
-  // --- Visible Row 4 ---
-  {
-    id: "ADJ2500509",
-    studentName: "Ayan Mehta",
-    rollNo: "CS2024002",
-    department: "B.Tech CSE",
-    date: "2025-05-21",
-    time: "03:15 PM",
-    type: "Debit",
-    reasonCategory: "Others",
-    reasonDetails: "Exam reappear fee Backlog paper.",
-    amount: 2000,
-    affects: "Invoice",
-    affectsNo: "INV25005143",
-    status: "Pending",
-    referenceNo: "REF-250009",
-    tags: ["Exam", "Backlog"]
-  },
-  // --- Visible Row 5 ---
-  {
-    id: "ADJ2500508",
-    studentName: "Vikram Yadav",
-    rollNo: "ME2024003",
-    department: "B.Tech ME",
-    date: "2025-05-20",
-    time: "02:40 PM",
-    type: "Credit",
-    reasonCategory: "Extra Payment",
-    reasonDetails: "Extra payment adjusted Next installment.",
-    amount: 4500,
-    affects: "Payment",
-    affectsNo: "PAY2500508",
-    status: "Approved",
-    referenceNo: "REF-250008",
-    tags: ["Advance", "Adjustment"]
-  },
-  // --- Visible Row 6 ---
-  {
-    id: "ADJ2500507",
-    studentName: "Sneha Kapoor",
-    rollNo: "BA2024006",
-    department: "BBA",
-    date: "2025-05-20",
-    time: "01:10 PM",
-    type: "Debit",
-    reasonCategory: "Others",
-    reasonDetails: "Document reissue charge ID card.",
-    amount: 500,
-    affects: "Invoice",
-    affectsNo: "INV25005140",
-    status: "Approved",
-    referenceNo: "REF-250007",
-    tags: ["IDCard", "Reissue"]
-  },
-  // --- Visible Row 7 ---
-  {
-    id: "ADJ2500506",
-    studentName: "Arjun Patel",
-    rollNo: "BA2024002",
-    department: "BBA",
-    date: "2025-05-19",
-    time: "12:05 PM",
-    type: "Credit",
-    reasonCategory: "Refund",
-    reasonDetails: "Hostel vacate refund Unused days.",
-    amount: 6000,
-    affects: "Receipt",
-    affectsNo: "RCP2500510",
-    status: "Pending",
-    referenceNo: "REF-250006",
-    tags: ["Hostel", "Refund"]
-  },
-  // --- Visible Row 8 ---
-  {
-    id: "ADJ2500505",
-    studentName: "Riya Gupta",
-    rollNo: "IT2024008",
-    department: "B.Tech IT",
-    date: "2025-05-19",
-    time: "11:20 AM",
-    type: "Debit",
-    reasonCategory: "Late Fee",
-    reasonDetails: "Transport late fee May route.",
-    amount: 1200,
-    affects: "Invoice",
-    affectsNo: "INV25005138",
-    status: "Approved",
-    referenceNo: "REF-250005",
-    tags: ["Transport", "LateFee"]
-  },
-  // --- Visible Row 9 ---
-  {
-    id: "ADJ2500504",
-    studentName: "Karan Mehta",
-    rollNo: "CS2024001",
-    department: "B.Tech CSE",
-    date: "2025-05-18",
-    time: "04:55 PM",
-    type: "Credit",
-    reasonCategory: "Fee concession / Scholarship",
-    reasonDetails: "Referral discount Sibling enrollment.",
-    amount: 7000,
-    affects: "Invoice",
-    affectsNo: "INV25005137",
-    status: "Approved",
-    referenceNo: "REF-250004",
-    tags: ["Referral", "Sibling"]
-  },
-  // --- Visible Row 10 ---
-  {
-    id: "ADJ2500503",
-    studentName: "Pooja Verma",
-    rollNo: "BA2024001",
-    department: "BBA",
-    date: "2025-05-18",
-    time: "03:15 PM",
-    type: "Debit",
-    reasonCategory: "Others",
-    reasonDetails: "Uniform fine Policy violation.",
-    amount: 800,
-    affects: "Invoice",
-    affectsNo: "INV25005136",
-    status: "Rejected",
-    referenceNo: "REF-250003",
-    tags: ["Fine", "Uniform"]
-  },
-
-  // --- Background Historical Data for KPI Alignment ---
-  // Background credits: Approved (3,78,900)
-  {
-    id: "ADJ2500502",
-    studentName: "Sanjay Kumar",
-    rollNo: "IT2023012",
-    department: "B.Tech CSE",
-    date: "2025-05-15",
-    time: "10:00 AM",
-    type: "Credit",
-    reasonCategory: "Fee concession / Scholarship",
-    reasonDetails: "Bulk institutional scholarship allocation.",
-    amount: 350000,
-    affects: "Invoice",
-    affectsNo: "INV25005130",
-    status: "Approved"
-  },
-  {
-    id: "ADJ2500501",
-    studentName: "Ananya Sen",
-    rollNo: "CS2023024",
-    department: "B.Tech IT",
-    date: "2025-05-12",
-    time: "02:15 PM",
-    type: "Credit",
-    reasonCategory: "Fee concession / Scholarship",
-    reasonDetails: "Corporate partner scholarship discount.",
-    amount: 28900,
-    affects: "Invoice",
-    affectsNo: "INV25005120",
-    status: "Approved"
-  },
-
-  // Background debits: Approved (1,50,000 + 8,000 = 1,58,000)
-  {
-    id: "ADJ2500500",
-    studentName: "Rajesh Rawat",
-    rollNo: "ME2023055",
-    department: "B.Tech ME",
-    date: "2025-05-10",
-    time: "11:00 AM",
-    type: "Debit",
-    reasonCategory: "Others",
-    reasonDetails: "Special tuition adjustment due to semester extension.",
-    amount: 150000,
-    affects: "Invoice",
-    affectsNo: "INV25005135",
-    status: "Approved"
-  },
-  {
-    id: "ADJ2500499",
-    studentName: "Deepak Joshi",
-    rollNo: "EE2023091",
-    department: "B.Tech EE",
-    date: "2025-05-09",
-    time: "09:30 AM",
-    type: "Debit",
-    reasonCategory: "Late Fee",
-    reasonDetails: "Cumulative laboratory late fee fine.",
-    amount: 8000,
-    affects: "Invoice",
-    affectsNo: "INV25005130",
-    status: "Approved"
-  },
-
-  // Background debits: Rejected (24,500) -> Makes total rejected = 24,500 + 800 = 25,300
-  {
-    id: "ADJ2500498",
-    studentName: "Rohan Das",
-    rollNo: "BA2023041",
-    department: "BBA",
-    date: "2025-05-08",
-    time: "04:00 PM",
-    type: "Debit",
-    reasonCategory: "Others",
-    reasonDetails: "Appealed hostel facility damage penalty.",
-    amount: 24500,
-    affects: "Invoice",
-    affectsNo: "INV25005120",
-    status: "Rejected"
-  },
-
-  // Background pending: (Needs 6 items summing to 77,300 -> Total pending = 77,300 + 8,000 = 85,300)
-  {
-    id: "ADJ2500497",
-    studentName: "Tanvi Rao",
-    rollNo: "CS2024099",
-    department: "B.Tech CSE",
-    date: "2025-05-07",
-    time: "02:00 PM",
-    type: "Credit",
-    reasonCategory: "Fee concession / Scholarship",
-    reasonDetails: "Merit-based tuition waiver approval.",
-    amount: 12000,
-    affects: "Invoice",
-    affectsNo: "INV25005143",
-    status: "Pending"
-  },
-  {
-    id: "ADJ2500496",
-    studentName: "Harish Pillai",
-    rollNo: "ME2024018",
-    department: "B.Tech ME",
-    date: "2025-05-07",
-    time: "10:15 AM",
-    type: "Debit",
-    reasonCategory: "Late Fee",
-    reasonDetails: "Hostel mess late fee charge.",
-    amount: 4500,
-    affects: "Invoice",
-    affectsNo: "INV25005140",
-    status: "Pending"
-  },
-  {
-    id: "ADJ2500495",
-    studentName: "Swati Mishra",
-    rollNo: "IT2024045",
-    department: "B.Tech IT",
-    date: "2025-05-06",
-    time: "03:40 PM",
-    type: "Credit",
-    reasonCategory: "Refund",
-    reasonDetails: "Refund for overpaid security deposit.",
-    amount: 15000,
-    affects: "Receipt",
-    affectsNo: "RCP2500512",
-    status: "Pending"
-  },
-  {
-    id: "ADJ2500494",
-    studentName: "Aditya Nair",
-    rollNo: "CS2024102",
-    department: "B.Tech CSE",
-    date: "2025-05-05",
-    time: "11:30 AM",
-    type: "Credit",
-    reasonCategory: "Extra Payment",
-    reasonDetails: "Double payment refund voucher.",
-    amount: 25000,
-    affects: "Payment",
-    affectsNo: "PAY2500508",
-    status: "Pending"
-  },
-  {
-    id: "ADJ2500493",
-    studentName: "Kunal Shah",
-    rollNo: "BA2024032",
-    department: "BBA",
-    date: "2025-05-04",
-    time: "01:50 PM",
-    type: "Debit",
-    reasonCategory: "Late Fee",
-    reasonDetails: "Library book return delay fee.",
-    amount: 800,
-    affects: "Invoice",
-    affectsNo: "INV25005138",
-    status: "Pending"
-  },
-  {
-    id: "ADJ2500492",
-    studentName: "Simran Kour",
-    rollNo: "CS2024075",
-    department: "B.Tech CSE",
-    date: "2025-05-03",
-    time: "09:45 AM",
-    type: "Credit",
-    reasonCategory: "Fee concession / Scholarship",
-    reasonDetails: "Sport quota concession credit.",
-    amount: 25000,
-    affects: "Invoice",
-    affectsNo: "INV25005137",
-    status: "Pending"
-  },
-
-  // Final Background credit to hit the 2,40,500 Debit target:
-  // Visible Debit: 6000
-  // Background Debit Approved: 158000
-  // Background Debit Rejected: 24500
-  // Background Debit Pending: 4500 + 800 = 5300
-  // Current Debit Sum: 6000 + 158000 + 24500 + 5300 = 193800.
-  // Debit target = 240500. Short by = 46700.
-  // Let's create one more background Debit Approved item to fill this gap:
-  {
-    id: "ADJ2500491",
-    studentName: "Nikhil Gupta",
-    rollNo: "IT2023055",
-    department: "B.Tech IT",
-    date: "2025-05-02",
-    time: "03:10 PM",
-    type: "Debit",
-    reasonCategory: "Others",
-    reasonDetails: "Special course adjustment fee.",
-    amount: 46700,
-    affects: "Invoice",
-    affectsNo: "INV25005135",
-    status: "Approved"
-  }
-];
 
 export default function AdjustmentsPage() {
   // --- View States ---
   // 'dashboard' = main list view
   // 'new-adjustment' = create form view
   // 'edit-adjustment' = edit form view
-  // 'view-details' = view detail overlay modal
   const [view, setView] = useState<"dashboard" | "new-adjustment" | "edit-adjustment">("dashboard");
   const [selectedAdjustment, setSelectedAdjustment] = useState<Adjustment | null>(null);
 
-  // --- Core State ---
+  // --- Core Database State ---
   const [adjustments, setAdjustments] = useState<Adjustment[]>([]);
+  const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [actionLoading, setActionLoading] = useState(false);
+  const [reversalModalOpen, setReversalModalOpen] = useState(false);
+  const [reversalTargetId, setReversalTargetId] = useState<string | null>(null);
+  const [reversalReason, setReversalReason] = useState("");
 
-  const fetchAdjustments = async () => {
+  const fetchData = async () => {
+    setLoading(true);
     try {
-      const { data, error } = await supabase
-        .from("adjustments")
-        .select("*");
-      if (error) {
-        console.warn("Could not fetch adjustments from Supabase:", error.message);
-        setAdjustments([]);
-        return;
-      }
-      if (data && data.length > 0) {
-        const mapped: Adjustment[] = data.map((row: any) => ({
-          id: row.id,
-          studentName: row.student_name,
-          rollNo: row.roll_no,
-          department: row.department,
-          date: row.date,
-          time: row.time,
-          type: row.type as "Credit" | "Debit",
-          reasonCategory: row.reason_category as any,
-          reasonDetails: row.reason_details,
-          amount: Number(row.amount),
-          affects: row.affects as any,
-          affectsNo: row.affects_no,
-          status: row.status as "Approved" | "Pending" | "Rejected",
-          referenceNo: row.reference_no,
-          tags: row.tags ? row.tags.split(",") : [],
-          notes: row.notes,
-          supportingDocuments: row.supporting_documents ? row.supporting_documents.split(",") : []
-        }));
-        setAdjustments(mapped);
+      const [adjRes, invRes] = await Promise.all([
+        getAdjustmentsAction(),
+        getInvoicesForAdjustmentsAction()
+      ]);
+
+      if (adjRes.success && adjRes.adjustments) {
+        setAdjustments(adjRes.adjustments as Adjustment[]);
       } else {
-        // Seed INITIAL_ADJUSTMENTS to database if empty
-        const { error: seedError } = await supabase.from("adjustments").insert(
-          INITIAL_ADJUSTMENTS.map((adj) => ({
-            id: adj.id,
-            student_name: adj.studentName,
-            roll_no: adj.rollNo,
-            department: adj.department,
-            date: adj.date,
-            time: adj.time,
-            type: adj.type,
-            reason_category: adj.reasonCategory,
-            reason_details: adj.reasonDetails,
-            amount: adj.amount,
-            affects: adj.affects,
-            affects_no: adj.affectsNo,
-            status: adj.status,
-            reference_no: adj.referenceNo,
-            tags: adj.tags ? adj.tags.join(",") : null,
-            notes: adj.notes,
-            supporting_documents: adj.supportingDocuments ? adj.supportingDocuments.join(",") : null
-          }))
-        );
-        if (!seedError) {
-          setAdjustments(INITIAL_ADJUSTMENTS);
-        } else {
-          console.warn("Failed to seed initial adjustments in Supabase:", seedError.message);
-          setAdjustments([]);
-        }
+        console.warn("Could not fetch adjustments:", adjRes.error);
+        setAdjustments([]);
+      }
+
+      if (invRes.success && invRes.invoices) {
+        setInvoices(invRes.invoices);
+      } else {
+        console.warn("Could not fetch invoices:", invRes.error);
+        setInvoices([]);
       }
     } catch (err) {
-      console.warn("Exception during fetchAdjustments:", err);
+      console.error("Exception during fetchData:", err);
+    } finally {
+      setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchAdjustments();
+    fetchData();
   }, []);
 
   // --- Filtering States ---
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedType, setSelectedType] = useState<string>("All");
   const [selectedStatus, setSelectedStatus] = useState<string>("All");
-  const [dateRange, setDateRange] = useState({ start: "2025-05-01", end: "" });
+  const [dateRange, setDateRange] = useState({ start: "", end: "" });
   const [showFiltersModal, setShowFiltersModal] = useState(false);
 
   // --- Pagination States ---
@@ -676,14 +180,16 @@ export default function AdjustmentsPage() {
   const [formTagsString, setFormTagsString] = useState("");
   const [formNotes, setFormNotes] = useState("");
   const [supportingDocs, setSupportingDocs] = useState<string[]>([]);
+  const [uploadingFile, setUploadingFile] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
   const amountInputWheelRef = (node: HTMLInputElement | null) => {
     if (node) {
       node.addEventListener("wheel", (e) => e.preventDefault(), { passive: false });
     }
   };
 
-  // --- Dynamic Stats Calculations ---
+  // --- Dynamic Stats Calculations from Database Data ---
   const stats = useMemo(() => {
     let totalVal = 0;
     let positiveVal = 0;
@@ -694,7 +200,6 @@ export default function AdjustmentsPage() {
     let rejectedVal = 0;
 
     adjustments.forEach((adj) => {
-      // Sum up absolute amounts for total adjustments volume
       totalVal += adj.amount;
       if (adj.type === "Credit") {
         positiveVal += adj.amount;
@@ -723,13 +228,13 @@ export default function AdjustmentsPage() {
     };
   }, [adjustments]);
 
-  // --- Dynamic Donut Chart Breakdown & Percentages ---
-  // Using active month data to calculate the breakdown
+  // --- Dynamic Breakdown for This Month ---
   const donutBreakdown = useMemo(() => {
     const categories: Record<string, number> = {};
+    const now = new Date();
+    const currentMonthPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 
-    // Filter to this month's adjustments (May 2025)
-    const thisMonthAdjustments = adjustments.filter((a) => a.date.startsWith("2025-05"));
+    const thisMonthAdjustments = adjustments.filter((a) => a.date?.startsWith(currentMonthPrefix));
     let totalThisMonthAmount = 0;
 
     thisMonthAdjustments.forEach((a) => {
@@ -737,7 +242,6 @@ export default function AdjustmentsPage() {
       totalThisMonthAmount += a.amount;
     });
 
-    // In case sum is 0, provide defaults
     const activeTotal = totalThisMonthAmount || 1;
 
     return {
@@ -754,19 +258,19 @@ export default function AdjustmentsPage() {
     };
   }, [adjustments]);
 
-  // --- Active Invoices Lookup ---
+  // --- Active Invoice Lookup from Real Invoices ---
   const activeInvoiceDetails = useMemo(() => {
     if (formAffects !== "Invoice") return null;
-    return MOCK_INVOICES.find((i) => i.invoiceNo === formInvoiceNo) || null;
-  }, [formAffects, formInvoiceNo]);
+    return invoices.find((i) => i.invoiceNo === formInvoiceNo) || null;
+  }, [formAffects, formInvoiceNo, invoices]);
 
-  // Calculations for impact strip
+  // Calculations for real impact & allocation strip
   const allocationCalc = useMemo(() => {
     if (!activeInvoiceDetails) return null;
     const invAmount = activeInvoiceDetails.amount;
     const payments = activeInvoiceDetails.payments;
     const prevAdjs = activeInvoiceDetails.previousAdjustments;
-    const currentBalance = invAmount - payments - prevAdjs;
+    const currentBalance = activeInvoiceDetails.currentBalance;
 
     const currentAdjustmentVal = parseFloat(formAmount) || 0;
     let newBalance = currentBalance;
@@ -799,7 +303,8 @@ export default function AdjustmentsPage() {
         adj.rollNo.toLowerCase().includes(query) ||
         adj.affectsNo.toLowerCase().includes(query) ||
         adj.reasonCategory.toLowerCase().includes(query) ||
-        adj.reasonDetails.toLowerCase().includes(query);
+        adj.reasonDetails.toLowerCase().includes(query) ||
+        (adj.referenceNo && adj.referenceNo.toLowerCase().includes(query));
 
       // 2. Type Filter
       const matchesType = selectedType === "All" || adj.type === selectedType;
@@ -830,34 +335,42 @@ export default function AdjustmentsPage() {
       style: "currency",
       currency: "INR",
       maximumFractionDigits: 0
-    }).format(val);
+    }).format(val || 0);
   };
 
   const formatDateString = (dateStr: string) => {
-    const [year, month, day] = dateStr.split("-");
-    const d = new Date(parseInt(year), parseInt(month) - 1, parseInt(day));
-    return d.toLocaleDateString("en-US", {
-      year: "numeric",
-      month: "short",
-      day: "numeric"
-    });
+    if (!dateStr) return "-";
+    try {
+      if (dateStr.includes("-")) {
+        const [year, month, day] = dateStr.split("-");
+        const d = new Date(parseInt(year), parseInt(month) - 1, parseInt(day));
+        return d.toLocaleDateString("en-US", {
+          year: "numeric",
+          month: "short",
+          day: "numeric"
+        });
+      }
+      return dateStr;
+    } catch {
+      return dateStr;
+    }
   };
 
   // --- Form Action Operations ---
   const handleOpenNew = () => {
-    // Reset form states
     const todayStr = new Date().toISOString().split("T")[0];
     setFormDate(todayStr);
     setFormType("Credit");
     setFormAmount("");
     setFormAffects("Invoice");
-    setFormInvoiceNo(MOCK_INVOICES[0].invoiceNo);
+    setFormInvoiceNo(invoices.length > 0 ? invoices[0].invoiceNo : "");
     setFormReasonCategory("Registration Fees");
     setFormDescription("");
     setFormRefNo("");
     setFormTagsString("");
     setFormNotes("");
     setSupportingDocs([]);
+    setSelectedAdjustment(null);
     setView("new-adjustment");
   };
 
@@ -867,7 +380,7 @@ export default function AdjustmentsPage() {
     setFormType(adj.type);
     setFormAmount(adj.amount.toString());
     setFormAffects(adj.affects);
-    setFormInvoiceNo(adj.affectsNo.startsWith("INV") ? adj.affectsNo : MOCK_INVOICES[0].invoiceNo);
+    setFormInvoiceNo(adj.affectsNo.startsWith("INV") ? adj.affectsNo : (invoices[0]?.invoiceNo || ""));
     setFormReasonCategory(adj.reasonCategory);
     setFormDescription(adj.reasonDetails);
     setFormRefNo(adj.referenceNo || "");
@@ -877,35 +390,43 @@ export default function AdjustmentsPage() {
     setView("edit-adjustment");
   };
 
-  const handleDelete = (id: string) => {
-    if (confirm(`Are you sure you want to delete adjustment ${id}?`)) {
-      supabase.from("adjustments").delete().eq("id", id).then(({ error }) => {
-        if (error) {
-          console.warn("Failed to delete from Supabase adjustments:", error.message);
-        }
-      });
-      setAdjustments((prev) => prev.filter((a) => a.id !== id));
+  const handleDelete = async (id: string) => {
+    if (confirm(`Are you sure you want to delete draft adjustment ${id}?`)) {
+      setActionLoading(true);
+      const res = await deleteAdjustmentAction(id);
+      setActionLoading(false);
+      if (res.success) {
+        await fetchData();
+      } else {
+        alert(res.error || "Failed to delete adjustment.");
+      }
     }
   };
 
-  const handleStatusChangeDirect = (id: string, newStatus: "Approved" | "Pending" | "Rejected") => {
-    supabase
-      .from("adjustments")
-      .update({ status: newStatus })
-      .eq("id", id)
-      .then(({ error }) => {
-        if (error) {
-          console.warn("Failed to update status in Supabase adjustments:", error.message);
-        }
-      });
-    setAdjustments((prev) =>
-      prev.map((a) => (a.id === id ? { ...a, status: newStatus } : a))
-    );
+  const handleStatusChangeDirect = async (
+    id: string,
+    newStatus: "Approved" | "Pending" | "Rejected" | "Reversed",
+    reason?: string
+  ) => {
+    setActionLoading(true);
+    const res = await updateAdjustmentStatusAction(id, newStatus, reason);
+    setActionLoading(false);
+    if (res.success) {
+      await fetchData();
+      setSelectedAdjustment(null);
+    } else {
+      alert(res.error || `Failed to update status to ${newStatus}.`);
+    }
   };
 
-  const handleSave = (statusToSet: "Approved" | "Pending" | "Rejected") => {
-    if (!formAmount || parseFloat(formAmount) <= 0) {
+  const handleSave = async (statusToSet: "Draft" | "Pending") => {
+    if (!formAmount || parseFloat(formAmount) <= 0 || isNaN(parseFloat(formAmount))) {
       alert("Please enter a valid positive adjustment amount.");
+      return;
+    }
+
+    if (!formDescription.trim()) {
+      alert("Please enter a description for the adjustment.");
       return;
     }
 
@@ -913,9 +434,9 @@ export default function AdjustmentsPage() {
       formAffects === "Invoice" && activeInvoiceDetails
         ? activeInvoiceDetails
         : {
-            studentName: "Walk-in Student",
-            rollNo: "GEN2025001",
-            department: "General Administration"
+            studentName: selectedAdjustment?.studentName || "Walk-in Student",
+            rollNo: selectedAdjustment?.rollNo || "GEN2025001",
+            department: selectedAdjustment?.department || "General Administration"
           };
 
     const tagsArray = formTagsString
@@ -925,108 +446,41 @@ export default function AdjustmentsPage() {
           .filter((t) => t.length > 0)
       : [];
 
-    const now = new Date();
-    const timeString = now.toLocaleTimeString("en-US", {
-      hour: "2-digit",
-      minute: "2-digit"
-    });
+    setActionLoading(true);
 
-    if (view === "new-adjustment") {
-      // Auto generate ID
-      const newId = `ADJ2500${adjustments.length + 513}`;
-      const newAdj: Adjustment = {
-        id: newId,
-        studentName: studentInfo.studentName,
-        rollNo: studentInfo.rollNo,
-        department: studentInfo.department,
-        date: formDate || new Date().toISOString().split("T")[0],
-        time: timeString,
-        type: formType,
-        reasonCategory: formReasonCategory,
-        reasonDetails: formDescription || `${formReasonCategory} adjusted.`,
-        amount: parseFloat(formAmount),
-        affects: formAffects,
-        affectsNo: formAffects === "Invoice" ? formInvoiceNo : formAffects === "None" ? "-" : "RCP-GEN",
-        status: statusToSet,
-        referenceNo: formRefNo,
-        tags: tagsArray,
-        notes: formNotes,
-        supportingDocuments: supportingDocs
-      };
+    const payload = {
+      id: view === "edit-adjustment" && selectedAdjustment ? selectedAdjustment.id : undefined,
+      date: formDate || new Date().toISOString().split("T")[0],
+      type: formType,
+      amount: parseFloat(formAmount),
+      affects: formAffects,
+      affectsNo: formAffects === "Invoice" ? formInvoiceNo : formAffects === "None" ? "-" : "RCP-GEN",
+      studentName: studentInfo.studentName,
+      rollNo: studentInfo.rollNo,
+      department: studentInfo.department,
+      reasonCategory: formReasonCategory,
+      reasonDetails: formDescription.trim(),
+      referenceNo: formRefNo.trim() || undefined,
+      tags: tagsArray,
+      notes: formNotes.trim() || undefined,
+      supportingDocuments: supportingDocs,
+      status: statusToSet
+    };
 
-      supabase.from("adjustments").insert([{
-        id: newAdj.id,
-        student_name: newAdj.studentName,
-        roll_no: newAdj.rollNo,
-        department: newAdj.department,
-        date: newAdj.date,
-        time: newAdj.time,
-        type: newAdj.type,
-        reason_category: newAdj.reasonCategory,
-        reason_details: newAdj.reasonDetails,
-        amount: newAdj.amount,
-        affects: newAdj.affects,
-        affects_no: newAdj.affectsNo,
-        status: newAdj.status,
-        reference_no: newAdj.referenceNo,
-        tags: newAdj.tags ? newAdj.tags.join(",") : null,
-        notes: newAdj.notes,
-        supporting_documents: newAdj.supportingDocuments ? newAdj.supportingDocuments.join(",") : null
-      }]).then(({ error }) => {
-        if (error) {
-          console.warn("Failed to insert into Supabase adjustments:", error.message);
-        }
-      });
+    const res = await saveAdjustmentAction(payload);
+    setActionLoading(false);
 
-      setAdjustments((prev) => [newAdj, ...prev]);
-      alert(`Adjustment ${newId} created successfully!`);
-    } else if (view === "edit-adjustment" && selectedAdjustment) {
-      const updatedAdj = {
-        date: formDate,
-        type: formType,
-        amount: parseFloat(formAmount),
-        affects: formAffects,
-        affects_no: formAffects === "Invoice" ? formInvoiceNo : selectedAdjustment.affectsNo,
-        reason_category: formReasonCategory,
-        reason_details: formDescription,
-        reference_no: formRefNo,
-        tags: tagsArray.join(","),
-        notes: formNotes,
-        status: statusToSet,
-        supporting_documents: supportingDocs.join(",")
-      };
-
-      supabase.from("adjustments").update(updatedAdj).eq("id", selectedAdjustment.id).then(({ error }) => {
-        if (error) {
-          console.warn("Failed to update in Supabase adjustments:", error.message);
-        }
-      });
-
-      setAdjustments((prev) =>
-        prev.map((a) =>
-          a.id === selectedAdjustment.id
-            ? {
-                ...a,
-                date: formDate,
-                type: formType,
-                amount: parseFloat(formAmount),
-                affects: formAffects,
-                affectsNo: formAffects === "Invoice" ? formInvoiceNo : a.affectsNo,
-                reasonCategory: formReasonCategory,
-                reasonDetails: formDescription,
-                referenceNo: formRefNo,
-                tags: tagsArray,
-                notes: formNotes,
-                status: statusToSet,
-                supportingDocuments: supportingDocs
-              }
-            : a
-        )
+    if (res.success && res.adjustment) {
+      alert(
+        statusToSet === "Draft"
+          ? `Adjustment ${res.adjustment.id} saved as Draft successfully!`
+          : `Adjustment ${res.adjustment.id} submitted for approval successfully!`
       );
-      alert(`Adjustment ${selectedAdjustment.id} updated successfully!`);
+      await fetchData();
+      setView("dashboard");
+    } else {
+      alert(res.error || "Failed to save adjustment.");
     }
-
-    setView("dashboard");
   };
 
   // --- Export to CSV ---
@@ -1073,15 +527,29 @@ export default function AdjustmentsPage() {
     document.body.removeChild(link);
   };
 
-  // --- File Upload Handler ---
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // --- Real File Upload Handler (Supabase Storage) ---
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
-    if (files && files.length > 0) {
-      const newDocs: string[] = [];
-      for (let i = 0; i < files.length; i++) {
-        newDocs.push(files[i].name);
+    if (!files || files.length === 0) return;
+
+    setUploadingFile(true);
+
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      const formData = new FormData();
+      formData.append("file", file);
+
+      const res = await uploadAdjustmentAttachmentAction(formData);
+      if (res.success && res.fileName) {
+        setSupportingDocs((prev) => [...prev, res.fileName!]);
+      } else {
+        alert(res.error || `Failed to upload ${file.name}`);
       }
-      setSupportingDocs((prev) => [...prev, ...newDocs]);
+    }
+
+    setUploadingFile(false);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
     }
   };
 
@@ -1100,13 +568,8 @@ export default function AdjustmentsPage() {
 
           {/* 5 KPI Summary Cards */}
           {(() => {
-            const isTotalActive = selectedType === "All" && selectedStatus === "All";
-            const isPositiveActive = selectedType === "Credit";
-            const isNegativeActive = selectedType === "Debit";
-            const isPendingActive = selectedStatus === "Pending";
-
             return (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+              <div className="grid grid-cols-1 min-[420px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3 sm:gap-4">
                 <FinanceSummaryCard
                   label="Total Adjustments"
                   value={formatCurrency(stats.totalVolume)}
@@ -1175,7 +638,7 @@ export default function AdjustmentsPage() {
           {/* Adjustments Table Container (Search + Table merged, Full Width) */}
           <FinanceContentCard>
             {/* Search and filter panel (now part of the same card) */}
-            <div className="border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between px-4 gap-4 py-1.5 bg-slate-50/10">
+            <div className="border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between px-3 sm:px-4 gap-3 sm:gap-4 py-2 bg-slate-50/10">
               <FinanceTabs
                 tabs={["All", "Credit", "Debit"]}
                 activeTab={selectedType}
@@ -1185,7 +648,7 @@ export default function AdjustmentsPage() {
                 }}
               />
 
-              <div className="flex items-center gap-2 mb-1 sm:mb-0 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0 justify-between sm:justify-end">
                 <FinanceSearchBar
                   value={searchQuery}
                   onChange={setSearchQuery}
@@ -1205,8 +668,8 @@ export default function AdjustmentsPage() {
               </div>
             </div>
 
-            <div className="w-full">
-              <table className="w-full text-left border-collapse">
+            <div className="w-full overflow-x-auto">
+              <table className="w-full min-w-[780px] text-left border-collapse">
                 <thead>
                   <tr className="border-b border-slate-100 bg-slate-50/50">
                     <th className="px-5 py-4.5 text-[10.5px] font-extrabold uppercase text-slate-400 tracking-wider">ADJUSTMENT NO.</th>
@@ -1221,7 +684,18 @@ export default function AdjustmentsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {paginatedAdjustments.length === 0 && (
+                  {loading && paginatedAdjustments.length === 0 && (
+                    <tr>
+                      <td colSpan={9} className="px-5 py-14 text-center">
+                        <div className="flex flex-col items-center justify-center gap-2">
+                          <RefreshCw className="w-6 h-6 animate-spin text-indigo-500" />
+                          <span className="text-[12.5px] font-bold text-slate-500">Loading adjustments from database...</span>
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+
+                  {!loading && paginatedAdjustments.length === 0 && (
                     <tr>
                       <td colSpan={9} className="px-5 py-14 text-center">
                         <div className="flex flex-col items-center justify-center gap-2">
@@ -1236,6 +710,7 @@ export default function AdjustmentsPage() {
                       </td>
                     </tr>
                   )}
+
                   {paginatedAdjustments.map((a) => (
                     <tr key={a.id} className="hover:bg-slate-50/30 transition-colors group">
                       {/* ID */}
@@ -1277,9 +752,8 @@ export default function AdjustmentsPage() {
                       </td>
 
                       {/* Reason */}
-                      <td className="px-5 py-4 max-w-[100px]">
+                      <td className="px-5 py-4 max-w-[140px]">
                         <span className="text-[10px] font-semibold text-slate-700 block truncate">{a.reasonCategory}</span>
-                        {/* <span className="text-[10.5px] text-slate-400 font-bold block truncate mt-1">{a.reasonDetails}</span> */}
                       </td>
 
                       {/* Amount */}
@@ -1314,53 +788,74 @@ export default function AdjustmentsPage() {
                             >
                               <MoreHorizontal className="w-4 h-4" />
                             </button>
-                            <div className="absolute right-0 bottom-full mb-1 bg-white border border-slate-100 rounded-xl shadow-xl w-36 py-1.5 hidden group-hover/menu:block hover:block z-40">
+                            <div className="absolute right-0 bottom-full mb-1 bg-white border border-slate-100 rounded-xl shadow-xl w-40 py-1.5 hidden group-hover/menu:block hover:block z-40">
                               {a.status === "Pending" && (
                                 <>
                                   <button
                                     onClick={() => handleStatusChangeDirect(a.id, "Approved")}
-                                    className="w-full text-left px-3 py-1.5 text-[11px] text-emerald-600 font-bold hover:bg-emerald-50 transition-colors"
+                                    className="w-full text-left px-3 py-1.5 text-[11px] text-emerald-600 font-bold hover:bg-emerald-50 transition-colors flex items-center gap-1.5"
                                   >
-                                    Approve
+                                    <Check className="w-3.5 h-3.5" />
+                                    <span>Approve</span>
                                   </button>
                                   <button
                                     onClick={() => handleStatusChangeDirect(a.id, "Rejected")}
-                                    className="w-full text-left px-3 py-1.5 text-[11px] text-rose-500 font-bold hover:bg-rose-50 transition-colors"
+                                    className="w-full text-left px-3 py-1.5 text-[11px] text-rose-500 font-bold hover:bg-rose-50 transition-colors flex items-center gap-1.5"
                                   >
-                                    Reject
+                                    <XCircle className="w-3.5 h-3.5" />
+                                    <span>Reject</span>
                                   </button>
                                 </>
                               )}
-                               {/* View Detail button */}
-                          <button
-                            onClick={() => {
-                              setSelectedAdjustment(a);
-                            }}
-                                className="w-full text-left px-3 py-1.5 text-[11px] text-slate-600 hover:bg-rose-50 transition-colors flex items-center gap-1.5"
-                            title="View Details"
-                          >
-                            <Eye className="w-4 h-4" />
-                            <span>View Details</span>
-                          </button>
 
-                          {/* Edit button */}
-                          <button
-                            onClick={() => handleOpenEdit(a)}
-                                className="w-full text-left px-3 py-1.5 text-[11px] text-slate-600 hover:bg-rose-50 transition-colors flex items-center gap-1.5"
-                            title="Edit"
-                          >
-                            <Pencil className="w-4 h-4" />
-                            <span>Edit</span>
-                          </button>
+                              {a.status === "Approved" && (
+                                <button
+                                  onClick={() => {
+                                    setReversalTargetId(a.id);
+                                    setReversalReason("");
+                                    setReversalModalOpen(true);
+                                  }}
+                                  className="w-full text-left px-3 py-1.5 text-[11px] text-amber-600 font-bold hover:bg-amber-50 transition-colors flex items-center gap-1.5"
+                                >
+                                  <RotateCcw className="w-3.5 h-3.5" />
+                                  <span>Reverse</span>
+                                </button>
+                              )}
 
+                              {/* View Detail button */}
                               <button
-                                onClick={() => handleDelete(a.id)}
-                                className="w-full text-left px-3 py-1.5 text-[11px] text-rose-600 hover:bg-rose-50 transition-colors flex items-center gap-1.5"
+                                onClick={() => {
+                                  setSelectedAdjustment(a);
+                                }}
+                                className="w-full text-left px-3 py-1.5 text-[11px] text-slate-600 hover:bg-slate-50 transition-colors flex items-center gap-1.5"
+                                title="View Details"
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
-                                <span>Delete</span>
+                                <Eye className="w-3.5 h-3.5" />
+                                <span>View Details</span>
                               </button>
 
+                              {/* Edit button (Only Draft and Pending) */}
+                              {(a.status === "Draft" || a.status === "Pending") && (
+                                <button
+                                  onClick={() => handleOpenEdit(a)}
+                                  className="w-full text-left px-3 py-1.5 text-[11px] text-slate-600 hover:bg-slate-50 transition-colors flex items-center gap-1.5"
+                                  title="Edit"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                  <span>Edit</span>
+                                </button>
+                              )}
+
+                              {/* Delete button (Only Drafts) */}
+                              {a.status === "Draft" && (
+                                <button
+                                  onClick={() => handleDelete(a.id)}
+                                  className="w-full text-left px-3 py-1.5 text-[11px] text-rose-600 hover:bg-rose-50 transition-colors flex items-center gap-1.5"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>Delete</span>
+                                </button>
+                              )}
                             </div>
                           </div>
                         </div>
@@ -1404,7 +899,7 @@ export default function AdjustmentsPage() {
       )}
 
       {/* ---------------------------------------------------- */}
-      {/* 2. CREATE / EDIT VIEW (Matches the New Adjustment Form) */}
+      {/* 2. CREATE / EDIT VIEW (New / Edit Adjustment Form)    */}
       {/* ---------------------------------------------------- */}
       {(view === "new-adjustment" || view === "edit-adjustment") && (
         <div className="space-y-6">
@@ -1496,6 +991,8 @@ export default function AdjustmentsPage() {
                       <input
                         ref={amountInputWheelRef}
                         type="number"
+                        min="1"
+                        step="any"
                         placeholder="5,600.00"
                         value={formAmount}
                         onChange={(e) => setFormAmount(e.target.value)}
@@ -1503,7 +1000,7 @@ export default function AdjustmentsPage() {
                       />
                     </div>
                     <span className="text-[10px] text-slate-400 font-semibold block mt-1.5">
-                      Use negative amount for debit adjustment
+                      Enter a positive numeric amount
                     </span>
                   </div>
                 </div>
@@ -1532,32 +1029,39 @@ export default function AdjustmentsPage() {
                       Invoice <span className="text-rose-500">*</span>
                     </label>
                     {formAffects === "Invoice" ? (
-                      <>
-                        <select
+                      invoices.length > 0 ? (
+                        <>
+                          <select
+                            value={formInvoiceNo}
+                            onChange={(e) => setFormInvoiceNo(e.target.value)}
+                            className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-[12px] text-slate-700 focus:outline-none focus:bg-white focus:border-violet-500 transition-all font-bold"
+                          >
+                            {invoices.map((i) => (
+                              <option key={i.invoiceNo} value={i.invoiceNo}>
+                                {i.invoiceNo} - {i.studentName}
+                              </option>
+                            ))}
+                          </select>
+                          {activeInvoiceDetails && (
+                            <div className="flex items-center justify-between mt-2">
+                              <span className="text-[10px] text-slate-500 font-bold">
+                                Balance Due: {formatCurrency(activeInvoiceDetails.currentBalance)}
+                              </span>
+                              <span className="text-[10px] text-violet-600 font-extrabold">
+                                Total: {formatCurrency(activeInvoiceDetails.amount)}
+                              </span>
+                            </div>
+                          )}
+                        </>
+                      ) : (
+                        <input
+                          type="text"
+                          placeholder="Enter Invoice No. (e.g. INV-001)"
                           value={formInvoiceNo}
                           onChange={(e) => setFormInvoiceNo(e.target.value)}
                           className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-[12px] text-slate-700 focus:outline-none focus:bg-white focus:border-violet-500 transition-all font-bold"
-                        >
-                          {MOCK_INVOICES.map((i) => (
-                            <option key={i.invoiceNo} value={i.invoiceNo}>
-                              {i.invoiceNo} - {i.studentName}
-                            </option>
-                          ))}
-                        </select>
-                        {activeInvoiceDetails && (
-                          <div className="flex items-center justify-between mt-2">
-                            <span className="text-[10px] text-slate-500 font-bold">
-                              Balance Due: {formatCurrency(activeInvoiceDetails.amount - activeInvoiceDetails.payments - activeInvoiceDetails.previousAdjustments)}
-                            </span>
-                            <button
-                              onClick={() => alert(`Showing Invoice Details for ${formInvoiceNo}`)}
-                              className="text-[10px] text-violet-600 font-extrabold hover:underline"
-                            >
-                              View Invoice
-                            </button>
-                          </div>
-                        )}
-                      </>
+                        />
+                      )
                     ) : (
                       <input
                         type="text"
@@ -1568,7 +1072,7 @@ export default function AdjustmentsPage() {
                     )}
                   </div>
 
-                  {/* Student read-only card */}
+                  {/* Student card */}
                   <div>
                     <label className="block text-[11px] font-extrabold text-slate-500 uppercase tracking-wide mb-1.5">
                       Student
@@ -1585,7 +1089,7 @@ export default function AdjustmentsPage() {
                       </div>
                     ) : (
                       <div className="p-2 rounded-xl bg-slate-50 border border-slate-100 text-[11.5px] text-slate-400 font-semibold flex items-center justify-center h-12">
-                        No student selected
+                        {formAffects === "Invoice" ? "Derived from selected invoice" : "General Administration"}
                       </div>
                     )}
                   </div>
@@ -1648,7 +1152,7 @@ export default function AdjustmentsPage() {
                   </div>
 
                   {/* Impact Calculation Boxes */}
-                  <div className="grid grid-cols-9 items-center text-center py-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-5 xl:grid-cols-9 gap-2 sm:gap-3 items-center text-center py-2">
                     {/* Invoice Amount */}
                     <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100/80">
                       <span className="text-[9.5px] text-slate-400 font-extrabold uppercase block tracking-wider leading-none">Invoice Amount</span>
@@ -1656,7 +1160,7 @@ export default function AdjustmentsPage() {
                     </div>
 
                     {/* Operator - */}
-                    <div className="text-slate-400 font-bold text-lg">-</div>
+                    <div className="text-slate-400 font-bold text-lg hidden xl:block">-</div>
 
                     {/* Total Payments */}
                     <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100/80">
@@ -1665,7 +1169,7 @@ export default function AdjustmentsPage() {
                     </div>
 
                     {/* Operator - */}
-                    <div className="text-slate-400 font-bold text-lg">-</div>
+                    <div className="text-slate-400 font-bold text-lg hidden xl:block">-</div>
 
                     {/* Previous Adjustments */}
                     <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100/80">
@@ -1674,7 +1178,7 @@ export default function AdjustmentsPage() {
                     </div>
 
                     {/* Operator -/+ */}
-                    <div className="text-slate-400 font-bold text-lg">
+                    <div className="text-slate-400 font-bold text-lg hidden xl:block">
                       {formType === "Credit" ? "-" : "+"}
                     </div>
 
@@ -1685,10 +1189,10 @@ export default function AdjustmentsPage() {
                     </div>
 
                     {/* Operator = */}
-                    <div className="text-slate-400 font-bold text-lg">=</div>
+                    <div className="text-slate-400 font-bold text-lg hidden xl:block">=</div>
 
                     {/* New Balance Due */}
-                    <div className="p-3.5 rounded-xl bg-violet-600 text-white shadow-md shadow-violet-100">
+                    <div className="p-3.5 rounded-xl bg-violet-600 text-white shadow-md shadow-violet-100 col-span-2 sm:col-span-1">
                       <span className="text-[9.5px] text-violet-200 font-extrabold uppercase block tracking-wider leading-none">New Balance Due</span>
                       <span className="text-[13px] font-black block mt-2">{formatCurrency(allocationCalc.newBalanceDue)}</span>
                     </div>
@@ -1762,24 +1266,30 @@ export default function AdjustmentsPage() {
                 <input
                   type="file"
                   multiple
+                  accept=".jpg,.jpeg,.png,.pdf"
                   ref={fileInputRef}
                   onChange={handleFileUpload}
                   className="hidden"
                 />
 
-                <div className="border-2 border-dashed border-slate-200/80 rounded-2xl p-6 hover:border-violet-500 hover:bg-violet-50/10 transition-all cursor-pointer flex flex-col md:flex-row items-center justify-between gap-4"
-                     onClick={() => fileInputRef.current?.click()}>
+                <div
+                  className="border-2 border-dashed border-slate-200/80 rounded-2xl p-6 hover:border-violet-500 hover:bg-violet-50/10 transition-all cursor-pointer flex flex-col md:flex-row items-center justify-between gap-4"
+                  onClick={() => fileInputRef.current?.click()}
+                >
                   <div className="flex items-center gap-3.5">
                     <div className="w-10 h-10 rounded-full bg-violet-50 flex items-center justify-center text-violet-600">
                       <Upload className="w-5 h-5" />
                     </div>
                     <div className="text-left">
-                      <p className="text-[12px] font-bold text-slate-700">Drag & drop files here or click to <span className="text-violet-600 underline">browse</span></p>
+                      <p className="text-[12px] font-bold text-slate-700">
+                        {uploadingFile ? "Uploading file..." : <>Drag & drop files here or click to <span className="text-violet-600 underline">browse</span></>}
+                      </p>
                       <p className="text-[10px] text-slate-400 font-semibold mt-1">Supports: JPG, PNG, PDF (Max. 10MB each)</p>
                     </div>
                   </div>
                   <button
                     type="button"
+                    disabled={uploadingFile}
                     className="px-4 py-2 bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 text-[12px] font-bold rounded-xl flex items-center gap-2 pointer-events-none"
                   >
                     <span>Browse Files</span>
@@ -1859,7 +1369,7 @@ export default function AdjustmentsPage() {
                   {formAffects === "Invoice" && (
                     <div className="flex items-center justify-between text-[11.5px]">
                       <span className="text-slate-500 font-semibold">Invoice No.</span>
-                      <span className="text-slate-800 font-extrabold">{formInvoiceNo}</span>
+                      <span className="text-slate-800 font-extrabold">{formInvoiceNo || "-"}</span>
                     </div>
                   )}
 
@@ -1867,7 +1377,7 @@ export default function AdjustmentsPage() {
                   <div className="flex items-center justify-between text-[11.5px]">
                     <span className="text-slate-500 font-semibold">Student</span>
                     <span className="text-slate-800 font-bold truncate max-w-[120px]">
-                      {activeInvoiceDetails ? activeInvoiceDetails.studentName : "-"}
+                      {activeInvoiceDetails ? activeInvoiceDetails.studentName : (selectedAdjustment?.studentName || "-")}
                     </span>
                   </div>
 
@@ -1933,8 +1443,8 @@ export default function AdjustmentsPage() {
                 </h4>
                 <ul className="space-y-2.5 text-[11.5px] text-slate-500 font-semibold leading-relaxed list-disc pl-4">
                   <li>Please verify all details before submitting the adjustment.</li>
-                  <li>Adjustments will impact the invoice balance immediately.</li>
-                  <li>You can edit or reverse the adjustment after approval.</li>
+                  <li>Draft and Pending adjustments do not affect the official invoice balance until Approved.</li>
+                  <li>Approved adjustments are saved permanently in PostgreSQL and can be reversed if necessary.</li>
                 </ul>
               </div>
 
@@ -1946,19 +1456,23 @@ export default function AdjustmentsPage() {
 
                 <div className="flex flex-col gap-2 pt-1">
                   <button
-                    onClick={() => handleSave("Approved")}
-                    className="w-full py-2.5 bg-violet-600 hover:bg-violet-700 text-white font-bold rounded-xl text-[12px] flex items-center justify-center gap-2 cursor-pointer shadow-md shadow-violet-100 transition-all"
+                    onClick={() => handleSave("Pending")}
+                    disabled={actionLoading}
+                    className="w-full py-2.5 bg-violet-600 hover:bg-violet-700 text-white font-bold rounded-xl text-[12px] flex items-center justify-center gap-2 cursor-pointer shadow-md shadow-violet-100 transition-all disabled:opacity-50"
                   >
+                    {actionLoading && <RefreshCw className="w-4 h-4 animate-spin" />}
                     <span>Submit for Approval</span>
                   </button>
                   <button
-                    onClick={() => handleSave("Pending")}
-                    className="w-full py-2.5 bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 font-bold rounded-xl text-[12px] flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-sm"
+                    onClick={() => handleSave("Draft")}
+                    disabled={actionLoading}
+                    className="w-full py-2.5 bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 font-bold rounded-xl text-[12px] flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-sm disabled:opacity-50"
                   >
                     <span>Save as Draft</span>
                   </button>
                   <button
                     onClick={() => setView("dashboard")}
+                    disabled={actionLoading}
                     className="w-full py-2.5 bg-white text-slate-500 hover:bg-slate-50 font-bold rounded-xl text-[12px] flex items-center justify-center gap-2 cursor-pointer transition-colors border border-transparent"
                   >
                     Cancel
@@ -2041,6 +1555,10 @@ export default function AdjustmentsPage() {
                       ? "bg-emerald-50 text-emerald-600"
                       : selectedAdjustment.status === "Pending"
                       ? "bg-amber-50 text-amber-600"
+                      : selectedAdjustment.status === "Draft"
+                      ? "bg-slate-100 text-slate-600"
+                      : selectedAdjustment.status === "Reversed"
+                      ? "bg-purple-50 text-purple-600"
                       : "bg-rose-50 text-rose-500"
                   }`}>
                     {selectedAdjustment.status}
@@ -2058,7 +1576,7 @@ export default function AdjustmentsPage() {
               <div>
                 <span className="text-[10px] text-slate-400 font-extrabold uppercase block leading-none">Details</span>
                 <span className="text-[12px] text-slate-600 block leading-relaxed mt-1.5 bg-slate-50 p-3 rounded-xl italic border border-slate-100">
-                  {selectedAdjustment.reasonDetails}
+                  {selectedAdjustment.reasonDetails || "No additional details."}
                 </span>
               </div>
 
@@ -2094,9 +1612,9 @@ export default function AdjustmentsPage() {
                   <span className="text-[10px] text-slate-400 font-extrabold uppercase block leading-none">Supporting Files</span>
                   <div className="space-y-1.5 mt-2">
                     {selectedAdjustment.supportingDocuments.map((doc, idx) => (
-                      <div key={idx} className="flex items-center gap-2 text-[11.5px] text-violet-600 hover:underline cursor-pointer">
-                        <FileText className="w-3.5 h-3.5" />
-                        <span>{doc}</span>
+                      <div key={idx} className="flex items-center gap-2 text-[11.5px] text-violet-600">
+                        <FileText className="w-3.5 h-3.5 flex-shrink-0" />
+                        <span className="font-semibold">{doc}</span>
                       </div>
                     ))}
                   </div>
@@ -2112,27 +1630,35 @@ export default function AdjustmentsPage() {
               >
                 Close
               </button>
+
               {selectedAdjustment.status === "Pending" && (
                 <>
                   <button
-                    onClick={() => {
-                      handleStatusChangeDirect(selectedAdjustment.id, "Rejected");
-                      setSelectedAdjustment(null);
-                    }}
+                    onClick={() => handleStatusChangeDirect(selectedAdjustment.id, "Rejected")}
                     className="px-4 py-2 bg-rose-50 hover:bg-rose-100 text-rose-600 text-[12px] font-bold rounded-xl cursor-pointer"
                   >
                     Reject
                   </button>
                   <button
-                    onClick={() => {
-                      handleStatusChangeDirect(selectedAdjustment.id, "Approved");
-                      setSelectedAdjustment(null);
-                    }}
+                    onClick={() => handleStatusChangeDirect(selectedAdjustment.id, "Approved")}
                     className="px-4 py-2 bg-violet-600 hover:bg-violet-700 text-white text-[12px] font-bold rounded-xl cursor-pointer shadow-md shadow-violet-100"
                   >
                     Approve
                   </button>
                 </>
+              )}
+
+              {selectedAdjustment.status === "Approved" && (
+                <button
+                  onClick={() => {
+                    setReversalTargetId(selectedAdjustment.id);
+                    setReversalReason("");
+                    setReversalModalOpen(true);
+                  }}
+                  className="px-4 py-2 bg-amber-50 hover:bg-amber-100 text-amber-700 text-[12px] font-bold rounded-xl cursor-pointer"
+                >
+                  Reverse Adjustment
+                </button>
               )}
             </div>
           </div>
@@ -2140,12 +1666,70 @@ export default function AdjustmentsPage() {
       )}
 
       {/* ---------------------------------------------------- */}
-      {/* 4. MODAL: DETAILED SEARCH FILTER POPUP                */}
+      {/* 4. MODAL: REVERSAL CONFIRMATION DIALOG                */}
+      {/* ---------------------------------------------------- */}
+      {reversalModalOpen && reversalTargetId && (
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 max-w-md w-full overflow-hidden">
+            <div className="px-6 py-4 bg-slate-50 border-b border-slate-100 flex items-center justify-between">
+              <h3 className="text-sm font-black text-slate-800 tracking-tight font-sora">
+                Reverse Adjustment ({reversalTargetId})
+              </h3>
+              <button
+                onClick={() => setReversalModalOpen(false)}
+                className="p-1 hover:bg-slate-100 border border-slate-200 rounded-lg text-slate-400 cursor-pointer"
+              >
+                <XCircle className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4">
+              <p className="text-[12px] text-slate-600 font-semibold leading-relaxed">
+                Are you sure you want to reverse this approved adjustment? Reversing this adjustment will restore the original invoice balance.
+              </p>
+              <div>
+                <label className="block text-[11px] font-extrabold text-slate-500 uppercase tracking-wide mb-1.5">
+                  Reversal Reason <span className="text-rose-500">*</span>
+                </label>
+                <textarea
+                  placeholder="Enter reason for reversal (e.g. Granted in error, duplicate entry)..."
+                  value={reversalReason}
+                  onChange={(e) => setReversalReason(e.target.value)}
+                  rows={3}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-[12px] text-slate-700 focus:outline-none focus:bg-white focus:border-violet-500"
+                ></textarea>
+              </div>
+            </div>
+            <div className="px-6 py-4 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2">
+              <button
+                onClick={() => setReversalModalOpen(false)}
+                className="px-4 py-2 border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-[12px] font-bold rounded-xl cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={async () => {
+                  if (!reversalReason.trim()) {
+                    alert("Please provide a reason for the reversal.");
+                    return;
+                  }
+                  setReversalModalOpen(false);
+                  await handleStatusChangeDirect(reversalTargetId, "Reversed", reversalReason);
+                }}
+                className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-[12px] font-bold rounded-xl cursor-pointer shadow-md shadow-amber-100"
+              >
+                Confirm Reversal
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ---------------------------------------------------- */}
+      {/* 5. MODAL: DETAILED SEARCH FILTER POPUP                */}
       {/* ---------------------------------------------------- */}
       {showFiltersModal && (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 max-w-md w-full overflow-hidden">
-            {/* Modal Header */}
             <div className="px-6 py-4 bg-slate-50 border-b border-slate-100 flex items-center justify-between">
               <h3 className="text-sm font-black text-slate-800 tracking-tight font-sora">
                 Advanced Filter Settings
@@ -2158,7 +1742,6 @@ export default function AdjustmentsPage() {
               </button>
             </div>
 
-            {/* Modal Body */}
             <div className="p-6 space-y-4.5">
               {/* Type Selection */}
               <div>
@@ -2187,9 +1770,11 @@ export default function AdjustmentsPage() {
                   className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-[12px] text-slate-700 focus:outline-none"
                 >
                   <option value="All">All Statuses</option>
-                  <option value="Approved">Approved</option>
+                  <option value="Draft">Draft</option>
                   <option value="Pending">Pending</option>
+                  <option value="Approved">Approved</option>
                   <option value="Rejected">Rejected</option>
+                  <option value="Reversed">Reversed</option>
                 </select>
               </div>
 
@@ -2221,13 +1806,12 @@ export default function AdjustmentsPage() {
               </div>
             </div>
 
-            {/* Modal Footer */}
             <div className="px-6 py-4 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2">
               <button
                 onClick={() => {
                   setSelectedType("All");
                   setSelectedStatus("All");
-                  setDateRange({ start: "2025-05-01", end: "" });
+                  setDateRange({ start: "", end: "" });
                 }}
                 className="px-4 py-2 border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-[12px] font-bold rounded-xl cursor-pointer"
               >

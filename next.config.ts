@@ -1,17 +1,10 @@
+const path = require("path");
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
-  experimental: {
-    optimizePackageImports: [
-      "lucide-react",
-      "recharts",
-      "@supabase/supabase-js",
-      "framer-motion",
-      "react-icons",
-      "jspdf",
-      "xlsx",
-      "zustand"
-    ]
+  turbopack: {
+    root: path.resolve(__dirname),
   },
   allowedDevOrigins: [
     "casino-bobcat-chaos.ngrok-free.dev",
@@ -19,3 +12,5 @@ const nextConfig = {
 };
 
 module.exports = nextConfig;
+
+

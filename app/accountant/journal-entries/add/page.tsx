@@ -716,10 +716,10 @@ export default function AddJournalEntryPage() {
         {/* ---------------------------------------------------- */}
         {/* 6. BOTTOM ACTIONS                                    */}
         {/* ---------------------------------------------------- */}
-        <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">
+        <div className="flex flex-col-reverse sm:flex-row items-center justify-end gap-3 pt-4 border-t border-slate-100">
           <Link
             href="/accountant/journal-entries"
-            className="px-6 py-2.5 bg-white border border-slate-200 text-slate-700 rounded-xl font-bold text-[13px] hover:bg-slate-50 transition cursor-pointer"
+            className="w-full sm:w-auto text-center px-6 py-2.5 bg-white border border-slate-200 text-slate-700 rounded-xl font-bold text-[13px] hover:bg-slate-50 transition cursor-pointer"
           >
             Cancel
           </Link>
@@ -727,7 +727,7 @@ export default function AddJournalEntryPage() {
             type="submit"
             disabled={!isFormValid || saving}
             className={cn(
-              "px-6 py-2.5 rounded-xl font-bold text-[13px] text-white transition shadow-sm",
+              "w-full sm:w-auto text-center px-6 py-2.5 rounded-xl font-bold text-[13px] text-white transition shadow-sm",
               isFormValid && !saving
                 ? "bg-indigo-600 hover:bg-indigo-700 cursor-pointer shadow-indigo-200"
                 : "bg-indigo-400 opacity-60 cursor-not-allowed"

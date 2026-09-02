@@ -6,13 +6,30 @@ export async function getCurrentUser(supabase: SupabaseClient): Promise<DBUser |
 
   if (authError || !authUser) return null;
 
-  const { data: userProfile, error: dbError } = await supabase
+  // 1. Primary lookup by auth user ID
+  let { data: userProfile, error: dbError } = await supabase
     .from("users")
     .select("*")
     .eq("id", authUser.id)
     .maybeSingle();
 
-  if (dbError) throw dbError;
+  if (dbError) {
+    console.error("[getCurrentUser DB Error]:", dbError);
+    return null;
+  }
+
+  // 2. Secondary fallback by exact email if id mapping differs
+  if (!userProfile && authUser.email) {
+    const { data: emailProfile } = await supabase
+      .from("users")
+      .select("*")
+      .ilike("email", authUser.email.trim())
+      .maybeSingle();
+
+    if (emailProfile) {
+      userProfile = emailProfile;
+    }
+  }
 
   if (!userProfile) {
     console.warn(
