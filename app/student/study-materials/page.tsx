@@ -231,103 +231,90 @@ export default function StudyMaterialsPage() {
     <div className="px-4 pt-4 pb-8 md:px-6 md:pt-4 md:pb-12 bg-[#f8fafc] flex-1 flex flex-col space-y-1.5 overflow-y-auto py-3 font-sans [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
 
       {/* Breadcrumbs */}
-      <div className="flex items-center gap-1 text-[10px] text-slate-500 font-semibold select-none flex-shrink-0 mb-3">
-        <Link href="/student/dashboard" className="flex items-center gap-1 hover:text-indigo-600 transition-colors">
-          <Home className="h-2.5 w-2.5 text-slate-400" />
-          <span>Dashboard</span>
+      <div className="flex items-center gap-1 text-[10px] text-slate-500 font-bold select-none flex-shrink-0 mb-3">
+        <Link href="/student/dashboard" className="text-[#613AF5] hover:text-[#4f2de8] transition-colors">
+          Dashboard
         </Link>
-        <ChevronRight className="h-2 w-2 text-slate-300" />
-        <span className="text-indigo-600 font-bold">Study Materials</span>
+        <ChevronRight className="w-3 h-3 text-[#94A3B8] mx-0.5" />
+        <span className="text-[10px] font-bold text-[#64748B]">Study Materials</span>
       </div>
 
       {/* Page Header */}
       <div className="flex items-center justify-between w-full flex-shrink-0 mb-4">
-        <div className="flex items-center gap-1.5">
-          <div className="p-1 bg-[#eff2ff] text-[#4f46e5] rounded-lg border border-[#e0e7ff] shadow-xs">
-            <BookOpen className="h-3.5 w-3.5" />
-          </div>
-          <div>
-            <h1 className="text-sm font-black text-slate-800 tracking-tight leading-tight">Study Materials</h1>
-            <p className="text-[10px] text-slate-500 font-medium mt-0.5">
-              Access and download study materials shared by your faculty.
-            </p>
-          </div>
+        <div>
+          <h1 className="text-[20px] font-black text-[#07104d] tracking-tight leading-none">Study Materials</h1>
+          <p className="text-[12px] font-semibold text-[#64748B] mt-1.5">
+            Access and download study materials shared by your faculty.
+          </p>
         </div>
       </div>
 
       {/* Metric Cards Row */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 flex-shrink-0 mb-1.5">
-
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 flex-shrink-0 mb-2.5">
         {/* Total Materials */}
-        <div className="bg-white border border-slate-200/60 rounded-xl py-3 px-3.5 shadow-sm flex items-center gap-3.5 transition-all duration-300 hover:shadow-md hover:scale-[1.02] hover:border-indigo-200 cursor-pointer group">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-indigo-600 border border-indigo-100 group-hover:scale-110 group-hover:rotate-3 transition-transform duration-300">
-            <Book className="h-4.5 w-4.5" />
+        <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md cursor-pointer">
+          <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 flex-shrink-0">
+            <Book className="w-4.5 h-4.5" />
           </div>
-          <div className="flex flex-col justify-center min-w-0 gap-0.5">
-            <span className="text-[9px] text-slate-500 font-medium truncate leading-tight">Total Materials</span>
-            <span className="text-[11px] font-black text-slate-800 leading-tight">{totalMaterials}</span>
-            <span className="text-[8px] font-semibold text-indigo-600 truncate leading-tight">Available documents</span>
+          <div>
+            <span className="text-[22px] font-bold text-slate-800 block leading-tight">{totalMaterials}</span>
+            <span className="text-[12px] font-semibold text-slate-500 block">Total Materials</span>
           </div>
         </div>
 
         {/* Subjects */}
-        <div className="bg-white border border-slate-200/60 rounded-xl py-3 px-3.5 shadow-sm flex items-center gap-3.5 transition-all duration-300 hover:shadow-md hover:scale-[1.02] hover:border-emerald-200 cursor-pointer group">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 border border-emerald-100 group-hover:scale-110 group-hover:rotate-3 transition-transform duration-300">
-            <BookOpen className="h-4.5 w-4.5" />
+        <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md cursor-pointer">
+          <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0">
+            <BookOpen className="w-4.5 h-4.5" />
           </div>
-          <div className="flex flex-col justify-center min-w-0 gap-0.5">
-            <span className="text-[9px] text-slate-500 font-medium truncate leading-tight">Subjects</span>
-            <span className="text-[11px] font-black text-slate-800 leading-tight">{totalSubjects}</span>
-            <span className="text-[8px] font-semibold text-emerald-600 truncate leading-tight">Unique Subjects</span>
+          <div>
+            <span className="text-[22px] font-bold text-slate-800 block leading-tight">{totalSubjects}</span>
+            <span className="text-[12px] font-semibold text-slate-500 block">Subjects</span>
           </div>
         </div>
 
         {/* Total Downloads */}
-        <div className="bg-white border border-slate-200/60 rounded-xl py-3 px-3.5 shadow-sm flex items-center gap-3.5 transition-all duration-300 hover:shadow-md hover:scale-[1.02] hover:border-amber-200 cursor-pointer group">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-amber-50 text-amber-600 border border-amber-100 group-hover:scale-110 group-hover:rotate-3 transition-transform duration-300">
-            <Download className="h-4.5 w-4.5" />
+        <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-amber-300 hover:shadow-md cursor-pointer">
+          <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100/60 flex-shrink-0">
+            <Download className="w-4.5 h-4.5" />
           </div>
-          <div className="flex flex-col justify-center min-w-0 gap-0.5">
-            <span className="text-[9px] text-slate-500 font-medium truncate leading-tight">Total Downloads</span>
-            <span className="text-[11px] font-black text-slate-800 leading-tight">0</span>
-            <span className="text-[8px] font-semibold text-amber-600 truncate leading-tight">Resource Access</span>
+          <div>
+            <span className="text-[22px] font-bold text-slate-800 block leading-tight">0</span>
+            <span className="text-[12px] font-semibold text-slate-500 block">Total Downloads</span>
           </div>
         </div>
 
         {/* Recently Added */}
-        <div className="bg-white border border-slate-200/60 rounded-xl py-3 px-3.5 shadow-sm flex items-center gap-3.5 transition-all duration-300 hover:shadow-md hover:scale-[1.02] hover:border-rose-200 cursor-pointer group">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-rose-50 text-rose-600 border border-rose-100 group-hover:scale-110 group-hover:rotate-3 transition-transform duration-300">
-            <Clock className="h-4.5 w-4.5" />
+        <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-rose-300 hover:shadow-md cursor-pointer">
+          <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center border border-rose-100/60 flex-shrink-0">
+            <Clock className="w-4.5 h-4.5" />
           </div>
-          <div className="flex flex-col justify-center min-w-0 gap-0.5">
-            <span className="text-[9px] text-slate-500 font-medium truncate leading-tight">Recently Added</span>
-            <span className="text-[11px] font-black text-slate-800 leading-tight">{totalMaterials}</span>
-            <span className="text-[8px] font-semibold text-rose-600 truncate leading-tight">Uploaded Files</span>
+          <div>
+            <span className="text-[22px] font-bold text-slate-800 block leading-tight">{totalMaterials}</span>
+            <span className="text-[12px] font-semibold text-slate-500 block">Recently Added</span>
           </div>
         </div>
 
         {/* Storage Used */}
-        <div className="bg-white border border-slate-200/60 rounded-xl py-3 px-3.5 shadow-sm flex items-center gap-3.5 col-span-2 md:col-span-1 transition-all duration-300 hover:shadow-md hover:scale-[1.02] hover:border-blue-200 cursor-pointer group">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-50 text-blue-600 border border-blue-100 group-hover:scale-110 group-hover:rotate-3 transition-transform duration-300">
-            <Layers className="h-4.5 w-4.5" />
+        <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-blue-300 hover:shadow-md cursor-pointer col-span-2 md:col-span-1">
+          <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 flex-shrink-0">
+            <Layers className="w-4.5 h-4.5" />
           </div>
-          <div className="flex flex-col justify-center min-w-0 gap-0.5 flex-1">
-            <span className="text-[9px] text-slate-500 font-medium truncate leading-tight">Storage Used</span>
-            <span className="text-[11px] font-black text-slate-800 leading-tight">{totalMaterials > 0 ? `${(totalMaterials * 1.5).toFixed(1)} MB` : '0 MB'}</span>
-            <span className="text-[8px] font-semibold text-blue-600 truncate leading-tight">Estimated</span>
+          <div>
+            <span className="text-[22px] font-bold text-slate-800 block leading-tight">100 MB</span>
+            <span className="text-[12px] font-semibold text-slate-500 block">Storage Used</span>
           </div>
         </div>
-
       </div>
 
       {/* Main Layout */}
       <div className="grid grid-cols-12 gap-4 items-start">
 
         {/* Filter tabs & Table View */}
-        <div className="col-span-12 bg-white border border-slate-200/60 rounded-xl flex flex-col">
+        <div className="col-span-12 bg-white border border-slate-200/80 rounded-2xl flex flex-col shadow-sm overflow-hidden">
 
           {/* Tabs header */}
-          <div className="border-b border-slate-100 px-4 pt-3.5 flex-shrink-0 flex items-center gap-16 bg-slate-50/20 overflow-x-auto select-none [&::-webkit-scrollbar]:hidden">
+          <div className="border-b border-slate-100 px-4 pt-3.5 flex-shrink-0 flex items-center gap-16 bg-[#F8FAFC] overflow-x-auto select-none [&::-webkit-scrollbar]:hidden">
             {(['All', 'Notes', 'Books', 'Presentations', 'Videos', 'Question Papers'] as const).map(tab => {
               const isTabActive = activeTab === tab;
               return (

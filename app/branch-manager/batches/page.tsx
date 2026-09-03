@@ -58,69 +58,32 @@ export default function BranchManagerBatchesPage() {
         .select("*")
         .order("created_at", { ascending: false });
 
-      if (error) console.warn("Fetch batches notice:", error);
+      if (error) {
+        console.error("Error fetching batches:", error.message || error);
+      }
 
       if (data && data.length > 0) {
         setBatches(
           data.map((b: any, idx: number) => ({
             id: b.id || `BTC-${idx + 1}`,
-            name: b.name || b.batch_name || "Batch Name",
+            name: b.name || b.batch_name || "Batch",
             code: b.code || b.batch_code || `BTC-${idx + 101}`,
-            course: b.course || "Full Stack Web Development",
-            trainer: b.trainer || b.trainer_name || "Priya Mehta",
-            branch: b.branch || "New Delhi Branch",
-            startDate: b.start_date || "2026-08-01",
-            endDate: b.end_date || "2026-11-30",
+            course: b.course || "General",
+            trainer: b.trainer || b.trainer_name || "Unassigned",
+            branch: b.branch || "Main Branch",
+            startDate: b.start_date || (b.created_at ? new Date(b.created_at).toLocaleDateString() : ""),
+            endDate: b.end_date || "",
             students: b.students_count || b.students || 0,
             maxSeats: b.max_seats || 30,
             status: b.status || "Active"
           }))
         );
       } else {
-        setBatches([
-          {
-            id: "BTC-101",
-            name: "Full Stack Web Dev - Batch 4",
-            code: "FSWD-B4",
-            course: "Full Stack Web Development",
-            trainer: "Priya Mehta",
-            branch: "New Delhi Branch",
-            startDate: "2026-08-01",
-            endDate: "2026-11-30",
-            students: 24,
-            maxSeats: 30,
-            status: "Active"
-          },
-          {
-            id: "BTC-102",
-            name: "Data Science & AI - Batch 2",
-            code: "DSAI-B2",
-            course: "Data Science & AI",
-            trainer: "Kavita Joshi",
-            branch: "New Delhi Branch",
-            startDate: "2026-08-15",
-            endDate: "2026-12-15",
-            students: 18,
-            maxSeats: 25,
-            status: "Upcoming"
-          },
-          {
-            id: "BTC-103",
-            name: "UI/UX Masterclass - Batch 1",
-            code: "UIUX-B1",
-            course: "UI/UX Design",
-            trainer: "Donia Patel",
-            branch: "New Delhi Branch",
-            startDate: "2026-05-01",
-            endDate: "2026-07-31",
-            students: 20,
-            maxSeats: 20,
-            status: "Completed"
-          }
-        ]);
+        setBatches([]);
       }
-    } catch (err) {
-      console.warn("Fetch error:", err);
+    } catch (err: any) {
+      console.error("Fetch batches exception:", err?.message || err);
+      setBatches([]);
     } finally {
       setLoading(false);
     }

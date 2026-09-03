@@ -85,6 +85,17 @@ export default function ScholarshipsPage() {
   const [statusFilter, setStatusFilter] = useState('All');
   const [scholarships, setScholarships] = useState<Scholarship[]>(defaultScholarships);
   const [loading, setLoading] = useState(false);
+  const [selectedScholarship, setSelectedScholarship] = useState<Scholarship | null>(null);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSelectedScholarship(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   const fetchScholarships = async () => {
     try {
@@ -203,7 +214,6 @@ export default function ScholarshipsPage() {
     doc.save("Student_Scholarship_Certificate.pdf");
   };
 
-  // Dynamic calculations for cards & charts
   const totalScholarships = scholarships.length;
   const totalAwarded = useMemo(() => scholarships.filter(s => s.status === 'Awarded').reduce((sum, s) => sum + s.amount, 0), [scholarships]);
   const pendingAmount = useMemo(() => scholarships.filter(s => s.status === 'Under Review').reduce((sum, s) => sum + s.amount, 0), [scholarships]);
@@ -216,120 +226,87 @@ export default function ScholarshipsPage() {
   const meritPercent = totalSavings > 0 ? ((meritAmount / totalSavings) * 100).toFixed(1) : "0.0";
   const needPercent = totalSavings > 0 ? ((needAmount / totalSavings) * 100).toFixed(1) : "0.0";
 
-  const eligibleCount = scholarships.length;
-  const appliedCount = scholarships.filter(s => s.status === 'Awarded' || s.status === 'Under Review').length;
-  const awardedCount = scholarships.filter(s => s.status === 'Awarded').length;
-  const notEligibleCount = scholarships.filter(s => s.status === 'Not Eligible').length;
-  const eligibilityPercent = eligibleCount > 0 ? Math.round(((eligibleCount - notEligibleCount) / eligibleCount) * 100) : 100;
-
   return (
     <div className="px-4 pt-4 pb-8 md:px-6 md:pt-4 md:pb-12 bg-[#f8fafc] flex-1 flex flex-col space-y-3 overflow-y-auto py-3 font-sans [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
-
       {/* Breadcrumbs */}
-      <div className="flex items-center gap-1.5 text-xs text-slate-500 font-semibold select-none flex-shrink-0 mb-1">
-        <Link href="/student/dashboard" className="flex items-center gap-1 hover:text-indigo-600 transition-colors">
-          <Home className="h-3.5 w-3.5 text-slate-400" />
-          <span>Dashboard</span>
+      <div className="flex items-center gap-1 text-[10px] text-slate-500 font-bold select-none flex-shrink-0 mb-3">
+        <Link href="/student/dashboard" className="text-[#613AF5] hover:text-[#4f2de8] transition-colors">
+          Dashboard
         </Link>
-        <ChevronRight className="h-3 w-3 text-slate-300" />
-        <span className="text-indigo-600 font-bold">Scholarships</span>
+        <ChevronRight className="w-3 h-3 text-[#94A3B8] mx-0.5" />
+        <span className="text-[10px] font-bold text-[#64748B]">Scholarships</span>
       </div>
 
       {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 w-full flex-shrink-0 mb-2">
-        <div className="flex items-center gap-2.5">
-          <div className="p-2 bg-indigo-50 text-indigo-600 rounded-xl border border-indigo-100 shadow-xs">
-            <Award className="h-5 w-5" />
-          </div>
-          <div>
-            <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight leading-tight">Scholarships</h1>
-            <p className="text-xs sm:text-sm text-slate-500 font-medium mt-0.5">
-              View and manage your scholarships, benefits and application status.
-            </p>
-          </div>
+      <div className="flex items-center justify-between w-full flex-shrink-0 mb-4">
+        <div>
+          <h1 className="text-[20px] font-black text-[#07104d] tracking-tight leading-none">Scholarships</h1>
+          <p className="text-[12px] font-semibold text-[#64748B] mt-1.5">
+            View available and awarded scholarships and financial benefits.
+          </p>
         </div>
         <button
           onClick={handleDownloadScholarshipCertificate}
-          className="flex items-center gap-2 bg-white border border-slate-200 hover:border-indigo-300 rounded-xl py-2 px-4 text-xs sm:text-sm font-semibold text-slate-700 shadow-xs transition-all cursor-pointer self-start sm:self-auto"
+          className="h-10 px-4 bg-[#613AF5] hover:bg-[#4f2de8] text-white rounded-xl text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer shadow-sm hover:shadow-md transition-all self-start sm:self-auto"
         >
-          <Download className="h-4 w-4 text-slate-400" />
+          <Download className="w-4 h-4 text-white" />
           <span>Download Certificate</span>
         </button>
       </div>
 
       {/* Metric Cards Row */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 flex-shrink-0 mb-2">
-        {/* Total Scholarships */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex items-center gap-3.5">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
-            <Award className="h-5 w-5" />
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 flex-shrink-0 mb-2.5">
+        <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md cursor-pointer">
+          <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0">
+            <Award className="w-4.5 h-4.5" />
           </div>
-          <div className="flex flex-col justify-center min-w-0">
-            <span className="text-xs text-slate-500 font-medium truncate">Total Scholarships</span>
-            <span className="text-xl font-bold text-slate-900 mt-0.5">{totalScholarships}</span>
-            <span className="text-xs font-semibold text-emerald-600 truncate mt-0.5">All Applied & Awarded</span>
+          <div>
+            <span className="text-[14px] font-bold text-slate-800 block leading-tight">{totalScholarships}</span>
+            <span className="text-[14px] font-semibold text-slate-500 block">Total Scholarships</span>
           </div>
         </div>
-
-        {/* Total Awarded */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex items-center gap-3.5">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
-            <CreditCard className="h-5 w-5" />
+        <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md cursor-pointer">
+          <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 flex-shrink-0">
+            <CreditCard className="w-4.5 h-4.5" />
           </div>
-          <div className="flex flex-col justify-center min-w-0">
-            <span className="text-xs text-slate-500 font-medium truncate">Total Awarded</span>
-            <span className="text-xl font-bold text-slate-900 mt-0.5">₹{totalAwarded.toLocaleString()}</span>
-            <span className="text-xs font-semibold text-indigo-600 truncate mt-0.5">Total Amount</span>
+          <div>
+            <span className="text-[14px] font-bold text-slate-800 block leading-tight">₹{totalAwarded.toLocaleString()}</span>
+            <span className="text-[14px] font-semibold text-slate-500 block">Total Awarded</span>
           </div>
         </div>
-
-        {/* Pending Applications */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex items-center gap-3.5">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
-            <Hourglass className="h-5 w-5" />
+        <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-amber-300 hover:shadow-md cursor-pointer">
+          <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100/60 flex-shrink-0">
+            <Hourglass className="w-4.5 h-4.5" />
           </div>
-          <div className="flex flex-col justify-center min-w-0">
-            <span className="text-xs text-slate-500 font-medium truncate">Pending Applications</span>
-            <span className="text-xl font-bold text-slate-900 mt-0.5">{pendingApplications}</span>
-            <span className="text-xs font-semibold text-amber-600 truncate mt-0.5">Under Review</span>
+          <div>
+            <span className="text-[14px] font-bold text-slate-800 block leading-tight">{pendingApplications}</span>
+            <span className="text-[14px] font-semibold text-slate-500 block">Pending Applications</span>
           </div>
         </div>
-
-        {/* Total Disbursed */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex items-center gap-3.5">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
-            <CheckCircle className="h-5 w-5" />
+        <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-blue-300 hover:shadow-md cursor-pointer">
+          <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 flex-shrink-0">
+            <CheckCircle className="w-4.5 h-4.5" />
           </div>
-          <div className="flex flex-col justify-center min-w-0">
-            <span className="text-xs text-slate-500 font-medium truncate">Total Disbursed</span>
-            <span className="text-xl font-bold text-slate-900 mt-0.5">₹{totalAwarded.toLocaleString()}</span>
-            <span className="text-xs font-semibold text-blue-600 truncate mt-0.5">Disbursed Amount</span>
+          <div>
+            <span className="text-[14px] font-bold text-slate-800 block leading-tight">₹{totalAwarded.toLocaleString()}</span>
+            <span className="text-[14px] font-semibold text-slate-500 block">Total Disbursed</span>
           </div>
         </div>
-
-        {/* You Saved */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex items-center gap-3.5">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-600">
-            <Gift className="h-5 w-5" />
+        <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-rose-300 hover:shadow-md cursor-pointer">
+          <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center border border-rose-100/60 flex-shrink-0">
+            <Gift className="w-4.5 h-4.5" />
           </div>
-          <div className="flex flex-col justify-center min-w-0">
-            <span className="text-xs text-slate-500 font-medium truncate">You Saved</span>
-            <span className="text-xl font-bold text-slate-900 mt-0.5">₹{totalSavings.toLocaleString()}</span>
-            <span className="text-xs font-semibold text-rose-600 truncate mt-0.5">With Scholarships</span>
+          <div>
+            <span className="text-[14px] font-bold text-slate-800 block leading-tight">₹{totalSavings.toLocaleString()}</span>
+            <span className="text-[14px] font-semibold text-slate-500 block">You Saved</span>
           </div>
         </div>
       </div>
 
-      {/* Main Grid Section */}
       <div className="flex flex-col lg:flex-row gap-5 items-start">
-
-        {/* Left Section */}
         <div className="flex-1 min-w-0 flex flex-col space-y-4 w-full">
-
-          {/* Table Card */}
-          <div className="bg-white border border-slate-200 rounded-2xl shadow-xs flex flex-col overflow-hidden">
-            {/* Header Tabs */}
-            <div className="px-5 pt-4 border-b border-slate-100 flex items-center justify-between flex-shrink-0">
+          <div className="bg-white border border-slate-200/80 rounded-2xl shadow-sm flex flex-col overflow-hidden">
+            <div className="px-5 pt-4 border-b border-slate-100 flex items-center justify-between flex-shrink-0 bg-[#F8FAFC]">
               <div className="flex items-center gap-6 sm:gap-8 pb-px overflow-x-auto select-none [&::-webkit-scrollbar]:hidden">
                 {([
                   { key: 'All', label: 'All Scholarships' },
@@ -341,14 +318,14 @@ export default function ScholarshipsPage() {
                     <button
                       key={tab.key}
                       onClick={() => setActiveTab(tab.key)}
-                      className={`pb-3 text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors relative cursor-pointer ${isTabActive
-                        ? 'text-indigo-600'
+                      className={`pb-3 text-[13px] font-semibold whitespace-nowrap transition-colors relative cursor-pointer ${isTabActive
+                        ? 'text-[#613AF5]'
                         : 'text-slate-500 hover:text-slate-800'
                         }`}
                     >
                       {tab.label}
                       {isTabActive && (
-                        <div className="absolute bottom-0 left-0 right-0 h-[2.5px] bg-indigo-600 rounded-t-full shadow-xs"></div>
+                        <div className="absolute bottom-0 left-0 right-0 h-[2.5px] bg-[#613AF5] rounded-t-full shadow-xs"></div>
                       )}
                     </button>
                   );
@@ -356,84 +333,73 @@ export default function ScholarshipsPage() {
               </div>
             </div>
 
-            {/* Filters Row */}
-            <div className="py-2.5 px-4 border-b border-slate-100 bg-slate-50/50 flex flex-wrap items-center justify-start gap-3 flex-shrink-0">
-              {/* Search */}
+            <div className="py-2.5 px-4 border-b border-slate-100 bg-white flex flex-wrap items-center justify-start gap-3 flex-shrink-0">
               <div className="relative w-full max-w-xs">
-                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
                 <input
                   type="text"
                   placeholder="Search scholarships..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-9 pr-3 text-xs sm:text-sm font-medium outline-none focus:border-indigo-500 shadow-xs"
+                  className="w-full h-9 bg-white border border-slate-200 rounded-lg pl-10 pr-3 text-[12px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] transition-colors"
                 />
               </div>
             </div>
 
-            {/* Table Area */}
             <div className="overflow-x-auto overflow-y-auto [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
-              <table className="w-full border-collapse text-left min-w-[700px]">
-                <thead className="bg-slate-50 border-b border-slate-100">
-                  <tr className="text-xs font-bold text-slate-400 uppercase tracking-wider">
+              <table className="w-full border-collapse text-left min-w-[650px]">
+                <thead className="bg-[#F8FAFC] border-b border-slate-200">
+                  <tr className="text-[13px] font-semibold text-slate-500 uppercase tracking-wide">
                     <th className="py-3 px-4">Scholarship Name</th>
                     <th className="py-3 px-4">Type</th>
                     <th className="py-3 px-4">Academic Year</th>
                     <th className="py-3 px-4">Amount</th>
                     <th className="py-3 px-4 text-center">Status</th>
                     <th className="py-3 px-4">Awarded On</th>
-                    <th className="py-3 px-4 text-right">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
+                <tbody className="divide-y divide-slate-100 text-[12px]">
                   {filteredScholarships.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="py-12 text-center text-slate-400 font-medium">
+                      <td colSpan={6} className="py-12 text-center text-slate-400 font-medium text-[12px]">
                         No scholarships found matching your criteria.
                       </td>
                     </tr>
                   ) : (
                     filteredScholarships.map((s, idx) => (
-                      <tr key={idx} className="hover:bg-slate-50/60 transition-colors">
+                      <tr
+                        key={idx}
+                        onClick={() => setSelectedScholarship(s)}
+                        className="hover:bg-[#F8FAFC] transition-colors cursor-pointer"
+                        title="Click to view details"
+                      >
                         <td className="py-3.5 px-4">
                           <div>
-                            <span className="font-bold text-slate-900 block">{s.name}</span>
-                            <span className="text-xs text-slate-500 block leading-normal mt-0.5">{s.description}</span>
+                            <span className="font-bold text-slate-900 block text-[12px]">{s.name}</span>
+                            <span className="text-[12px] text-slate-500 block leading-normal mt-0.5">{s.description}</span>
                           </div>
                         </td>
                         <td className="py-3.5 px-4 align-middle">
-                          <span className={`inline-flex px-2 py-0.5 rounded-md text-xs font-semibold ${s.type === 'Merit Based' ? 'bg-indigo-50 text-indigo-700 border border-indigo-100' : 'bg-orange-50 text-orange-700 border border-orange-100'
+                          <span className={`inline-flex px-2.5 py-0.5 rounded-full text-[12px] font-bold uppercase border ${s.type === 'Merit Based' ? 'bg-violet-50 text-[#613AF5] border-violet-100' : 'bg-orange-50 text-orange-700 border-orange-100'
                             }`}>
                             {s.type}
                           </span>
                         </td>
-                        <td className="py-3.5 px-4 text-slate-600 font-medium align-middle">{s.academicYear}</td>
+                        <td className="py-3.5 px-4 text-slate-600 font-medium align-middle text-[12px]">{s.academicYear}</td>
                         <td className="py-3.5 px-4 align-middle">
                           <div>
-                            <span className="font-bold text-slate-900 block">₹{s.amount.toLocaleString()}</span>
-                            <span className="text-xs text-slate-400 block mt-0.5">({s.benefitDetail})</span>
+                            <span className="font-bold text-slate-900 block text-[12px]">₹{s.amount.toLocaleString()}</span>
+                            <span className="text-[12px] text-slate-400 block mt-0.5">({s.benefitDetail})</span>
                           </div>
                         </td>
                         <td className="py-3.5 px-4 text-center align-middle">
-                          <span className={`inline-flex items-center px-2.5 py-0.5 text-xs font-semibold rounded-full border ${s.status === 'Awarded' ? 'bg-emerald-50 text-emerald-700 border-emerald-100' :
+                          <span className={`inline-flex items-center px-2.5 py-0.5 text-[12px] font-bold uppercase rounded-full border ${s.status === 'Awarded' ? 'bg-emerald-50 text-emerald-700 border-emerald-100' :
                             'bg-amber-50 text-amber-700 border-amber-100'
                             }`}>
                             {s.status}
                           </span>
                         </td>
-                        <td className="py-3.5 px-4 text-slate-600 font-medium align-middle">{s.awardedOn}</td>
-                        <td className="py-3.5 px-4 align-middle text-right">
-                          {s.status === 'Under Review' ? (
-                            <button className="bg-white border border-slate-200 hover:bg-slate-50 rounded-lg py-1 px-3 text-xs font-semibold text-slate-700 shadow-xs cursor-pointer">
-                              View Application
-                            </button>
-                          ) : (
-                            <button className="flex items-center gap-1 ml-auto bg-white border border-slate-200 hover:bg-slate-50 rounded-lg py-1 px-3 text-xs font-semibold text-slate-700 shadow-xs cursor-pointer">
-                              <Eye className="h-3.5 w-3.5 text-slate-400" />
-                              <span>View Details</span>
-                            </button>
-                          )}
-                        </td>
+                        <td className="py-3.5 px-4 text-slate-600 font-medium align-middle text-[12px]">{s.awardedOn}</td>
                       </tr>
                     ))
                   )}
@@ -441,183 +407,160 @@ export default function ScholarshipsPage() {
               </table>
             </div>
           </div>
-
-          {/* Scholarship Benefits section */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex-shrink-0">
-            <h2 className="text-xs font-bold text-slate-900 uppercase tracking-wider mb-4">Scholarship Benefits</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
-              <div className="border border-slate-100 rounded-xl p-4 bg-slate-50/50 flex flex-col items-center text-center">
-                <div className="h-9 w-9 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mb-2.5 shrink-0">
-                  <CreditCard className="h-4.5 w-4.5" />
-                </div>
-                <span className="text-xs sm:text-sm font-bold text-slate-900">Fee Discount</span>
-                <span className="text-xs text-slate-500 font-medium mt-1">Reduces your tuition fee burden significantly.</span>
-              </div>
-
-              <div className="border border-slate-100 rounded-xl p-4 bg-slate-50/50 flex flex-col items-center text-center">
-                <div className="h-9 w-9 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center mb-2.5 shrink-0">
-                  <Award className="h-4.5 w-4.5" />
-                </div>
-                <span className="text-xs sm:text-sm font-bold text-slate-900">Academic Recognition</span>
-                <span className="text-xs text-slate-500 font-medium mt-1">Recognized for your hard work and achievements.</span>
-              </div>
-
-              <div className="border border-slate-100 rounded-xl p-4 bg-slate-50/50 flex flex-col items-center text-center">
-                <div className="h-9 w-9 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center mb-2.5 shrink-0">
-                  <BarChart2 className="h-4.5 w-4.5" />
-                </div>
-                <span className="text-xs sm:text-sm font-bold text-slate-900">Better Opportunities</span>
-                <span className="text-xs text-slate-500 font-medium mt-1">Opens doors to more academic opportunities.</span>
-              </div>
-
-              <div className="border border-slate-100 rounded-xl p-4 bg-slate-50/50 flex flex-col items-center text-center">
-                <div className="h-9 w-9 rounded-full bg-violet-50 text-violet-600 flex items-center justify-center mb-2.5 shrink-0">
-                  <Users className="h-4.5 w-4.5" />
-                </div>
-                <span className="text-xs sm:text-sm font-bold text-slate-900">Community Support</span>
-                <span className="text-xs text-slate-500 font-medium mt-1">Join a community of talented students.</span>
-              </div>
-            </div>
-          </div>
-
         </div>
 
-        {/* Right Section (Dynamic Real-Time Summary & Eligibility Gauges) */}
         <div className="w-full lg:w-[300px] shrink-0 flex flex-col space-y-4">
-
-          {/* Dynamic Scholarship Summary Chart */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs select-none">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-xs font-bold text-slate-900 uppercase tracking-wider">Scholarship Summary</h2>
-            </div>
-
-            <div className="flex items-center justify-center gap-4 mb-3">
-              <div className="relative w-24 h-24 shrink-0">
-                <svg viewBox="0 0 36 36" className="w-full h-full transform -rotate-90">
-                  <circle cx="18" cy="18" r="15.915" fill="none" stroke="#f1f5f9" strokeWidth="3.2" />
-                  {/* Merit-based Segment */}
-                  <circle cx="18" cy="18" r="15.915" fill="none" stroke="#10b981" strokeWidth="3.2" strokeDasharray={`${meritPercent} 100`} strokeDashoffset="0" />
-                  {/* Need-based Segment */}
-                  <circle cx="18" cy="18" r="15.915" fill="none" stroke="#f59e0b" strokeWidth="3.2" strokeDasharray={`${needPercent} 100`} strokeDashoffset={`-${meritPercent}`} />
-                </svg>
-                <div className="absolute inset-0 flex flex-col items-center justify-center leading-none text-center">
-                  <span className="text-xs sm:text-sm font-bold text-slate-900">₹{totalSavings.toLocaleString()}</span>
-                  <span className="text-[9px] text-slate-400 font-semibold uppercase mt-1">Total Savings</span>
-                </div>
-              </div>
-
-              <div className="flex-1 min-w-0 space-y-2">
-                <div className="flex items-center justify-between text-xs font-medium text-slate-600">
-                  <div className="flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" />
-                    <span>Merit Based</span>
-                  </div>
-                  <span className="font-bold text-slate-900">₹{meritAmount.toLocaleString()} ({meritPercent}%)</span>
-                </div>
-                <div className="flex items-center justify-between text-xs font-medium text-slate-600">
-                  <div className="flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full bg-amber-500 shrink-0" />
-                    <span>Need Based</span>
-                  </div>
-                  <span className="font-bold text-slate-900">₹{needAmount.toLocaleString()} ({needPercent}%)</span>
-                </div>
-                <div className="flex items-center justify-between text-xs font-medium text-slate-600">
-                  <div className="flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full bg-blue-500 shrink-0" />
-                    <span>Pending</span>
-                  </div>
-                  <span className="font-bold text-slate-900">₹{pendingAmount.toLocaleString()}</span>
-                </div>
+          <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm select-none flex flex-col items-center">
+            <h2 className="text-[13px] font-bold text-slate-900 uppercase tracking-wider mb-4 self-start">
+              Scholarship Summary
+            </h2>
+            <div className="relative w-28 h-28 shrink-0 mb-4 flex items-center justify-center">
+              <svg viewBox="0 0 36 36" className="w-full h-full transform -rotate-90">
+                <circle cx="18" cy="18" r="15.915" fill="none" stroke="#f1f5f9" strokeWidth="3.2" />
+                <circle cx="18" cy="18" r="15.915" fill="none" stroke="#10b981" strokeWidth="3.2" strokeDasharray={`${meritPercent} 100`} strokeDashoffset="0" />
+                <circle cx="18" cy="18" r="15.915" fill="none" stroke="#f59e0b" strokeWidth="3.2" strokeDasharray={`${needPercent} 100`} strokeDashoffset={`-${meritPercent}`} />
+              </svg>
+              <div className="absolute inset-0 flex flex-col items-center justify-center leading-none text-center">
+                <span className="text-[12px] font-bold text-slate-900">₹{totalSavings.toLocaleString()}</span>
+                <span className="text-[9px] text-slate-400 font-semibold uppercase mt-0.5">Total Savings</span>
               </div>
             </div>
-
-            <div className="flex justify-between border-t border-slate-100 pt-3 text-xs font-semibold mt-3">
+            <div className="w-full space-y-2 mb-4">
+              <div className="flex items-center justify-between text-[12px] font-medium text-slate-600">
+                <div className="flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" />
+                  <span>Merit Based</span>
+                </div>
+                <span className="font-bold text-slate-900">₹{meritAmount.toLocaleString()}</span>
+              </div>
+              <div className="flex items-center justify-between text-[12px] font-medium text-slate-600">
+                <div className="flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-amber-500 shrink-0" />
+                  <span>Need Based</span>
+                </div>
+                <span className="font-bold text-slate-900">₹{needAmount.toLocaleString()}</span>
+              </div>
+              <div className="flex items-center justify-between text-[12px] font-medium text-slate-600">
+                <div className="flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-blue-500 shrink-0" />
+                  <span>Pending</span>
+                </div>
+                <span className="font-bold text-slate-900">₹{pendingAmount.toLocaleString()}</span>
+              </div>
+            </div>
+            <div className="w-full flex justify-between border-t border-slate-100 pt-3 text-[12px] font-semibold">
               <span className="text-slate-500">Total Savings: <span className="text-slate-900 font-bold">₹{totalSavings.toLocaleString()}</span></span>
-              <span className="text-slate-500">Total Received: <span className="text-emerald-600 font-bold">₹{totalAwarded.toLocaleString()}</span></span>
+              <span className="text-slate-500">Received: <span className="text-emerald-600 font-bold">₹{totalAwarded.toLocaleString()}</span></span>
             </div>
           </div>
-
-          {/* Dynamic Eligibility Overview Card */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs select-none">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-xs font-bold text-slate-900 uppercase tracking-wider">Eligibility Overview</h2>
-            </div>
-            <div className="flex items-center gap-4">
-              {/* Circular gauge */}
-              <div className="relative w-20 h-20 shrink-0 flex items-center justify-center">
-                <svg viewBox="0 0 36 36" className="w-full h-full transform -rotate-90">
-                  <circle cx="18" cy="18" r="15.915" fill="none" stroke="#f1f5f9" strokeWidth="2.8" />
-                  <circle cx="18" cy="18" r="15.915" fill="none" stroke="#10b981" strokeWidth="2.8" strokeDasharray={`${eligibilityPercent} 100`} strokeDashoffset="0" />
-                </svg>
-                <div className="absolute flex flex-col items-center justify-center leading-none text-center">
-                  <span className="text-sm font-bold text-emerald-600">{eligibilityPercent}%</span>
-                  <span className="text-[9px] text-slate-400 font-semibold uppercase mt-0.5">Eligibility</span>
-                </div>
-              </div>
-
-              {/* Data list */}
-              <div className="flex-1 min-w-0 space-y-1.5 text-xs font-medium text-slate-600">
-                <div className="flex items-center justify-between">
-                  <span>Eligible Scholarships</span>
-                  <span className="font-bold text-slate-900">{eligibleCount}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span>Applied</span>
-                  <span className="font-bold text-slate-900">{appliedCount}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span>Awarded</span>
-                  <span className="font-bold text-emerald-600">{awardedCount}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span>Not Eligible</span>
-                  <span className="font-bold text-slate-900">{notEligibleCount}</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Important Links Card */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs select-none">
-            <h2 className="text-xs font-bold text-slate-900 uppercase tracking-wider mb-4">Important Links</h2>
+          <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm select-none">
+            <h2 className="text-[13px] font-bold text-slate-900 uppercase tracking-wider mb-4">Important Links</h2>
             <div className="space-y-3">
-              <a href="#" className="flex items-center justify-between text-xs sm:text-sm font-semibold text-slate-700 hover:text-indigo-600 border-b border-slate-100 pb-2 transition-colors">
+              <a href="#" className="flex items-center justify-between text-[12px] font-semibold text-slate-700 hover:text-[#613AF5] border-b border-slate-100 pb-2 transition-colors">
                 <span>Scholarship Policy</span>
                 <ExternalLink className="h-4 w-4 text-slate-400" />
               </a>
-              <a href="#" className="flex items-center justify-between text-xs sm:text-sm font-semibold text-slate-700 hover:text-indigo-600 border-b border-slate-100 pb-2 transition-colors">
+              <a href="#" className="flex items-center justify-between text-[12px] font-semibold text-slate-700 hover:text-[#613AF5] border-b border-slate-100 pb-2 transition-colors">
                 <span>How to Apply</span>
                 <ExternalLink className="h-4 w-4 text-slate-400" />
               </a>
-              <a href="#" className="flex items-center justify-between text-xs sm:text-sm font-semibold text-slate-700 hover:text-indigo-600 border-b border-slate-100 pb-2 transition-colors">
-                <span>Terms & Conditions</span>
+              <a href="#" className="flex items-center justify-between text-[12px] font-semibold text-slate-700 hover:text-[#613AF5] border-b border-slate-100 pb-2 transition-colors">
+                <span>Terms &amp; Conditions</span>
                 <ExternalLink className="h-4 w-4 text-slate-400" />
               </a>
-              <a href="#" className="flex items-center justify-between text-xs sm:text-sm font-semibold text-slate-700 hover:text-indigo-600 transition-colors">
+              <a href="#" className="flex items-center justify-between text-[12px] font-semibold text-slate-700 hover:text-[#613AF5] transition-colors">
                 <span>FAQs</span>
                 <ExternalLink className="h-4 w-4 text-slate-400" />
               </a>
             </div>
           </div>
-
-          {/* Contact Support */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs select-none flex flex-col items-center text-center">
-            <div className="h-10 w-10 rounded-full bg-indigo-50 text-indigo-600 flex items-center justify-center mb-3">
-              <Headphones className="h-5 w-5" />
-            </div>
-            <h3 className="text-sm font-bold text-slate-900">Need Help?</h3>
-            <p className="text-xs text-slate-500 font-medium leading-relaxed mt-1 mb-4">
-              If you have any questions or need assistance, please contact our support team.
-            </p>
-            <button className="w-full bg-white border border-indigo-200 text-indigo-700 hover:bg-indigo-50/50 rounded-xl py-2 px-4 text-xs sm:text-sm font-semibold shadow-xs cursor-pointer transition-colors">
-              Contact Support
-            </button>
-          </div>
-
         </div>
-
       </div>
 
+      {selectedScholarship && (
+        <div
+          className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in duration-200"
+          onClick={() => setSelectedScholarship(null)}
+        >
+          <div
+            className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-lg w-full overflow-hidden p-6 font-sans relative"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-4 mb-4">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-violet-50 text-[#613AF5] flex items-center justify-center border border-violet-100">
+                  <Award className="w-4 h-4" />
+                </div>
+                <h3 className="text-[18px] font-black text-[#07104d] tracking-tight">Scholarship Details</h3>
+              </div>
+              <button
+                onClick={() => setSelectedScholarship(null)}
+                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center transition-colors cursor-pointer"
+                title="Close"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="space-y-4 text-[12px]">
+              <div>
+                <span className="text-slate-400 font-semibold block text-[11px] uppercase tracking-wider">Scholarship Name</span>
+                <span className="text-[15px] font-bold text-slate-800 block mt-0.5">{selectedScholarship.name || '—'}</span>
+              </div>
+              <div>
+                <span className="text-slate-400 font-semibold block text-[11px] uppercase tracking-wider">Description</span>
+                <p className="text-slate-600 font-medium leading-relaxed mt-0.5">{selectedScholarship.description || '—'}</p>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <span className="text-slate-400 font-semibold block text-[11px] uppercase tracking-wider">Type</span>
+                  <span className={`inline-flex mt-1 px-2.5 py-0.5 rounded-full text-[12px] font-bold uppercase border ${selectedScholarship.type === 'Merit Based' ? 'bg-violet-50 text-[#613AF5] border-violet-100' : 'bg-orange-50 text-orange-700 border-orange-100'}`}>
+                    {selectedScholarship.type || '—'}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-400 font-semibold block text-[11px] uppercase tracking-wider">Status</span>
+                  <span className={`inline-flex mt-1 items-center px-2.5 py-0.5 text-[12px] font-bold uppercase rounded-full border ${selectedScholarship.status === 'Awarded' ? 'bg-emerald-50 text-emerald-700 border-emerald-100' : 'bg-amber-50 text-amber-700 border-amber-100'}`}>
+                    {selectedScholarship.status || '—'}
+                  </span>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <span className="text-slate-400 font-semibold block text-[11px] uppercase tracking-wider">Academic Year</span>
+                  <span className="text-slate-800 font-bold block mt-1">{selectedScholarship.academicYear || '—'}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 font-semibold block text-[11px] uppercase tracking-wider">Amount & Benefit</span>
+                  <span className="text-[#613AF5] font-extrabold text-[14px] block mt-1">
+                    ₹{selectedScholarship.amount.toLocaleString()}
+                    {selectedScholarship.benefitDetail && (
+                      <span className="text-[12px] text-slate-500 font-normal ml-1">({selectedScholarship.benefitDetail})</span>
+                    )}
+                  </span>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-4 pt-2 border-t border-slate-100">
+                <div>
+                  <span className="text-slate-400 font-semibold block text-[11px] uppercase tracking-wider">Awarded On</span>
+                  <span className="text-slate-700 font-semibold block mt-1">{selectedScholarship.awardedOn || '—'}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 font-semibold block text-[11px] uppercase tracking-wider">Valid Till</span>
+                  <span className="text-slate-700 font-semibold block mt-1">{selectedScholarship.validTill || '—'}</span>
+                </div>
+              </div>
+            </div>
+            <div className="mt-6 pt-4 border-t border-slate-100 flex justify-end">
+              <button
+                onClick={() => setSelectedScholarship(null)}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-[12px] font-semibold transition-colors cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

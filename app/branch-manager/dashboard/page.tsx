@@ -3,30 +3,27 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import {
-  Calendar,
-  Filter,
-  Download,
-  ChevronDown,
-  Phone,
   Eye,
   UserCheck,
+  Users,
   Megaphone,
   MessageSquare,
   Target,
   Briefcase,
-  DollarSign
+  DollarSign,
+  IndianRupee,
+  Receipt,
+  X
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 
 interface KPIData {
   label: string;
   value: string;
-  trend?: string;
-  icon: string;
+  icon: any;
   bgIcon: string;
   colorIcon: string;
-  bgCard: string;
-  borderCard: string;
+  borderIcon: string;
   hoverBorderCard: string;
   path?: string;
 }
@@ -53,7 +50,7 @@ interface Lead {
 
 export default function DashboardPage() {
   const [hoveredTrendPoint, setHoveredTrendPoint] = useState<number | null>(null);
-  const [dateRange] = useState("Today");
+  const [selectedAdmission, setSelectedAdmission] = useState<Lead | null>(null);
 
   // Real data state
   const [leads, setLeads] = useState<Lead[]>([]);
@@ -63,9 +60,11 @@ export default function DashboardPage() {
     newEnquiries: 0,
     admissions: 0,
     totalStudents: 0,
+    staffCount: 0,
     feeCollected: 0,
     feePending: 0,
-    feeOverdue: 0
+    feeOverdue: 0,
+    expensesAmount: 0
   });
 
   const [sourceSlices, setSourceSlices] = useState<{ label: string; percentage: number; count: number; color: string }[]>([]);
@@ -86,13 +85,17 @@ export default function DashboardPage() {
         { data: leadsData },
         { count: admissionsCount },
         { count: studentsCount },
+        { count: staffCount },
         { data: feeData },
+        { data: expensesData },
         { data: telecallersData }
       ] = await Promise.all([
         supabase.from("leads").select("*").order("created_at", { ascending: false }),
         supabase.from("admissions").select("*", { count: "exact", head: true }),
         supabase.from("students").select("*", { count: "exact", head: true }),
+        supabase.from("users").select("*", { count: "exact", head: true }),
         supabase.from("fee_collections").select("*"),
+        supabase.from("expenses").select("*"),
         supabase.from("telecallers").select("*")
       ]);
 
@@ -116,7 +119,7 @@ export default function DashboardPage() {
           sourceCounts[src] = (sourceCounts[src] || 0) + 1;
         });
         const totalL = leadsData.length || 1;
-        const colors = ["#5c24ff", "#0ea5e9", "#10b981", "#f59e0b", "#f43f5e", "#8b5cf6"];
+        const colors = ["#613AF5", "#0ea5e9", "#10b981", "#f59e0b", "#f43f5e", "#8b5cf6"];
         const slices = Object.entries(sourceCounts).map(([label, count], idx) => ({
           label,
           count,
@@ -138,6 +141,14 @@ export default function DashboardPage() {
         });
       }
 
+      // Process Expenses
+      let totalExp = 0;
+      if (expensesData) {
+        expensesData.forEach((e: any) => {
+          totalExp += Number(e.amount || 0);
+        });
+      }
+
       // Process Telecallers
       if (telecallersData) {
         setTelecallers(telecallersData.map((t: any) => ({
@@ -155,9 +166,11 @@ export default function DashboardPage() {
         newEnquiries: leadsData?.filter((l: any) => l.status === "New").length || 0,
         admissions: admissionsCount || 0,
         totalStudents: studentsCount || 0,
+        staffCount: staffCount || 0,
         feeCollected: collected,
         feePending: pending,
-        feeOverdue: overdue
+        feeOverdue: overdue,
+        expensesAmount: totalExp
       });
     } catch (err) {
       console.warn("Supabase fetch notice:", err);
@@ -167,7 +180,7 @@ export default function DashboardPage() {
   useEffect(() => {
     fetchDashboardData();
 
-    // Subscribe to realtime updates for leads, admissions, fee_collections, etc.
+    // Subscribe to realtime updates
     const channel = supabase
       .channel("realtime-dashboard")
       .on("postgres_changes", { event: "*", schema: "public" }, () => {
@@ -179,6 +192,17 @@ export default function DashboardPage() {
       supabase.removeChannel(channel);
     };
   }, []);
+
+  // Modal keyboard accessibility
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSelectedAdmission(null);
+    };
+    if (selectedAdmission) {
+      window.addEventListener("keydown", handleKeyDown);
+    }
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [selectedAdmission]);
 
   const totalLeadsCount = stats.totalLeads;
   const totalStudentsCount = stats.totalStudents;
@@ -209,99 +233,55 @@ export default function DashboardPage() {
   const pendingOffset = -overdueDash;
   const collectedOffset = -(overdueDash + pendingDash);
 
-  const downloadReport = () => {
-    const rows = [
-      ["--- Branch Manager Dashboard Report ---"],
-      ["Generated on", new Date().toLocaleString()],
-      [],
-      ["--- Key Performance Indicators ---"],
-      ["Metric", "Value"],
-      ["Total Leads", totalLeadsCount],
-      ["New Enquiries", stats.newEnquiries],
-      ["Admissions", stats.admissions],
-      ["Total Students", totalStudentsCount],
-      ["Fee Collection (Collected)", `Rs. ${stats.feeCollected}`],
-      [],
-      ["--- Leads by Source ---"],
-      ["Source", "Percentage (%)", "Count"],
-      ...sourceSlices.map(s => [s.label, s.percentage, s.count]),
-      [],
-      ["--- Fee Collection ---"],
-      ["Status", "Amount (INR)"],
-      ["Collected", stats.feeCollected],
-      ["Pending", stats.feePending],
-      ["Overdue", stats.feeOverdue],
-    ];
-
-    const csvContent = rows
-      .map(row => row.map(val => `"${val.toString().replace(/"/g, '""')}"`).join(","))
-      .join("\n");
-
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.setAttribute("href", url);
-    link.setAttribute("download", `branch_report_${new Date().toISOString().slice(0, 10)}.csv`);
-    link.style.visibility = "hidden";
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
   const kpis: KPIData[] = [
     { 
       label: "Admissions", 
       value: stats.admissions.toLocaleString(), 
-      icon: "usercheck", 
+      icon: UserCheck, 
       bgIcon: "bg-indigo-50", 
       colorIcon: "text-indigo-600",
-      bgCard: "bg-white",
-      borderCard: "border-slate-200/80",
-      hoverBorderCard: "hover:border-[#5c24ff]",
+      borderIcon: "border-indigo-100/60",
+      hoverBorderCard: "hover:border-indigo-300",
       path: "/branch-manager/admissions"
     },
     { 
       label: "Total Students", 
       value: totalStudentsCount.toLocaleString(), 
-      icon: "students", 
+      icon: Users, 
       bgIcon: "bg-violet-50", 
       colorIcon: "text-violet-600",
-      bgCard: "bg-white",
-      borderCard: "border-slate-200/80",
-      hoverBorderCard: "hover:border-violet-500",
+      borderIcon: "border-violet-100/60",
+      hoverBorderCard: "hover:border-violet-300",
       path: "/branch-manager/students"
     },
     { 
       label: "Staff Members", 
-      value: "24", 
-      icon: "users", 
+      value: stats.staffCount.toLocaleString(), 
+      icon: UserCheck, 
       bgIcon: "bg-emerald-50", 
       colorIcon: "text-emerald-600",
-      bgCard: "bg-white",
-      borderCard: "border-slate-200/80",
-      hoverBorderCard: "hover:border-emerald-500",
+      borderIcon: "border-emerald-100/60",
+      hoverBorderCard: "hover:border-emerald-300",
       path: "/branch-manager/staff"
     },
     { 
       label: "Fee Collection", 
-      value: `₹ ${stats.feeCollected.toLocaleString()}`, 
-      icon: "rupee", 
+      value: `₹${stats.feeCollected.toLocaleString()}`, 
+      icon: IndianRupee, 
       bgIcon: "bg-rose-50", 
       colorIcon: "text-rose-600",
-      bgCard: "bg-white",
-      borderCard: "border-slate-200/80",
-      hoverBorderCard: "hover:border-rose-500",
+      borderIcon: "border-rose-100/60",
+      hoverBorderCard: "hover:border-rose-300",
       path: "/branch-manager/fee-collection"
     },
     { 
       label: "Expenses", 
-      value: "₹ 45,000", 
-      icon: "help", 
+      value: `₹${stats.expensesAmount.toLocaleString()}`, 
+      icon: Receipt, 
       bgIcon: "bg-amber-50", 
       colorIcon: "text-amber-600",
-      bgCard: "bg-white",
-      borderCard: "border-slate-200/80",
-      hoverBorderCard: "hover:border-amber-500",
+      borderIcon: "border-amber-100/60",
+      hoverBorderCard: "hover:border-amber-300",
       path: "/branch-manager/expenses"
     }
   ];
@@ -309,93 +289,70 @@ export default function DashboardPage() {
   const getStatusBadge = (status: Lead["status"]) => {
     switch (status) {
       case "New":
-        return "bg-[#edfcf2] text-[#0ea955] border-transparent";
-      case "In Progress":
-        return "bg-[#fef6e7] text-[#dc6803] border-transparent";
-      case "Interested":
-        return "bg-[#eff8ff] text-[#175cd3] border-transparent";
-      case "Contacted":
-        return "bg-[#f9f5ff] text-[#6941c6] border-transparent";
       case "Converted":
-        return "bg-[#edfcf2] text-[#0ea955] border-transparent";
+        return "bg-emerald-50 text-emerald-700 border-emerald-200";
+      case "In Progress":
+      case "Follow Up":
+        return "bg-amber-50 text-amber-700 border-amber-200";
+      case "Interested":
+      case "Contacted":
+        return "bg-blue-50 text-blue-700 border-blue-200";
       default:
-        return "bg-slate-50 text-slate-600 border-transparent";
+        return "bg-slate-50 text-slate-600 border-slate-200";
     }
   };
 
   return (
-    <div className="flex-grow flex-1 min-h-0 overflow-y-auto p-5 space-y-6 pr-1 bg-slate-50/40 select-none font-sans">
-      {/* Top Filter and Actions Row */}
-      <div className="h-7.5 flex-shrink-0 flex justify-between items-center bg-white px-3 py-0.5 rounded-lg border border-slate-200/50 shadow-2xs">
-        <div className="flex items-center gap-2">
-          {/* Calendar Selector */}
-          <div className="flex items-center gap-1.5 px-2 py-0.5 border border-slate-200 rounded-md bg-slate-50 hover:bg-slate-100/70 transition-colors cursor-pointer select-none text-[9.5px] font-bold text-slate-600">
-            <Calendar className="h-2.5 w-2.5 text-slate-400" />
-            <span>{dateRange}</span>
-            <ChevronDown className="h-2 w-2 text-slate-400" />
-          </div>
-
-          {/* Filters Button */}
-          <button className="flex items-center gap-1 px-2 py-0.5 border border-slate-200 rounded-md bg-white hover:bg-slate-50 transition-colors text-[9.5px] font-bold text-slate-600">
-            <Filter className="h-2.5 w-2.5 text-slate-400" />
-            <span>Filters</span>
-          </button>
-        </div>
-
-        {/* Download Report Button */}
-        <button 
-          onClick={downloadReport}
-          className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#5c24ff] hover:bg-[#4f1ee0] text-white text-[9.5px] font-bold shadow-2xs transition-all active:scale-[0.98]"
-        >
-          <Download className="h-2.5 w-2.5" />
-          <span>Download Report</span>
-        </button>
-      </div>
-
-      {/* KPI Cards Grid */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 flex-shrink-0">
-        {kpis.map((kpi) => (
-          <Link href={kpi.path || "/branch-manager"} key={kpi.label} className={`${kpi.bgCard} ${kpi.borderCard} px-2.5 py-1.5 lg:py-1 rounded-lg border shadow-3xs flex items-center gap-2 transition-all duration-300 hover:shadow-md hover:shadow-indigo-100/30 ${kpi.hoverBorderCard} hover:-translate-y-0.5 cursor-pointer block`}>
-            <div className={`${kpi.bgIcon} p-1.5 rounded-lg flex-shrink-0 flex items-center justify-center w-8 h-8`}>
-              {kpi.icon === "users" && <svg className={`h-4.5 w-4.5 ${kpi.colorIcon}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>}
-              {kpi.icon === "help" && <svg className={`h-4.5 w-4.5 ${kpi.colorIcon}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>}
-              {kpi.icon === "usercheck" && <svg className={`h-4.5 w-4.5 ${kpi.colorIcon}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>}
-              {kpi.icon === "students" && <svg className={`h-4.5 w-4.5 ${kpi.colorIcon}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 14l9-5-9-5-9 5 9 5zm0 0l6.16-3.422a12.083 12.083 0 01.665 6.479A11.952 11.952 0 0012 20.055a11.952 11.952 0 00-6.824-2.998 12.078 12.078 0 01.665-6.479L12 14zm-4 6v-7.5l4-2.222"></path></svg>}
-              {kpi.icon === "rupee" && <span className={`font-black text-xs leading-none ${kpi.colorIcon}`}>₹</span>}
-            </div>
-            <div className="leading-tight flex-1">
-              <span className="text-[8.5px] font-bold text-slate-400 uppercase tracking-wider block">
-                {kpi.label}
-              </span>
-              <div className="text-[14px] font-[500] text-slate-900 tracking-tight leading-none mt-0.5">
-                {kpi.value}
+    <div className="flex-grow flex-1 min-h-0 overflow-y-auto p-5 space-y-6 bg-slate-50/40 select-none font-sans">
+      
+      {/* 1. Redesigned KPI Cards Grid */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5 flex-shrink-0">
+        {kpis.map((kpi) => {
+          const IconComponent = kpi.icon;
+          return (
+            <Link
+              href={kpi.path || "/branch-manager"}
+              key={kpi.label}
+              className={`bg-white border border-slate-200/60 rounded-2xl py-3.5 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 ${kpi.hoverBorderCard} hover:shadow-md cursor-pointer block`}
+            >
+              <div className={`w-10 h-10 rounded-xl ${kpi.bgIcon} ${kpi.colorIcon} flex items-center justify-center border ${kpi.borderIcon} flex-shrink-0`}>
+                <IconComponent className="w-4.5 h-4.5" />
               </div>
-            </div>
-          </Link>
-        ))}
+              <div className="min-w-0">
+                <span className="text-[22px] font-bold text-slate-800 block leading-tight truncate">
+                  {kpi.value}
+                </span>
+                <span className="text-[12px] font-semibold text-slate-500 block truncate">
+                  {kpi.label}
+                </span>
+              </div>
+            </Link>
+          );
+        })}
       </div>
 
-      {/* Main Grid Wrapper */}
+      {/* Main Content Grid */}
       <div className="space-y-6 flex-1 min-h-0">
         {/* Top Row: Lead Trend, Leads by Source, and Fee Collection Overview */}
         <div className="grid grid-cols-12 gap-6">
+          
           {/* Lead Trend Line Chart (6 cols) */}
-          <div className="bg-white p-4.5 rounded-2xl border border-slate-200/80 shadow-3xs col-span-12 lg:col-span-6 flex flex-col justify-between overflow-hidden min-h-[235px]">
-            <div className="flex justify-between items-center pb-0.5 border-b border-slate-100 flex-shrink-0">
-              <h3 className="text-[9px] font-extrabold text-slate-500 uppercase tracking-wider">
+          <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm col-span-12 lg:col-span-6 flex flex-col justify-between overflow-hidden min-h-[300px]">
+            <div className="flex justify-between items-center pb-3 border-b border-slate-100 flex-shrink-0">
+              <h3 className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
                 Lead Trend
               </h3>
-              <div className="flex items-center gap-1.5 text-[8px] font-bold text-slate-400 leading-none">
-                <span className="flex items-center gap-0.5"><span className="h-1 w-1 rounded-full bg-[#5c24ff]"></span>Total</span>
-                <span className="flex items-center gap-0.5"><span className="h-1 w-1 rounded-full bg-[#10b981]"></span>New</span>
-                <span className="flex items-center gap-0.5"><span className="h-1 w-1 rounded-full bg-[#0ea5e9]"></span>Conv</span>
+              <div className="flex items-center gap-2 text-[10px] font-semibold text-slate-400 leading-none">
+                <span className="flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-[#613AF5]"></span>Total</span>
+                <span className="flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-[#10b981]"></span>New</span>
+                <span className="flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-[#0ea5e9]"></span>Conv</span>
               </div>
             </div>
 
-            <div className="relative flex-1 min-h-0 w-full mt-1 flex items-center justify-center">
+            <div className="relative flex-1 min-h-0 w-full mt-3 flex items-center justify-center">
               {stats.totalLeads === 0 ? (
-                <div className="text-center py-8 text-xs text-slate-400 font-medium">
-                  No lead trend data recorded yet in Supabase.
+                <div className="text-center py-10 text-xs text-slate-400 font-semibold">
+                  No lead trend data recorded in Supabase.
                 </div>
               ) : (
                 <svg viewBox="0 0 500 100" className="w-full h-full overflow-visible">
@@ -404,7 +361,7 @@ export default function DashboardPage() {
                   <line x1="30" y1="70" x2="480" y2="70" stroke="#f8fafc" strokeWidth="1" />
                   <line x1="30" y1="90" x2="480" y2="90" stroke="#e2e8f0" strokeWidth="1" />
 
-                  <path d={generatePath("total")} fill="none" stroke="#5c24ff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                  <path d={generatePath("total")} fill="none" stroke="#613AF5" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
                   <path d={generatePath("newLeads")} fill="none" stroke="#10b981" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
                   <path d={generatePath("converted")} fill="none" stroke="#0ea5e9" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
 
@@ -414,7 +371,7 @@ export default function DashboardPage() {
                     const totalY = 90 - (d.total / maxVal) * 80;
                     return (
                       <g key={index} onMouseEnter={() => setHoveredTrendPoint(index)} onMouseLeave={() => setHoveredTrendPoint(null)}>
-                        <circle cx={x} cy={totalY} r={hoveredTrendPoint === index ? 3.5 : 2} fill="#5c24ff" stroke="#ffffff" strokeWidth="0.8" />
+                        <circle cx={x} cy={totalY} r={hoveredTrendPoint === index ? 3.5 : 2} fill="#613AF5" stroke="#ffffff" strokeWidth="0.8" />
                       </g>
                     );
                   })}
@@ -430,22 +387,22 @@ export default function DashboardPage() {
           </div>
 
           {/* Leads by Source Donut (3 cols) */}
-          <div className="bg-white p-4.5 rounded-2xl border border-slate-200/80 shadow-3xs col-span-12 md:col-span-6 lg:col-span-3 flex flex-col justify-between overflow-hidden min-h-[235px]">
-            <div className="pb-0.5 border-b border-slate-100 flex-shrink-0">
-              <h3 className="text-[9px] font-extrabold text-slate-500 uppercase tracking-wider">
+          <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm col-span-12 md:col-span-6 lg:col-span-3 flex flex-col overflow-hidden min-h-[300px]">
+            <div className="pb-3 border-b border-slate-100 flex-shrink-0">
+              <h3 className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
                 Leads by Source
               </h3>
             </div>
 
-            <div className="flex-1 min-h-0 flex items-center justify-center px-1 gap-4 mt-1 overflow-hidden">
+            <div className="flex-1 flex flex-col items-center justify-between pt-3">
               {sourceSlices.length === 0 ? (
-                <div className="text-center py-6 text-xs text-slate-400 font-medium">
-                  No source data available
+                <div className="text-center py-10 text-xs text-slate-400 font-semibold my-auto">
+                  No source data recorded in Supabase.
                 </div>
               ) : (
                 <>
-                  <div className="relative flex justify-center items-center flex-shrink-0">
-                    <svg width="90" height="90" viewBox="0 0 100 100">
+                  <div className="relative flex justify-center items-center my-1 flex-shrink-0">
+                    <svg width="115" height="115" viewBox="0 0 100 100">
                       <circle cx="50" cy="50" r="38" fill="transparent" stroke="#f1f5f9" strokeWidth="12" />
                       {sourceSlicesWithOffsets.map((slice) => {
                         const r = 38;
@@ -465,231 +422,299 @@ export default function DashboardPage() {
                             strokeDasharray={`${strokeDash} ${c}`}
                             strokeDashoffset={strokeOffset}
                             transform="rotate(-90 50 50)"
-                            className="transition-all duration-100"
+                            className="transition-all duration-300"
                           />
                         );
                       })}
                     </svg>
                     <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none select-none leading-none">
-                      <span className="text-[10px] font-black text-slate-800">
+                      <span className="text-[14px] font-extrabold text-slate-800">
                         {totalLeadsCount.toLocaleString()}
                       </span>
-                      <span className="text-[6.5px] text-slate-400 font-black uppercase mt-0.5 text-center">
+                      <span className="text-[7.5px] text-slate-400 font-bold uppercase mt-0.5 text-center">
                         Leads
                       </span>
                     </div>
                   </div>
 
-                  <div className="w-[140px] space-y-[1px] text-[7.5px] font-bold text-slate-500 leading-none flex-shrink-0">
+                  <div className="w-full space-y-1.5 text-[12px] font-semibold text-slate-600 border-t border-slate-100/60 pt-3">
                     {sourceSlices.map((slice) => (
                       <div
                         key={slice.label}
-                        className="flex items-center justify-between p-0.25 rounded"
+                        className="flex items-center justify-between py-0.5 border-b border-slate-50 last:border-0"
                       >
-                        <span className="flex items-center gap-0.5"><span className="h-1 w-1 rounded-full flex-shrink-0" style={{ backgroundColor: slice.color }}></span>{slice.label}</span>
-                        <span className="text-slate-800 font-extrabold ml-1">{slice.percentage}% <span className="text-slate-400 font-normal">({slice.count})</span></span>
+                        <span className="flex items-center gap-2 text-slate-600 font-medium">
+                          <span className="h-2 w-2 rounded-full flex-shrink-0" style={{ backgroundColor: slice.color }}></span>
+                          <span>{slice.label}</span>
+                        </span>
+                        <span className="text-slate-800 font-bold">
+                          {slice.percentage}% <span className="text-slate-400 font-medium text-[11px]">({slice.count})</span>
+                        </span>
                       </div>
                     ))}
                   </div>
                 </>
               )}
             </div>
-
-            <Link href="/branch-manager/analytics" className="block flex-shrink-0 text-center pt-1 border-t border-slate-100 text-[8.5px] font-bold text-[#5c24ff] hover:text-[#4f1ee0] w-full">
-              View Full Analytics
-            </Link>
           </div>
 
           {/* Fee Collection Overview Gauge (3 cols) */}
-          <div className="bg-white p-4.5 rounded-2xl border border-slate-200/80 shadow-3xs col-span-12 md:col-span-6 lg:col-span-3 flex flex-col justify-between overflow-hidden min-h-[235px]">
-            <div className="pb-0.5 border-b border-slate-100 flex-shrink-0">
-              <h3 className="text-[9px] font-extrabold text-slate-500 uppercase tracking-wider">
+          <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm col-span-12 md:col-span-6 lg:col-span-3 flex flex-col overflow-hidden min-h-[300px]">
+            <div className="pb-3 border-b border-slate-100 flex-shrink-0">
+              <h3 className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
                 Fee Collection Overview
               </h3>
             </div>
 
-            <div className="flex-1 min-h-0 flex flex-col sm:flex-row items-center justify-between px-1 gap-4 mt-2 overflow-hidden">
-              <div className="relative w-32 h-16 flex items-center justify-center flex-shrink-0">
-                <svg viewBox="0 0 100 55" className="absolute top-0 left-0 w-full h-full overflow-visible">
+            <div className="flex-1 flex flex-col items-center justify-between pt-3">
+              <div className="relative w-44 h-22 flex items-center justify-center flex-shrink-0 my-1">
+                <svg viewBox="0 0 100 55" className="w-full h-full overflow-visible">
                   <path d="M10,50 A40,40 0 0,1 90,50" fill="none" stroke="#f1f5f9" strokeWidth="8" strokeLinecap="round" />
                   <path d="M10,50 A40,40 0 0,1 90,50" fill="none" stroke="#ef4444" strokeWidth="8" strokeDasharray={`${overdueDash.toFixed(2)} 125.6`} strokeDashoffset={overdueOffset.toFixed(2)} strokeLinecap="round" />
                   <path d="M10,50 A40,40 0 0,1 90,50" fill="none" stroke="#f97316" strokeWidth="8" strokeDasharray={`${pendingDash.toFixed(2)} 125.6`} strokeDashoffset={pendingOffset.toFixed(2)} strokeLinecap="round" />
                   <path d="M10,50 A40,40 0 0,1 90,50" fill="none" stroke="#10b981" strokeWidth="8" strokeDasharray={`${collectedDash.toFixed(2)} 125.6`} strokeDashoffset={collectedOffset.toFixed(2)} strokeLinecap="round" />
                 </svg>
-                <div className="flex flex-col items-center leading-none text-center mt-6 z-10 pointer-events-none select-none">
-                  <span className="text-[12px] font-black text-slate-800">₹ {stats.feeCollected.toLocaleString()}</span>
-                  <span className="text-[7.5px] text-slate-400 font-extrabold uppercase mt-0.5">Collected</span>
+                <div className="flex flex-col items-center leading-none text-center mt-7 z-10 pointer-events-none select-none">
+                  <span className="text-[13px] font-black text-slate-800">₹{stats.feeCollected.toLocaleString()}</span>
+                  <span className="text-[8px] text-slate-400 font-bold uppercase mt-0.5">Collected</span>
                 </div>
               </div>
 
-              <div className="flex-1 space-y-2 text-[10px] sm:text-xs font-semibold text-slate-500 pl-4 w-full">
-                <div className="flex items-center justify-between py-1 border-b border-slate-50">
+              <div className="w-full space-y-1.5 text-[12px] font-semibold text-slate-600 border-t border-slate-100/60 pt-3">
+                <div className="flex items-center justify-between py-0.5 border-b border-slate-50">
                   <span className="flex items-center gap-2">
                     <span className="h-2 w-2 rounded-full bg-emerald-500"></span>
-                    <span>Collected</span>
+                    <span className="text-slate-600 font-medium">Collected</span>
                   </span>
-                  <span className="text-slate-850 font-black">₹ {stats.feeCollected.toLocaleString()}</span>
+                  <span className="text-slate-800 font-bold">₹{stats.feeCollected.toLocaleString()}</span>
                 </div>
-                <div className="flex items-center justify-between py-1 border-b border-slate-50">
+                <div className="flex items-center justify-between py-0.5 border-b border-slate-50">
                   <span className="flex items-center gap-2">
                     <span className="h-2 w-2 rounded-full bg-orange-500"></span>
-                    <span>Pending</span>
+                    <span className="text-slate-600 font-medium">Pending</span>
                   </span>
-                  <span className="text-slate-850 font-black">₹ {stats.feePending.toLocaleString()}</span>
+                  <span className="text-slate-850 font-bold">₹{stats.feePending.toLocaleString()}</span>
                 </div>
-                <div className="flex items-center justify-between py-1">
+                <div className="flex items-center justify-between py-0.5">
                   <span className="flex items-center gap-2">
                     <span className="h-2 w-2 rounded-full bg-red-500"></span>
-                    <span>Overdue</span>
+                    <span className="text-slate-600 font-medium">Overdue</span>
                   </span>
-                  <span className="text-slate-850 font-black">₹ {stats.feeOverdue.toLocaleString()}</span>
+                  <span className="text-slate-800 font-bold">₹{stats.feeOverdue.toLocaleString()}</span>
                 </div>
               </div>
             </div>
-
-            <Link href="/branch-manager/fee-collection" className="block flex-shrink-0 text-center pt-1 border-t border-slate-100 text-[8.5px] font-bold text-[#5c24ff] hover:text-[#4f1ee0] w-full">
-              View Full Report
-            </Link>
           </div>
         </div>
 
-        {/* Bottom Row: Recent Admissions, Top Performing Telecallers, and Quick Actions */}
+        {/* Bottom Row: Recent Admissions Table & Top Performing Telecallers Table (Rebalanced 7:5 Grid) */}
         <div className="grid grid-cols-12 gap-6">
-          {/* Recent Admissions Table (5 cols) */}
-          <div className="bg-white p-4.5 rounded-2xl border border-slate-200/80 shadow-3xs col-span-12 lg:col-span-5 flex flex-col justify-between overflow-hidden min-h-[235px]">
-            <div className="pb-0.5 flex-shrink-0">
-              <h3 className="text-[10px] font-extrabold text-slate-700 uppercase tracking-wider">
+          
+          {/* Recent Admissions Table (Rebalanced col-span-7, Clickable rows without Action column) */}
+          <div className="bg-white border border-slate-200/80 rounded-2xl flex flex-col shadow-sm overflow-hidden col-span-12 lg:col-span-7">
+            <div className="p-4 border-b border-slate-100 flex items-center justify-between">
+              <h3 className="text-[13px] font-extrabold text-slate-800 tracking-tight">
                 Recent Admissions
               </h3>
             </div>
 
-            <div className="flex-1 min-h-0 mt-0.5 overflow-hidden">
-              {leads.length === 0 ? (
-                <div className="text-center py-10 text-xs text-slate-400 font-medium">
-                  No recent admissions in Supabase.
-                </div>
-              ) : (
-                <table className="w-full text-left border-collapse h-full">
-                  <thead>
-                    <tr className="text-[8px] font-bold text-slate-400 uppercase tracking-wider leading-none">
-                      <th className="pb-0.5 text-left">STUDENT NAME</th>
-                      <th className="pb-0.5 text-left">COURSE</th>
-                      <th className="pb-0.5 text-left">COUNSELLOR</th>
-                      <th className="pb-0.5 text-center">STATUS</th>
-                      <th className="pb-0.5 text-right pr-2">ACTION</th>
+            <div className="overflow-x-auto w-full flex-1">
+              <table className="w-full text-left border-collapse min-w-[420px]">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-500 uppercase text-[11px] font-semibold tracking-wide bg-[#F8FAFC]">
+                    <th className="py-2.5 px-4">Student Name</th>
+                    <th className="py-2.5 px-3">Course</th>
+                    <th className="py-2.5 px-3">Counsellor</th>
+                    <th className="py-2.5 px-4 text-center">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {leads.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
+                        No recent admissions recorded in Supabase.
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100/70 text-[9.5px] leading-none">
-                    {leads.slice(0, 4).map((lead) => (
-                      <tr key={lead.id} className="hover:bg-slate-50/50 transition-colors">
-                        <td className="py-1 font-bold text-slate-800">{lead.name}</td>
-                        <td className="py-1 text-slate-500 font-medium">{lead.course}</td>
-                        <td className="py-1 text-slate-500 font-medium">{lead.counsellor}</td>
-                        <td className="py-1 text-center">
-                          <span className={`inline-block text-[8px] font-semibold px-2 py-0.5 rounded-full border ${getStatusBadge(lead.status)}`}>
+                  ) : (
+                    leads.slice(0, 5).map((lead) => (
+                      <tr
+                        key={lead.id}
+                        onClick={() => setSelectedAdmission(lead)}
+                        className="hover:bg-violet-50/40 cursor-pointer transition-colors duration-150 text-[12px] group"
+                      >
+                        <td className="py-3 px-4 font-semibold text-slate-800 group-hover:text-[#613AF5] transition-colors">{lead.name}</td>
+                        <td className="py-3 px-3 font-semibold text-slate-700">{lead.course}</td>
+                        <td className="py-3 px-3 font-medium text-slate-500">{lead.counsellor}</td>
+                        <td className="py-3 px-4 text-center">
+                          <span className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${getStatusBadge(lead.status)}`}>
                             {lead.status}
                           </span>
                         </td>
-                        <td className="py-1 text-right">
-                          <div className="flex items-center justify-end gap-2 pr-2 text-slate-400">
-                            <Link href="/branch-manager/admissions" className="hover:text-[#5c24ff] transition-colors p-0.5 rounded-sm hover:bg-slate-50 cursor-pointer" title="View Details">
-                              <Eye className="h-3 w-3" />
-                            </Link>
-                          </div>
-                        </td>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
+                    ))
+                  )}
+                </tbody>
+              </table>
             </div>
-
-            <Link href="/branch-manager/admissions" className="block flex-shrink-0 text-center pt-1.5 border-t border-slate-100 text-[8.5px] font-bold text-[#5c24ff] hover:text-[#4f1ee0] w-full mt-1">
-              View All Admissions
-            </Link>
           </div>
 
-          {/* Top Performing Telecallers (4 cols) */}
-          <div className="bg-white p-4.5 rounded-2xl border border-slate-200/80 shadow-3xs col-span-12 md:col-span-6 lg:col-span-4 flex flex-col justify-between overflow-hidden min-h-[235px]">
-            <div className="pb-0.5 flex-shrink-0">
-              <h3 className="text-[10px] font-extrabold text-slate-700 uppercase tracking-wider">
+          {/* Top Performing Telecallers Table (Rebalanced col-span-5) */}
+          <div className="bg-white border border-slate-200/80 rounded-2xl flex flex-col shadow-sm overflow-hidden col-span-12 lg:col-span-5">
+            <div className="p-4 border-b border-slate-100 flex items-center justify-between">
+              <h3 className="text-[13px] font-extrabold text-slate-800 tracking-tight">
                 Top Performing Telecallers
               </h3>
             </div>
 
-            <div className="flex-1 min-h-0 mt-0.5 overflow-hidden">
-              {telecallers.length === 0 ? (
-                <div className="text-center py-10 text-xs text-slate-400 font-medium">
-                  No telecaller data recorded in Supabase.
-                </div>
-              ) : (
-                <table className="w-full text-left border-collapse h-full">
-                  <thead>
-                    <tr className="text-[8px] font-bold text-slate-400 uppercase tracking-wider leading-none">
-                      <th className="pb-0.5">Telecaller</th>
-                      <th className="pb-0.5 text-center">Enq</th>
-                      <th className="pb-0.5 text-center">App</th>
-                      <th className="pb-0.5 text-center">Adm</th>
-                      <th className="pb-0.5 text-right font-black">Conv. Rate</th>
+            <div className="overflow-x-auto w-full flex-1">
+              <table className="w-full text-left border-collapse min-w-[380px]">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-500 uppercase text-[11px] font-semibold tracking-wide bg-[#F8FAFC]">
+                    <th className="py-2.5 px-4">Telecaller</th>
+                    <th className="py-2.5 px-3 text-center">Enq</th>
+                    <th className="py-2.5 px-3 text-center">App</th>
+                    <th className="py-2.5 px-3 text-center">Adm</th>
+                    <th className="py-2.5 px-4 text-right">Conv. Rate</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {telecallers.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
+                        No telecaller data recorded in Supabase.
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100/70 text-[9.5px] leading-none">
-                    {telecallers.map((t) => (
-                      <tr key={t.name} className="hover:bg-slate-50/50 transition-colors font-semibold">
-                        <td className="py-1 font-bold text-slate-800"><Link href={`/branch-manager/telecallers?search=${t.name}`} className="hover:text-[#5c24ff] transition-colors">{t.name}</Link></td>
-                        <td className="py-1 text-center text-slate-500 font-semibold">{t.enquiries}</td>
-                        <td className="py-1 text-center text-slate-500 font-semibold">{t.applications}</td>
-                        <td className="py-1 text-center text-slate-800 font-black">{t.admissions}</td>
-                        <td className="py-1 text-right text-indigo-600 font-black">{t.rate}</td>
+                  ) : (
+                    telecallers.map((t) => (
+                      <tr key={t.name} className="hover:bg-[#F8FAFC] transition-colors duration-150 text-[12px]">
+                        <td className="py-3 px-4 font-semibold text-slate-800">{t.name}</td>
+                        <td className="py-3 px-3 text-center text-slate-600 font-medium">{t.enquiries}</td>
+                        <td className="py-3 px-3 text-center text-slate-600 font-medium">{t.applications}</td>
+                        <td className="py-3 px-3 text-center text-slate-800 font-semibold">{t.admissions}</td>
+                        <td className="py-3 px-4 text-right font-bold text-violet-600">
+                          <span className="inline-flex items-center px-2 py-0.5 bg-violet-50 text-[#613AF5] rounded-lg text-[11px] font-bold border border-violet-100/60">
+                            {t.rate}
+                          </span>
+                        </td>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-            </div>
-
-            <Link href="/branch-manager/telecallers" className="block flex-shrink-0 text-center pt-1.5 border-t border-slate-100 text-[8.5px] font-bold text-[#5c24ff] hover:text-[#4f1ee0] w-full">
-              View All Telecallers
-            </Link>
-          </div>
-
-          {/* Quick Actions Card (3 cols) */}
-          <div className="bg-white p-4.5 rounded-2xl border border-slate-200/80 shadow-3xs col-span-12 md:col-span-6 lg:col-span-3 flex flex-col justify-between overflow-hidden min-h-[235px]">
-            <div className="pb-1 border-b border-slate-100 flex-shrink-0">
-              <h3 className="text-[10px] font-extrabold text-slate-700 uppercase tracking-wider">
-                Quick Actions
-              </h3>
-            </div>
-
-            <div className="flex-1 mt-3 grid grid-cols-3 gap-2 sm:gap-2.5">
-              {[
-                { name: "Staff", path: "/branch-manager/staff", icon: UserCheck, color: "bg-blue-50 text-blue-600 border-blue-500/20 hover:bg-blue-50/40" },
-                { name: "Announcements", path: "/branch-manager/announcements", icon: Megaphone, color: "bg-amber-50 text-amber-600 border-amber-500/20 hover:bg-amber-50/40" },
-                { name: "Messages", path: "/branch-manager/messages", icon: MessageSquare, color: "bg-indigo-50 text-[#5c24ff] border-indigo-500/20 hover:bg-indigo-50/40" },
-                { name: "Placements", path: "/branch-manager/placement", icon: Target, color: "bg-rose-50 text-rose-600 border-rose-500/20 hover:bg-rose-50/40" },
-                { name: "Internship", path: "/branch-manager/internship", icon: Briefcase, color: "bg-emerald-50 text-emerald-600 border-emerald-500/20 hover:bg-emerald-50/40" },
-                { name: "Expenses", path: "/branch-manager/expenses", icon: DollarSign, color: "bg-teal-50 text-teal-600 border-teal-500/20 hover:bg-teal-50/40" }
-              ].map((act) => {
-                const Icon = act.icon;
-                return (
-                  <Link
-                    key={act.name}
-                    href={act.path}
-                    className="flex flex-col items-center justify-center p-2 rounded-xl bg-slate-50/60 hover:bg-slate-50 border border-slate-150/40 hover:border-slate-200/80 transition-all text-center cursor-pointer select-none group shadow-4xs"
-                  >
-                    <div className={`${act.color.split(" ")[0]} ${act.color.split(" ")[1]} p-1.5 rounded-lg flex items-center justify-center w-8 h-8 transition-transform group-hover:scale-105`}>
-                      <Icon className="h-4.5 w-4.5" />
-                    </div>
-                    <span className="text-[8.5px] font-bold text-slate-600 group-hover:text-slate-900 mt-1.5 block tracking-tight leading-none">
-                      {act.name}
-                    </span>
-                  </Link>
-                );
-              })}
+                    ))
+                  )}
+                </tbody>
+              </table>
             </div>
           </div>
         </div>
       </div>
+
+      {/* Admission Details Popup Modal */}
+      {selectedAdmission && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4 animate-in fade-in duration-200"
+          onClick={() => setSelectedAdmission(null)}
+        >
+          <div
+            className="bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden border border-slate-100 animate-in zoom-in-95 duration-150"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/60">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-violet-100 text-[#613AF5] flex items-center justify-center font-bold text-sm shadow-xs">
+                  {selectedAdmission.avatar || "S"}
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-[15px] text-slate-800 leading-tight">
+                    Admission Details
+                  </h3>
+                  <p className="text-[11px] font-semibold text-slate-400 mt-0.5">
+                    Record ID: #{selectedAdmission.id}
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setSelectedAdmission(null)}
+                className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                title="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Modal Body Details */}
+            <div className="p-5 space-y-4 text-[13px]">
+              <div>
+                <label className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wider block mb-0.5">
+                  Student Name
+                </label>
+                <p className="font-bold text-slate-800 text-[14px]">
+                  {selectedAdmission.name || "N/A"}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4 pt-1">
+                <div>
+                  <label className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wider block mb-0.5">
+                    Course
+                  </label>
+                  <p className="font-semibold text-slate-700">
+                    {selectedAdmission.course || "N/A"}
+                  </p>
+                </div>
+
+                <div>
+                  <label className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wider block mb-0.5">
+                    Counsellor
+                  </label>
+                  <p className="font-semibold text-slate-700">
+                    {selectedAdmission.counsellor || "Unassigned"}
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4 pt-1">
+                <div>
+                  <label className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wider block mb-0.5">
+                    Status
+                  </label>
+                  <span className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${getStatusBadge(selectedAdmission.status)}`}>
+                    {selectedAdmission.status}
+                  </span>
+                </div>
+
+                <div>
+                  <label className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wider block mb-0.5">
+                    Lead Source
+                  </label>
+                  <p className="font-semibold text-slate-700">
+                    {selectedAdmission.source || "Direct"}
+                  </p>
+                </div>
+              </div>
+
+              {selectedAdmission.time && (
+                <div className="pt-1">
+                  <label className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wider block mb-0.5">
+                    Time / Date Created
+                  </label>
+                  <p className="font-medium text-slate-600">
+                    {selectedAdmission.time}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-5 py-3 bg-slate-50/60 border-t border-slate-100 flex justify-end">
+              <button
+                onClick={() => setSelectedAdmission(null)}
+                className="px-4 py-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold text-xs rounded-xl shadow-xs transition-colors cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

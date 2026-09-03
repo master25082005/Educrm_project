@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { supabase } from "@/lib/supabase";
+import { getMyLeads } from "@/app/telecaller/actions";
 
 // Inlined CSV Exporter utility
 const exportToCSV = (title: string, columns: { header: string; accessor: string }[], data: any[]) => {
@@ -41,6 +42,13 @@ export default function LeadReportsPage() {
     lostLeads: 0
   });
 
+  const [funnelData, setFunnelData] = useState([
+    { stage: "Admissions Inquiry", val: "0%" },
+    { stage: "Counselling Check", val: "0%" },
+    { stage: "Course Registration", val: "0%" },
+    { stage: "Enrollment Complete", val: "0%" },
+  ]);
+
   const [registrationTrend, setRegistrationTrend] = useState([
     { label: "Mon", val: 0 },
     { label: "Tue", val: 0 },
@@ -50,6 +58,7 @@ export default function LeadReportsPage() {
   ]);
 
   const [coursePerformance, setCoursePerformance] = useState<any[]>([]);
+  const [insights, setInsights] = useState<any[]>([]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -59,13 +68,12 @@ export default function LeadReportsPage() {
   const fetchReportsData = async () => {
     try {
       setError(null);
-      const { data: leads, error: leadsErr } = await supabase
-        .from('leads')
-        .select('*');
+      const res = await getMyLeads();
+      if (!res.success) throw new Error(res.error || "Failed to load assigned leads.");
 
-      if (leadsErr) throw leadsErr;
+      const leads = res.leads || [];
 
-      const totalCount = leads?.length || 0;
+      const totalCount = leads.length;
       let newCount = 0;
       let contactedCount = 0;
       let qualifiedCount = 0;
@@ -79,35 +87,37 @@ export default function LeadReportsPage() {
       const daysOfWeek = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
       const dailyCounts: { [key: string]: number } = { Mon: 0, Tue: 0, Wed: 0, Thu: 0, Fri: 0 };
 
-      leads?.forEach(lead => {
+      leads.forEach((lead: any) => {
         const status = lead.status;
-        const course = lead.course || "General";
+        const course = lead.course || "General Inquiry";
         
-        if (status === 'New Leads') newCount++;
+        if (status === 'New Leads' || status === 'New') newCount++;
         else if (status === 'Contacted' || status === 'Follow up') contactedCount++;
         else if (status === 'Interested') qualifiedCount++;
         else if (status === 'Converted') convertedCount++;
-        else if (status === 'Not interested') lostCount++;
+        else if (status === 'Not interested' || status === 'Lost') lostCount++;
 
         // Course breakdown
         if (!courseMap[course]) {
           courseMap[course] = { total: 0, newLeads: 0, contacted: 0, qualified: 0, converted: 0 };
         }
         courseMap[course].total++;
-        if (status === 'New Leads') courseMap[course].newLeads++;
+        if (status === 'New Leads' || status === 'New') courseMap[course].newLeads++;
         else if (status === 'Contacted' || status === 'Follow up') courseMap[course].contacted++;
         else if (status === 'Interested') courseMap[course].qualified++;
         else if (status === 'Converted') courseMap[course].converted++;
 
         // Registration trends
-        const d = new Date(lead.created_at);
-        const dayName = daysOfWeek[d.getDay()];
-        if (dayName in dailyCounts) {
-          dailyCounts[dayName]++;
+        if (lead.created_at) {
+          const d = new Date(lead.created_at);
+          const dayName = daysOfWeek[d.getDay()];
+          if (dayName in dailyCounts) {
+            dailyCounts[dayName]++;
+          }
         }
       });
 
-      const activeFunnelCount = totalCount - convertedCount - lostCount;
+      const activeFunnelCount = Math.max(0, totalCount - convertedCount - lostCount);
       const rateStr = totalCount > 0 ? `${((convertedCount / totalCount) * 100).toFixed(1)}%` : "0%";
 
       setStats({
@@ -116,6 +126,17 @@ export default function LeadReportsPage() {
         conversionRate: rateStr,
         lostLeads: lostCount
       });
+
+      // Funnel percentages
+      const contactedPct = totalCount > 0 ? `${Math.round(((contactedCount + qualifiedCount + convertedCount) / totalCount) * 100)}%` : "0%";
+      const qualifiedPct = totalCount > 0 ? `${Math.round(((qualifiedCount + convertedCount) / totalCount) * 100)}%` : "0%";
+
+      setFunnelData([
+        { stage: "Admissions Inquiry", val: totalCount > 0 ? "100%" : "0%" },
+        { stage: "Counselling Check", val: contactedPct },
+        { stage: "Course Registration", val: qualifiedPct },
+        { stage: "Enrollment Complete", val: rateStr },
+      ]);
 
       setRegistrationTrend([
         { label: "Mon", val: dailyCounts.Mon },
@@ -135,12 +156,43 @@ export default function LeadReportsPage() {
           contacted: item.contacted,
           qualified: item.qualified,
           converted: item.converted,
-          rate: rateVal
+          rate: rateVal,
+          rateNum: item.total > 0 ? (item.converted / item.total) * 100 : 0
         };
       });
 
       mappedCoursePerf.sort((a, b) => b.total - a.total);
       setCoursePerformance(mappedCoursePerf);
+
+      // Dynamically generated lead insights from DB
+      const dynamicInsights: any[] = [];
+      if (mappedCoursePerf.length > 0) {
+        const highestVolCourse = mappedCoursePerf[0];
+        dynamicInsights.push({
+          title: `Highest Volume: ${highestVolCourse.name}`,
+          text: `${highestVolCourse.name} accounts for ${highestVolCourse.total} leads (${totalCount > 0 ? ((highestVolCourse.total / totalCount) * 100).toFixed(1) : 0}% of your portfolio).`
+        });
+
+        const bestConvCourse = [...mappedCoursePerf].sort((a, b) => b.rateNum - a.rateNum)[0];
+        if (bestConvCourse && bestConvCourse.converted > 0) {
+          dynamicInsights.push({
+            title: `Top Conversion Rate: ${bestConvCourse.name}`,
+            text: `${bestConvCourse.name} leads achieve your highest conversion rate at ${bestConvCourse.rate}.`
+          });
+        } else {
+          dynamicInsights.push({
+            title: "Active Portfolio Focus",
+            text: `Currently tracking ${totalCount} assigned leads across ${mappedCoursePerf.length} course categories.`
+          });
+        }
+      } else {
+        dynamicInsights.push({
+          title: "Insufficient Lead Data",
+          text: "No lead records assigned to analyze conversion trends."
+        });
+      }
+
+      setInsights(dynamicInsights);
 
     } catch (err: any) {
       console.error("Error loading reports data:", err);
@@ -386,12 +438,7 @@ export default function LeadReportsPage() {
             <div className="bg-white border border-slate-200/80 p-4 sm:p-5 rounded-2xl shadow-sm">
               <span className="text-[12px] font-bold text-slate-900 block mb-3">Lead Conversion Funnel</span>
               <div className="space-y-3 text-[10px] font-bold text-slate-500">
-                {[
-                  { stage: "Admissions Inquiry", val: "100%" },
-                  { stage: "Counselling Check", val: "75%" },
-                  { stage: "Course Registration", val: "40%" },
-                  { stage: "Enrollment Complete", val: stats.conversionRate },
-                ].map((fn, idx) => (
+                {funnelData.map((fn, idx) => (
                   <div key={idx} className="space-y-1">
                     <div className="flex items-center justify-between">
                       <span className="text-slate-600">{fn.stage}</span>
@@ -409,17 +456,20 @@ export default function LeadReportsPage() {
             <div className="bg-white border border-slate-200/80 p-4 sm:p-5 rounded-2xl shadow-sm text-left">
               <span className="text-[12px] font-bold text-slate-900 block mb-3">Lead Insights</span>
               <div className="space-y-3">
-                {[
-                  { title: "Higher conversion in BCA batches", text: "Leads applying for BCA batches have a 13.9% conversion compared to MBA leads." },
-                  { title: "Fast response value", text: "Contacting leads within 24 hours of registration yields a 3x higher conversion rate." },
-                ].map((ins, idx) => (
-                  <div key={idx} className="border-l-2 border-[#613AF5] pl-3 py-0.5">
-                    <span className="text-[10px] font-bold text-slate-900 block">{ins.title}</span>
-                    <p className="text-[10px] text-slate-500 leading-relaxed font-semibold mt-1">
-                      {ins.text}
-                    </p>
-                  </div>
-                ))}
+                {insights.length > 0 ? (
+                  insights.map((ins, idx) => (
+                    <div key={idx} className="border-l-2 border-[#613AF5] pl-3 py-0.5">
+                      <span className="text-[10px] font-bold text-slate-900 block">{ins.title}</span>
+                      <p className="text-[10px] text-slate-500 leading-relaxed font-semibold mt-1">
+                        {ins.text}
+                      </p>
+                    </div>
+                  ))
+                ) : (
+                  <p className="text-slate-400 text-xs italic font-semibold py-2">
+                    No lead insights available for the current scope.
+                  </p>
+                )}
               </div>
             </div>
 

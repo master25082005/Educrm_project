@@ -25,7 +25,9 @@ export default function TelecallersPage() {
     setLoading(true);
     try {
       const { data, error } = await supabase.from("telecallers").select("*");
-      if (error) console.warn("Fetch telecallers notice:", error);
+      if (error) {
+        console.error("Error fetching telecallers:", error.message || error);
+      }
       if (data && data.length > 0) {
         setTelecallers(data.map((t: any) => ({
           id: t.id || String(t.telecaller_id),
@@ -36,19 +38,11 @@ export default function TelecallersPage() {
           rate: t.enquiries ? `${((t.admissions / t.enquiries) * 100).toFixed(1)}%` : "0%"
         })));
       } else {
-        setTelecallers([
-          { id: "TC-001", name: "Neha Verma", enquiries: 120, applications: 45, admissions: 28, rate: "23.3%" },
-          { id: "TC-002", name: "Pooja Roy", enquiries: 95, applications: 38, admissions: 20, rate: "21.0%" },
-          { id: "TC-003", name: "Sarvesha", enquiries: 110, applications: 50, admissions: 31, rate: "28.1%" },
-        ]);
+        setTelecallers([]);
       }
-    } catch (err) {
-      console.warn("Fetch error:", err);
-      setTelecallers([
-        { id: "TC-001", name: "Neha Verma", enquiries: 120, applications: 45, admissions: 28, rate: "23.3%" },
-        { id: "TC-002", name: "Pooja Roy", enquiries: 95, applications: 38, admissions: 20, rate: "21.0%" },
-        { id: "TC-003", name: "Sarvesha", enquiries: 110, applications: 50, admissions: 31, rate: "28.1%" },
-      ]);
+    } catch (err: any) {
+      console.error("Fetch telecallers exception:", err?.message || err);
+      setTelecallers([]);
     } finally {
       setLoading(false);
     }

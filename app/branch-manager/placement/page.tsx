@@ -31,7 +31,9 @@ export default function PlacementPage() {
     setLoading(true);
     try {
       const { data, error } = await supabase.from("placements").select("*").order("created_at", { ascending: false });
-      if (error) console.warn("Fetch placements notice:", error);
+      if (error) {
+        console.error("Error fetching placements:", error.message || error);
+      }
       if (data && data.length > 0) {
         setPlacements(data.map((p: any) => ({
           id: p.id || `DRV-${p.id}`,
@@ -43,20 +45,12 @@ export default function PlacementPage() {
           driveDate: p.drive_date || p.date || "",
           status: p.status || "Active"
         })));
-      } else {
-        setPlacements([
-          { id: "DRV-101", companyName: "Google India", role: "Software Engineer", location: "Bangalore", packageLPA: "14 - 18", eligibleStudents: 30, driveDate: "2026-09-15", status: "Active" },
-          { id: "DRV-102", companyName: "Microsoft", role: "Cloud Support Associate", location: "Hyderabad", packageLPA: "10 - 12", eligibleStudents: 25, driveDate: "2026-09-20", status: "Active" },
-          { id: "DRV-103", companyName: "Amazon", role: "SDE-1", location: "Chennai", packageLPA: "16 - 20", eligibleStudents: 20, driveDate: "2026-08-01", status: "Closed" }
-        ]);
+      } else {setPlacements([]);
+      
       }
-    } catch (err) {
-      console.warn("Fetch error:", err);
-      setPlacements([
-        { id: "DRV-101", companyName: "Google India", role: "Software Engineer", location: "Bangalore", packageLPA: "14 - 18", eligibleStudents: 30, driveDate: "2026-09-15", status: "Active" },
-        { id: "DRV-102", companyName: "Microsoft", role: "Cloud Support Associate", location: "Hyderabad", packageLPA: "10 - 12", eligibleStudents: 25, driveDate: "2026-09-20", status: "Active" },
-        { id: "DRV-103", companyName: "Amazon", role: "SDE-1", location: "Chennai", packageLPA: "16 - 20", eligibleStudents: 20, driveDate: "2026-08-01", status: "Closed" }
-      ]);
+    } catch (err: any) {
+      console.error("Fetch placements exception:", err?.message || err);
+      setPlacements([]);
     } finally {
       setLoading(false);
     }

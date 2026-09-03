@@ -5,8 +5,8 @@ export interface StudentContext {
   authUserId: string;
   email: string;
   userProfile: DBUser;
-  student: DBStudent;
-  studentUsername: string;
+  student: DBStudent | null;
+  studentUsername: string | null;
 }
 
 export function isStudent(user: DBUser): boolean {
@@ -20,10 +20,10 @@ export function isStudent(user: DBUser): boolean {
  * Resolution chain:
  *   supabase.auth.getUser()
  *     → public.users (verify role = 'Student', status = 'Active')
- *     → public.students WHERE email = authUser.email
- *     → student.username (FK used by all academic tables)
+ *     → public.students WHERE id = authUser.id OR email ILIKE authUser.email
+ *     → studentUsername (FK target used by academic tables)
  *
- * NEVER accepts student identity from URL params, localStorage, or client state.
+ * Support both enrolled (student record present) and valid unenrolled states.
  */
 export async function getStudentOrThrow(supabase: SupabaseClient): Promise<StudentContext> {
   // Step 1 — Supabase Auth session
@@ -50,50 +50,49 @@ export async function getStudentOrThrow(supabase: SupabaseClient): Promise<Stude
     );
   }
 
-  // Step 3 — Verify role and status
-  if (userProfile.role !== "Student") {
+  // Step 3 — Verify role
+  const normRole = (userProfile.role || "").toLowerCase().replace(/[\s_\-]/g, "");
+  if (!normRole.includes("student")) {
     throw new Error(
       `Unauthorized: User role "${userProfile.role}" is not "Student".`
     );
   }
-  if (userProfile.status !== "Active") {
-    throw new Error(
-      `Unauthorized: Student account status is "${userProfile.status}". Only Active accounts may access the portal.`
-    );
-  }
 
-  // Step 4 — Resolve the academic student record via email
-  const { data: student, error: studentError } = await supabase
+  // Step 4 — Resolve the academic student record (by ID or case-insensitive email)
+  let student: DBStudent | null = null;
+
+  // Try lookup by ID first
+  const { data: studentById } = await supabase
     .from("students")
     .select("*")
-    .eq("email", authUser.email!)
+    .eq("id", authUser.id)
     .maybeSingle();
 
-  if (studentError) {
-    throw new Error(`Database error resolving student record: ${studentError.message}`);
-  }
-  if (!student) {
-    throw new Error(
-      `No student academic record found in public.students for email: ${authUser.email}. ` +
-      `The student must be enrolled before accessing the portal.`
-    );
+  if (studentById) {
+    student = studentById as DBStudent;
+  } else if (authUser.email) {
+    // Try lookup by email (case-insensitive)
+    const { data: studentByEmail } = await supabase
+      .from("students")
+      .select("*")
+      .ilike("email", authUser.email.trim())
+      .maybeSingle();
+
+    if (studentByEmail) {
+      student = studentByEmail as DBStudent;
+    }
   }
 
-  // Step 5 — Extract the canonical academic identifier
-  const studentUsername: string = student.username;
-
-  if (!studentUsername) {
-    throw new Error(
-      `Student record for ${authUser.email} is missing a username (enrollment number). ` +
-      `Contact the administration to complete enrollment.`
-    );
-  }
+  // Step 5 — Extract canonical identifier if student record exists
+  const studentUsername: string | null = student
+    ? (student.username || student.email || String(student.id))
+    : null;
 
   return {
     authUserId: authUser.id,
     email: authUser.email!,
     userProfile: userProfile as DBUser,
-    student: student as DBStudent,
+    student,
     studentUsername,
   };
 }

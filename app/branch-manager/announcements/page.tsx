@@ -36,7 +36,9 @@ export default function AnnouncementsPage() {
     setLoading(true);
     try {
       const { data, error } = await supabase.from("announcements").select("*").order("created_at", { ascending: false });
-      if (error) console.warn("Fetch announcements notice:", error);
+      if (error) {
+        console.error("Error fetching announcements:", error.message || error);
+      }
       if (data && data.length > 0) {
         setAnnouncements(data.map((item: any) => ({
           id: item.id || `ANN-${item.id}`,
@@ -50,19 +52,11 @@ export default function AnnouncementsPage() {
           pinned: item.pinned || false
         })));
       } else {
-        setAnnouncements([
-          { id: "ANN-101", title: "Mid-Term Examinations Schedule", subtitle: "All Batches", type: "Notice", audience: "All Students", status: "Published", publishedDate: "2026-08-25", content: "The mid-term examinations for all diploma and degree batches will commence from Sept 10th.", pinned: true },
-          { id: "ANN-102", title: "Annual Tech Symposium Registration", subtitle: "Events", type: "Event", audience: "All Users", status: "Published", publishedDate: "2026-08-28", content: "Registrations are now open for the Annual Tech Innovation Symposium 2026.", pinned: false },
-          { id: "ANN-103", title: "Campus Placement Drive Update", subtitle: "Placements", type: "General", audience: "Final Year", status: "Published", publishedDate: "2026-09-01", content: "Top tech companies including Google & Microsoft will be visiting our campus next month.", pinned: false }
-        ]);
+        setAnnouncements([]);
       }
-    } catch (err) {
-      console.warn("Fetch error:", err);
-      setAnnouncements([
-        { id: "ANN-101", title: "Mid-Term Examinations Schedule", subtitle: "All Batches", type: "Notice", audience: "All Students", status: "Published", publishedDate: "2026-08-25", content: "The mid-term examinations for all diploma and degree batches will commence from Sept 10th.", pinned: true },
-        { id: "ANN-102", title: "Annual Tech Symposium Registration", subtitle: "Events", type: "Event", audience: "All Users", status: "Published", publishedDate: "2026-08-28", content: "Registrations are now open for the Annual Tech Innovation Symposium 2026.", pinned: false },
-        { id: "ANN-103", title: "Campus Placement Drive Update", subtitle: "Placements", type: "General", audience: "Final Year", status: "Published", publishedDate: "2026-09-01", content: "Top tech companies including Google & Microsoft will be visiting our campus next month.", pinned: false }
-      ]);
+    } catch (err: any) {
+      console.error("Fetch announcements exception:", err?.message || err);
+      setAnnouncements([]);
     } finally {
       setLoading(false);
     }

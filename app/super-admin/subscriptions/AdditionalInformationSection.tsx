@@ -3,15 +3,10 @@
 import FormSectionHeader from './FormSectionHeader';
 import { useMemo } from 'react';
 
-const mockUsers = [
-  { name: 'Super Admin', role: 'Super Admin' },
-  { name: 'Rajesh Patel', role: 'Institute Admin' },
-  { name: 'Neha Sharma', role: 'Staff' },
-  { name: 'Amit Verma', role: 'Teacher' },
-  { name: 'Pooja Singh', role: 'Staff' },
-  { name: 'Vikram Joshi', role: 'Staff' },
-  { name: 'Sandeep Kumar', role: 'Support' },
-  { name: 'Priya Mehta', role: 'Teacher' }
+const defaultAssigneeRoles = [
+  'Super Admin • Super Admin',
+  'Sales Team • Account Manager',
+  'Support Desk • Lead Specialist'
 ];
 
 interface AdditionalInformationSectionProps {
@@ -38,7 +33,7 @@ export default function AdditionalInformationSection({
   onTagsChange,
 }: AdditionalInformationSectionProps) {
   const users = useMemo(
-    () => mockUsers.map((user) => `${user.name} • ${user.role}`),
+    () => defaultAssigneeRoles,
     []
   );
 

@@ -32,8 +32,20 @@ export default function StaffPage() {
   const fetchStaff = async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase.from("staff").select("*").order("created_at", { ascending: false });
-      if (error) console.warn("Fetch staff notice:", error);
+      let { data, error } = await supabase.from("staff").select("*").order("created_at", { ascending: false });
+      
+      // If staff table is empty or missing, query public.users table for non-student staff
+      if (!data || data.length === 0) {
+        const { data: usersData, error: usersErr } = await supabase
+          .from("users")
+          .select("*")
+          .not("role", "ilike", "%student%")
+          .order("created_at", { ascending: false });
+        if (usersData && usersData.length > 0) {
+          data = usersData;
+        }
+      }
+
       if (data && data.length > 0) {
         setStaff(data.map((item: any) => ({
           id: item.staff_id || item.id || `STF-${item.id}`,
@@ -44,21 +56,11 @@ export default function StaffPage() {
           status: item.status || "Active"
         })));
       } else {
-        setStaff([
-          { id: "STF-01", name: "Priya Mehta", email: "priya.mehta@educrm.ai", department: "Web Development", role: "Trainer", status: "Active" },
-          { id: "STF-02", name: "Rahul Verma", email: "rahul.verma@educrm.ai", department: "Admissions", role: "Admission Manager", status: "Active" },
-          { id: "STF-03", name: "Kavita Joshi", email: "kavita.joshi@educrm.ai", department: "Data Science", role: "Trainer", status: "Active" },
-          { id: "STF-04", name: "Anjali Verma", email: "anjali.verma@educrm.ai", department: "Academics", role: "Academic Manager", status: "Active" },
-        ]);
+        setStaff([]);
       }
-    } catch (err) {
-      console.warn("Fetch error:", err);
-      setStaff([
-        { id: "STF-01", name: "Priya Mehta", email: "priya.mehta@educrm.ai", department: "Web Development", role: "Trainer", status: "Active" },
-        { id: "STF-02", name: "Rahul Verma", email: "rahul.verma@educrm.ai", department: "Admissions", role: "Admission Manager", status: "Active" },
-        { id: "STF-03", name: "Kavita Joshi", email: "kavita.joshi@educrm.ai", department: "Data Science", role: "Trainer", status: "Active" },
-        { id: "STF-04", name: "Anjali Verma", email: "anjali.verma@educrm.ai", department: "Academics", role: "Academic Manager", status: "Active" },
-      ]);
+    } catch (err: any) {
+      console.error("Fetch staff exception:", err?.message || err);
+      setStaff([]);
     } finally {
       setLoading(false);
     }

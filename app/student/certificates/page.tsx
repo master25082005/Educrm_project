@@ -142,75 +142,75 @@ export default function CertificatesPage() {
   return (
     <div className="px-4 pt-4 pb-8 md:px-6 md:pt-4 md:pb-12 bg-[#f8fafc] flex-1 flex flex-col space-y-1.5 font-sans">
       {/* Breadcrumbs */}
-      <div className="flex items-center gap-1 text-[10px] text-slate-500 font-semibold select-none flex-shrink-0 mb-3">
-        <Link href="/student/dashboard" className="flex items-center gap-1 hover:text-indigo-600 transition-colors">
-          <Home className="h-2.5 w-2.5 text-slate-400" /><span>Dashboard</span>
+      <div className="flex items-center gap-1 text-[10px] text-slate-500 font-bold select-none flex-shrink-0 mb-3">
+        <Link href="/student/dashboard" className="text-[#613AF5] hover:text-[#4f2de8] transition-colors">
+          Dashboard
         </Link>
-        <ChevronRight className="h-2 w-2 text-slate-300" />
-        <span className="text-indigo-600 font-bold">Certificates</span>
+        <ChevronRight className="w-3 h-3 text-[#94A3B8] mx-0.5" />
+        <span className="text-[10px] font-bold text-[#64748B]">Certificates</span>
       </div>
 
       {/* Page Header */}
       <div className="flex items-center justify-between w-full flex-shrink-0 mb-4">
         <div>
-          <h1 className="text-sm font-black text-slate-800 tracking-tight leading-tight">Certificates</h1>
-          <p className="text-[10px] text-slate-500 font-medium mt-0.5">Manage and showcase your achievements and certifications.</p>
+          <h1 className="text-[20px] font-black text-[#07104d] tracking-tight leading-none">Certificates</h1>
+          <p className="text-[12px] font-semibold text-[#64748B] mt-1.5">Manage and showcase your achievements and certifications.</p>
         </div>
         <button onClick={() => setIsAddModalOpen(true)}
-          className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg px-3 py-1.5 text-[9px] font-bold shadow-xs transition-colors cursor-pointer">
-          <Plus className="h-3 w-3" /><span>Add Certificate</span>
+          className="h-10 px-4 bg-[#613AF5] hover:bg-[#4f2de8] text-white rounded-xl text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer shadow-sm hover:shadow-md transition-all">
+          <Plus className="w-4 h-4" /><span>Add Certificate</span>
         </button>
       </div>
 
       {loading ? (
         <div className="flex-1 flex items-center justify-center py-20">
-          <Loader2 className="h-8 w-8 animate-spin text-indigo-400" />
+          <Loader2 className="h-8 w-8 animate-spin text-violet-500" />
         </div>
       ) : (
         <>
           {/* Metrics Row */}
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-3 flex-shrink-0 mb-1.5">
-            <div className="bg-white border border-slate-200/60 rounded-xl py-3 px-3.5 shadow-sm flex items-center gap-3 transition-all duration-300 hover:shadow-md hover:scale-[1.02] hover:border-indigo-200 cursor-pointer group">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-indigo-600 border border-indigo-100 group-hover:scale-110 group-hover:rotate-3 transition-transform duration-300"><Award className="h-4.5 w-4.5" /></div>
-              <div className="flex flex-col justify-center min-w-0">
-                <span className="text-[11px] font-black text-slate-800 leading-none">{stats.total}</span>
-                <span className="text-[9px] text-slate-500 font-medium leading-none mt-1">Total Certificates</span>
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-3 flex-shrink-0 mb-2.5">
+            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md cursor-pointer">
+              <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 flex-shrink-0"><Award className="w-4.5 h-4.5" /></div>
+              <div>
+                <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.total}</span>
+                <span className="text-[12px] font-semibold text-slate-500 block">Total Certificates</span>
               </div>
             </div>
-            <div className="bg-white border border-slate-200/60 rounded-xl py-3 px-3.5 shadow-sm flex items-center gap-3 transition-all duration-300 hover:shadow-md hover:scale-[1.02] hover:border-emerald-200 cursor-pointer group">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 border border-emerald-100 group-hover:scale-110 group-hover:rotate-3 transition-transform duration-300"><ShieldCheck className="h-4.5 w-4.5" /></div>
-              <div className="flex flex-col justify-center min-w-0">
-                <span className="text-[11px] font-black text-slate-800 leading-none">{stats.verified}</span>
-                <span className="text-[9px] text-slate-500 font-medium leading-none mt-1">Verified</span>
+            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md cursor-pointer">
+              <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0"><ShieldCheck className="w-4.5 h-4.5" /></div>
+              <div>
+                <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.verified}</span>
+                <span className="text-[12px] font-semibold text-slate-500 block">Verified</span>
               </div>
             </div>
-            <div className="bg-white border border-slate-200/60 rounded-xl py-3 px-3.5 shadow-sm flex items-center gap-3 transition-all duration-300 hover:shadow-md hover:scale-[1.02] hover:border-orange-200 cursor-pointer group">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-orange-50 text-orange-600 border border-orange-100 group-hover:scale-110 group-hover:rotate-3 transition-transform duration-300"><Clock className="h-4.5 w-4.5" /></div>
-              <div className="flex flex-col justify-center min-w-0">
-                <span className="text-[11px] font-black text-slate-800 leading-none">{stats.inProgress}</span>
-                <span className="text-[9px] text-slate-500 font-medium leading-none mt-1">In Progress</span>
+            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-amber-300 hover:shadow-md cursor-pointer">
+              <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100/60 flex-shrink-0"><Clock className="w-4.5 h-4.5" /></div>
+              <div>
+                <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.inProgress}</span>
+                <span className="text-[12px] font-semibold text-slate-500 block">In Progress</span>
               </div>
             </div>
-            <div className="bg-white border border-slate-200/60 rounded-xl py-3 px-3.5 shadow-sm flex items-center gap-3 transition-all duration-300 hover:shadow-md hover:scale-[1.02] hover:border-blue-200 cursor-pointer group">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-50 text-blue-600 border border-blue-100 group-hover:scale-110 group-hover:rotate-3 transition-transform duration-300"><Download className="h-4.5 w-4.5" /></div>
-              <div className="flex flex-col justify-center min-w-0">
-                <span className="text-[11px] font-black text-slate-800 leading-none">{stats.verified}</span>
-                <span className="text-[9px] text-slate-500 font-medium leading-none mt-1">Downloadable</span>
+            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-blue-300 hover:shadow-md cursor-pointer">
+              <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 flex-shrink-0"><Download className="w-4.5 h-4.5" /></div>
+              <div>
+                <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.verified}</span>
+                <span className="text-[12px] font-semibold text-slate-500 block">Downloadable</span>
               </div>
             </div>
-            <div className="bg-white border border-slate-200/60 rounded-xl py-3 px-3.5 shadow-sm flex items-center gap-3 col-span-2 md:col-span-1 transition-all duration-300 hover:shadow-md hover:scale-[1.02] hover:border-rose-200 cursor-pointer group">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-rose-50 text-rose-600 border border-rose-100 group-hover:scale-110 group-hover:rotate-3 transition-transform duration-300"><Star className="h-4.5 w-4.5" /></div>
-              <div className="flex flex-col justify-center min-w-0">
-                <span className="text-[11px] font-black text-slate-800 leading-none">{stats.expired}</span>
-                <span className="text-[9px] text-slate-500 font-medium leading-none mt-1">Expired</span>
+            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-rose-300 hover:shadow-md cursor-pointer col-span-2 md:col-span-1">
+              <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center border border-rose-100/60 flex-shrink-0"><Star className="w-4.5 h-4.5" /></div>
+              <div>
+                <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.expired}</span>
+                <span className="text-[12px] font-semibold text-slate-500 block">Expired</span>
               </div>
             </div>
           </div>
 
           {/* Table */}
           <div className="grid grid-cols-12 gap-4 items-start">
-            <div className="col-span-12 bg-white border border-slate-200/60 rounded-xl flex flex-col overflow-hidden">
-              <div className="border-b border-slate-100 px-4 pt-3.5 flex-shrink-0 flex items-center gap-16 bg-slate-50/20 overflow-x-auto select-none [&::-webkit-scrollbar]:hidden">
+            <div className="col-span-12 bg-white border border-slate-200/80 rounded-2xl flex flex-col shadow-sm overflow-hidden">
+              <div className="border-b border-slate-100 px-4 pt-3.5 flex-shrink-0 flex items-center gap-16 bg-[#F8FAFC] overflow-x-auto select-none [&::-webkit-scrollbar]:hidden">
                 {(['All', 'Verified', 'In Progress', 'Expired'] as const).map(tab => (
                   <button key={tab} onClick={() => setActiveTab(tab)}
                     className={`pb-2.5 text-[11px] font-semibold whitespace-nowrap transition-colors relative cursor-pointer ${activeTab === tab ? 'text-[#4f46e5]' : 'text-slate-500 hover:text-slate-800'}`}>

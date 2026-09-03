@@ -12,55 +12,84 @@ async function resolveStudent(): Promise<StudentContext> {
 }
 
 // ─────────────────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────
+// INTERNAL: resolve student identifiers (DRY helper)
+// ─────────────────────────────────────────────────────────
+async function getStudentIdentifiers(supabase: any) {
+  const ctx = await getStudentOrThrow(supabase);
+  const ids = [
+    ctx.studentUsername,
+    ctx.student?.email,
+    ctx.student?.id ? String(ctx.student.id) : null,
+    ctx.email,
+    ctx.authUserId
+  ].filter(Boolean) as string[];
+  return { ctx, studentIdentifiers: ids };
+}
+
+// ─────────────────────────────────────────────────────────
 // DASHBOARD
 // ─────────────────────────────────────────────────────────
 export async function fetchStudentDashboardData() {
   try {
     const supabase = await createSupabaseServerClient();
-    const { studentUsername } = await getStudentOrThrow(supabase);
+    const { ctx, studentIdentifiers } = await getStudentIdentifiers(supabase);
+
+    const annosRes = await supabase
+      .from("announcements")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(3);
+
+    if (studentIdentifiers.length === 0) {
+      return {
+        studentUsername: null,
+        enrolledCourses: [],
+        pendingAssignments: [],
+        dueFee: [],
+        recentPayments: [],
+        announcements: annosRes.data ?? [],
+        attendanceRecords: [],
+        error: null,
+      };
+    }
 
     const [
       enrolledRes,
       assignmentsRes,
       feesRes,
       paymentsRes,
-      annosRes,
       attendanceRes,
     ] = await Promise.all([
       supabase
         .from("enrolled_courses")
         .select("*, batch:batches(*)")
-        .eq("student_id", studentUsername),
+        .in("student_id", studentIdentifiers),
       supabase
         .from("assignments")
         .select("*")
-        .eq("student_id", studentUsername)
+        .in("student_id", studentIdentifiers)
         .eq("status", "Pending"),
       supabase
         .from("fee_invoices")
         .select("*")
-        .eq("student_id", studentUsername)
+        .in("student_id", studentIdentifiers)
         .in("status", ["Due Soon", "Overdue"]),
       supabase
         .from("fee_invoices")
         .select("*")
-        .eq("student_id", studentUsername)
+        .in("student_id", studentIdentifiers)
         .eq("status", "Paid")
-        .order("created_at", { ascending: false })
-        .limit(3),
-      supabase
-        .from("announcements")
-        .select("*")
         .order("created_at", { ascending: false })
         .limit(3),
       supabase
         .from("attendance_records")
         .select("status")
-        .eq("student_id", studentUsername),
+        .in("student_id", studentIdentifiers),
     ]);
 
     return {
-      studentUsername,
+      studentUsername: ctx.studentUsername,
       enrolledCourses: enrolledRes.data ?? [],
       pendingAssignments: assignmentsRes.data ?? [],
       dueFee: feesRes.data ?? [],
@@ -90,15 +119,19 @@ export async function fetchStudentDashboardData() {
 export async function fetchStudentCourses() {
   try {
     const supabase = await createSupabaseServerClient();
-    const { studentUsername } = await getStudentOrThrow(supabase);
+    const { ctx, studentIdentifiers } = await getStudentIdentifiers(supabase);
+
+    if (studentIdentifiers.length === 0) {
+      return { studentUsername: null, courses: [], error: null };
+    }
 
     const { data, error } = await supabase
       .from("enrolled_courses")
       .select("*, batch:batches(*)")
-      .eq("student_id", studentUsername);
+      .in("student_id", studentIdentifiers);
 
     if (error) throw error;
-    return { studentUsername, courses: data ?? [], error: null };
+    return { studentUsername: ctx.studentUsername, courses: data ?? [], error: null };
   } catch (err: any) {
     console.error("[fetchStudentCourses]", err);
     return { studentUsername: null, courses: [], error: err.message as string };

@@ -19,62 +19,7 @@ interface CalendarDay {
   fullDate?: Date;
 }
 
-const defaultFallbackBatches: Batch[] = [
-  {
-    id: 'bch-fsd-01',
-    title: 'Full Stack Web Development',
-    code: 'FSD-2026A',
-    status: 'Active',
-    schedule_days: 'Mon, Wed, Fri',
-    schedule_time: '10:00 AM - 12:00 PM',
-    duration: '6 Months',
-    date_range: 'Jan 2026 - Jun 2026',
-    instructor_name: 'Donia Patel',
-    instructor_role: 'Senior Lead Trainer',
-    next_class_date: 'Aug 03, 2026',
-    next_class_time: '10:00 AM',
-    next_class_subject: 'React State Management & Hooks',
-    students_enrolled: 24,
-    max_students: 30,
-    theme: 'indigo'
-  },
-  {
-    id: 'bch-ds-02',
-    title: 'Data Science & Machine Learning',
-    code: 'DS-2026B',
-    status: 'Active',
-    schedule_days: 'Tue, Thu, Sat',
-    schedule_time: '02:00 PM - 04:00 PM',
-    duration: '6 Months',
-    date_range: 'Feb 2026 - Jul 2026',
-    instructor_name: 'Ritu Phogat',
-    instructor_role: 'AI/ML Specialist',
-    next_class_date: 'Aug 04, 2026',
-    next_class_time: '02:00 PM',
-    next_class_subject: 'Python Data Analysis with Pandas',
-    students_enrolled: 18,
-    max_students: 25,
-    theme: 'blue'
-  },
-  {
-    id: 'bch-ui-03',
-    title: 'UI/UX Design Masterclass',
-    code: 'UX-2026C',
-    status: 'Completed',
-    schedule_days: 'Sat, Sun',
-    schedule_time: '11:00 AM - 01:00 PM',
-    duration: '3 Months',
-    date_range: 'Mar 2026 - May 2026',
-    instructor_name: 'Amit Sharma',
-    instructor_role: 'Design System Lead',
-    next_class_date: 'N/A',
-    next_class_time: 'N/A',
-    next_class_subject: 'Completed',
-    students_enrolled: 20,
-    max_students: 20,
-    theme: 'emerald'
-  }
-];
+
 
 export default function BatchSchedulePage() {
   const scrollbarHideClass = "[&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]";
@@ -93,12 +38,12 @@ export default function BatchSchedulePage() {
       try {
         const result = await fetchStudentBatchSchedule();
         if (result.error) {
-          setBatches(defaultFallbackBatches);
+          setBatches([]);
         } else {
-          setBatches(result.batches && result.batches.length > 0 ? result.batches : defaultFallbackBatches);
+          setBatches(result.batches ?? []);
         }
       } catch (err) {
-        setBatches(defaultFallbackBatches);
+        setBatches([]);
       } finally {
         setLoading(false);
       }
@@ -220,65 +165,67 @@ export default function BatchSchedulePage() {
     <div className={`px-4 pt-4 pb-8 md:px-6 md:pt-4 md:pb-12 bg-[#f8fafc] flex-1 flex flex-col space-y-1.5 py-3 font-sans overflow-x-hidden ${scrollbarHideClass}`}>
 
       {/* Breadcrumbs */}
-      <div className="flex items-center gap-1 text-[10px] text-slate-500 font-semibold select-none flex-shrink-0 mb-3">
-        <Link href="/student/dashboard" className="flex items-center gap-1 hover:text-indigo-600 transition-colors">
-          <Home className="h-2.5 w-2.5 text-slate-400" /><span>Dashboard</span>
+      <div className="flex items-center gap-1 text-[10px] text-slate-500 font-bold select-none flex-shrink-0 mb-3">
+        <Link href="/student/dashboard" className="text-[#613AF5] hover:text-[#4f2de8] transition-colors">
+          Dashboard
         </Link>
-        <ChevronRight className="h-2 w-2 text-slate-300" />
-        <span className="text-indigo-600 font-bold">Batch & Schedule</span>
+        <ChevronRight className="w-3 h-3 text-[#94A3B8] mx-0.5" />
+        <span className="text-[10px] font-bold text-[#64748B]">Batch &amp; Schedule</span>
       </div>
 
       {/* Page Header */}
       <div className="flex items-center justify-between w-full flex-shrink-0 mb-4">
-        <div className="flex items-center gap-1.5">
-          <div className="p-1 bg-[#eff2ff] text-[#4f46e5] rounded-lg border border-[#e0e7ff] shadow-xs"><Calendar className="h-3.5 w-3.5" /></div>
-          <div>
-            <h1 className="text-sm font-black text-slate-800 tracking-tight leading-tight">Batch & Schedule</h1>
-            <p className="text-[10px] text-slate-500 font-medium mt-0.5">View your enrolled batches and class schedules.</p>
-          </div>
+        <div>
+          <h1 className="text-[20px] font-black text-[#07104d] tracking-tight leading-none">Batch &amp; Schedule</h1>
+          <p className="text-[12px] font-semibold text-[#64748B] mt-1.5">View your enrolled batches and class schedules.</p>
         </div>
       </div>
 
       {/* Metrics Row */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 flex-shrink-0 mb-1.5 items-stretch">
-        <div className="bg-white border border-slate-200/60 rounded-xl py-3 px-3.5 shadow-sm flex items-center gap-3.5 transition-all duration-300 hover:shadow-md hover:scale-[1.02] hover:border-indigo-200 cursor-pointer group">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-indigo-600 border border-indigo-100 group-hover:scale-110 group-hover:rotate-3 transition-transform duration-300"><Users className="h-4.5 w-4.5" /></div>
-          <div className="flex flex-col justify-center min-w-0 gap-1">
-            <span className="text-[9px] text-slate-500 font-medium truncate leading-tight">Enrolled Batches</span>
-            <span className="text-[11px] font-medium text-slate-800 leading-tight">{batches.filter(b => b.status === 'Active').length}</span>
-            <div className="flex items-center gap-1"><span className="h-1 w-1 shrink-0 rounded-full bg-emerald-500" /><span className="text-[8px] font-medium text-indigo-600 truncate leading-tight">Active</span></div>
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 flex-shrink-0 mb-2.5 items-stretch">
+        <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md cursor-pointer">
+          <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 flex-shrink-0">
+            <Users className="w-4.5 h-4.5" />
+          </div>
+          <div>
+            <span className="text-[22px] font-bold text-slate-800 block leading-tight">{batches.filter(b => b.status === 'Active').length}</span>
+            <span className="text-[12px] font-semibold text-slate-500 block">Enrolled Batches</span>
           </div>
         </div>
-        <div className="bg-white border border-slate-200/60 rounded-xl py-3 px-3.5 shadow-sm flex items-center gap-3.5 transition-all duration-300 hover:shadow-md hover:scale-[1.02] hover:border-blue-200 cursor-pointer group">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-50 text-blue-500 border border-blue-100 group-hover:scale-110 group-hover:rotate-3 transition-transform duration-300"><CalendarDays className="h-4.5 w-4.5" /></div>
-          <div className="flex flex-col justify-center min-w-0 gap-1">
-            <span className="text-[9px] text-slate-500 font-medium truncate leading-tight">Total Batches</span>
-            <span className="text-[11px] font-medium text-slate-800 leading-tight">{batches.length}</span>
-            <div className="flex items-center gap-1"><span className="text-[8px] font-medium text-indigo-600 truncate leading-tight">All enrolled</span></div>
+        <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-blue-300 hover:shadow-md cursor-pointer">
+          <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 flex-shrink-0">
+            <CalendarDays className="w-4.5 h-4.5" />
+          </div>
+          <div>
+            <span className="text-[22px] font-bold text-slate-800 block leading-tight">{batches.length}</span>
+            <span className="text-[12px] font-semibold text-slate-500 block">Total Batches</span>
           </div>
         </div>
-        <div className="bg-white border border-slate-200/60 rounded-xl py-3 px-3.5 shadow-sm flex items-center gap-3.5 transition-all duration-300 hover:shadow-md hover:scale-[1.02] hover:border-orange-200 cursor-pointer group">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-orange-50 text-orange-500 border border-orange-100 group-hover:scale-110 group-hover:rotate-3 transition-transform duration-300"><Clock className="h-4.5 w-4.5" /></div>
-          <div className="flex flex-col justify-center min-w-0 gap-1">
-            <span className="text-[9px] text-slate-500 font-medium truncate leading-tight">Completed Batches</span>
-            <span className="text-[11px] font-medium text-slate-800 leading-tight">{batches.filter(b => b.status === 'Completed').length}</span>
-            <div className="flex items-center gap-1"><span className="text-[8px] font-medium text-indigo-600 truncate leading-tight">Done</span></div>
+        <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-amber-300 hover:shadow-md cursor-pointer">
+          <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100/60 flex-shrink-0">
+            <Clock className="w-4.5 h-4.5" />
+          </div>
+          <div>
+            <span className="text-[22px] font-bold text-slate-800 block leading-tight">{batches.filter(b => b.status === 'Completed').length}</span>
+            <span className="text-[12px] font-semibold text-slate-500 block">Completed Batches</span>
           </div>
         </div>
-        <div className="bg-white border border-slate-200/60 rounded-xl py-3 px-3.5 shadow-sm flex items-center gap-3.5 transition-all duration-300 hover:shadow-md hover:scale-[1.02] hover:border-emerald-200 cursor-pointer group">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-500 border border-emerald-100 group-hover:scale-110 group-hover:rotate-3 transition-transform duration-300"><PieChart className="h-4.5 w-4.5" /></div>
-          <div className="flex flex-col justify-center min-w-0 gap-1">
-            <span className="text-[9px] text-slate-500 font-medium truncate leading-tight">Instructors</span>
-            <span className="text-[11px] font-medium text-slate-800 leading-tight">{new Set(batches.map(b => b.instructor_name).filter(Boolean)).size}</span>
-            <div className="flex items-center gap-1"><span className="h-1 w-1 shrink-0 rounded-full bg-emerald-500" /><span className="text-[8px] font-medium text-indigo-600 truncate leading-tight">Assigned</span></div>
+        <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md cursor-pointer">
+          <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0">
+            <PieChart className="w-4.5 h-4.5" />
+          </div>
+          <div>
+            <span className="text-[22px] font-bold text-slate-800 block leading-tight">{new Set(batches.map(b => b.instructor_name).filter(Boolean)).size}</span>
+            <span className="text-[12px] font-semibold text-slate-500 block">Instructors</span>
           </div>
         </div>
-        <div className="bg-white border border-slate-200/60 rounded-xl py-3 px-3.5 shadow-sm flex items-center gap-3.5 transition-all duration-300 hover:shadow-md hover:scale-[1.02] hover:border-rose-200 cursor-pointer group">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-rose-50 text-rose-500 border border-rose-100 group-hover:scale-110 group-hover:rotate-3 transition-transform duration-300"><CalendarDays className="h-4.5 w-4.5" /></div>
-          <div className="flex flex-col justify-center min-w-0 gap-1">
-            <span className="text-[9px] text-slate-500 font-medium truncate leading-tight">Max Students</span>
-            <span className="text-[11px] font-medium text-slate-800 leading-tight">{batches.reduce((s, b) => s + (b.max_students || 0), 0)}</span>
-            <div className="flex items-center gap-1"><span className="text-[8px] font-medium text-indigo-600 truncate leading-tight">Total capacity</span></div>
+        <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-rose-300 hover:shadow-md cursor-pointer">
+          <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center border border-rose-100/60 flex-shrink-0">
+            <CalendarDays className="w-4.5 h-4.5" />
+          </div>
+          <div>
+            <span className="text-[22px] font-bold text-slate-800 block leading-tight">{batches.reduce((s, b) => s + (b.max_students || 0), 0)}</span>
+            <span className="text-[12px] font-semibold text-slate-500 block">Max Students</span>
           </div>
         </div>
       </div>
@@ -287,37 +234,37 @@ export default function BatchSchedulePage() {
 
         {/* Left: Batches Table */}
         <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
-          <div ref={tableCardRef} className="bg-white border border-slate-200/60 rounded-xl shadow-xs flex flex-col overflow-hidden h-[346px]">
+          <div ref={tableCardRef} className="bg-white border border-slate-200/80 rounded-2xl shadow-sm flex flex-col overflow-hidden h-[346px]">
             <div className="px-4 pt-3.5 border-b border-slate-100 flex items-center justify-between flex-shrink-0">
               <div className={`flex items-center gap-16 pb-px overflow-x-auto select-none ${scrollbarHideClass}`}>
                 {(['My', 'Completed'] as const).map(tab => (
                   <button key={tab} onClick={() => setActiveTab(tab)}
-                    className={`pb-2.5 text-[11px] font-semibold whitespace-nowrap transition-colors relative cursor-pointer ${activeTab === tab ? 'text-[#4f46e5]' : 'text-slate-500 hover:text-slate-800'}`}>
+                    className={`pb-2.5 text-[12px] font-semibold whitespace-nowrap transition-colors relative cursor-pointer ${activeTab === tab ? 'text-[#613AF5]' : 'text-slate-500 hover:text-slate-800'}`}>
                     {tab === 'My' ? 'My Batches' : 'Completed Batches'}
-                    {activeTab === tab && <div className="absolute bottom-0 left-0 right-0 h-[2.5px] bg-[#4f46e5] rounded-t-full shadow-[0_-1px_4px_rgba(79,70,229,0.3)]" />}
+                    {activeTab === tab && <div className="absolute bottom-0 left-0 right-0 h-[2.5px] bg-[#613AF5] rounded-t-full shadow-[0_-1px_4px_rgba(97,58,245,0.3)]" />}
                   </button>
                 ))}
               </div>
               <button onClick={handleExportExcel}
-                className="flex items-center gap-0.5 bg-white border border-slate-200 hover:border-slate-300 rounded-lg py-1 px-2.5 text-[8.5px] font-semibold text-slate-700 shadow-xs transition-all cursor-pointer mb-1.5">
-                <Download className="h-2.5 w-2.5 text-slate-400" /><span>Export Schedule</span>
+                className="flex items-center gap-1 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg py-1 px-2.5 text-[11px] font-semibold text-[#613AF5] shadow-xs transition-all cursor-pointer mb-1.5">
+                <Download className="h-3 w-3 text-[#613AF5]" /><span>Export Schedule</span>
               </button>
             </div>
 
             {loading ? (
               <div className="flex-1 flex items-center justify-center">
-                <Loader2 className="h-6 w-6 animate-spin text-indigo-400" />
+                <Loader2 className="h-6 w-6 animate-spin text-violet-500" />
               </div>
             ) : (
               <div className={`overflow-x-auto overflow-y-auto flex-1 ${scrollbarHideClass}`}>
                 <table className="min-w-full border-collapse text-left">
-                  <thead className="sticky top-0 bg-slate-50 z-10 border-b border-slate-100">
-                    <tr className="text-[8.5px] font-black text-slate-400 uppercase tracking-wider">
-                      <th className="py-3 px-3.5 font-extrabold whitespace-nowrap">Batch & Course</th>
-                      <th className="py-3 px-3.5 font-extrabold whitespace-nowrap">Schedule</th>
-                      <th className="py-3 px-3.5 font-extrabold whitespace-nowrap">Duration</th>
-                      <th className="py-3 px-3.5 font-extrabold whitespace-nowrap">Instructor</th>
-                      <th className="py-3 px-3.5 font-extrabold whitespace-nowrap">Next Class</th>
+                  <thead className="sticky top-0 bg-[#F8FAFC] z-10 border-b border-slate-200">
+                    <tr className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">
+                      <th className="py-2.5 px-3.5 font-semibold whitespace-nowrap">Batch &amp; Course</th>
+                      <th className="py-2.5 px-3.5 font-semibold whitespace-nowrap">Schedule</th>
+                      <th className="py-2.5 px-3.5 font-semibold whitespace-nowrap">Duration</th>
+                      <th className="py-2.5 px-3.5 font-semibold whitespace-nowrap">Instructor</th>
+                      <th className="py-2.5 px-3.5 font-semibold whitespace-nowrap">Next Class</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-[8.5px]">

@@ -24,63 +24,6 @@ import {
   X
 } from 'lucide-react';
 
-const LOCAL_STORAGE_KEY = 'educrm_support_tickets_v3';
-
-const DEFAULT_SUPER_ADMIN_TICKETS = [
-  {
-    id: '#TKT-842',
-    subject: 'Unable to download Course Certificate PDF',
-    desc: 'When I click download certificate for Data Science, it shows a network timeout. Please assist.',
-    requester: 'Ramesh Sharma',
-    institute: 'Main Campus',
-    category: 'Certificates',
-    priority: 'High',
-    status: 'Open',
-    updatedDate: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
-    updatedTime: new Date().toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" }),
-    avatar: 'RS'
-  },
-  {
-    id: '#TKT-841',
-    subject: 'Fee Installment Receipt Verification',
-    desc: 'Paid first installment via UPI. Requesting official receipt update on portal.',
-    requester: 'Ramesh Sharma',
-    institute: 'Main Campus',
-    category: 'Payments',
-    priority: 'Medium',
-    status: 'In Progress',
-    updatedDate: new Date(Date.now() - 86400000).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
-    updatedTime: '02:15 PM',
-    avatar: 'RS'
-  },
-  {
-    id: '#TKT-840',
-    subject: 'Assessment Link Access Issue',
-    desc: 'Assessment quiz module 3 was locked past due date. Need extension.',
-    requester: 'Anjali Verma',
-    institute: 'North Branch',
-    category: 'Exams & Results',
-    priority: 'Low',
-    status: 'Resolved',
-    updatedDate: new Date(Date.now() - 86400000 * 3).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
-    updatedTime: '11:00 AM',
-    avatar: 'AV'
-  },
-  {
-    id: '#TKT-839',
-    subject: 'Update Registered Contact Phone Number',
-    desc: 'Need to change phone number to +91 9876543210 for SMS notifications.',
-    requester: 'Rahul Das',
-    institute: 'Main Campus',
-    category: 'Profile',
-    priority: 'Low',
-    status: 'Closed',
-    updatedDate: new Date(Date.now() - 86400000 * 6).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
-    updatedTime: '05:30 PM',
-    avatar: 'RD'
-  }
-];
-
 // Ticket detail modal
 function TicketDetailModal({ ticket, onClose }: { ticket: any; onClose: () => void }) {
   useEffect(() => {
@@ -187,37 +130,6 @@ export default function SupportTicketsPage() {
   const [menuCoords, setMenuCoords] = useState<{ top: number; left: number } | null>(null);
   const [mounted, setMounted] = useState(false);
 
-  const loadLocalTickets = () => {
-    try {
-      const stored = localStorage.getItem(LOCAL_STORAGE_KEY);
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed.map((item: any) => {
-            const req = item.requester_name || item.requester || 'Ramesh Sharma';
-            const initials = req.split(' ').map((n: string) => n[0]).join('').substring(0, 2).toUpperCase() || 'RS';
-            return {
-              id: item.ticket_number || item.id || '#TKT-000',
-              subject: item.subject || 'No Subject',
-              desc: item.description || item.desc || '',
-              requester: req,
-              institute: item.institute_name || item.institute || 'Main Campus',
-              category: item.category || 'Support',
-              priority: item.priority || 'Medium',
-              status: item.status || 'Open',
-              updatedDate: item.lastUpdated || new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
-              updatedTime: item.lastUpdatedTime || new Date().toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" }),
-              avatar: initials
-            };
-          });
-        }
-      }
-    } catch (e) {
-      console.warn('LocalStorage read error:', e);
-    }
-    return DEFAULT_SUPER_ADMIN_TICKETS;
-  };
-
   const calculateAndSetStats = (ticketArray: any[]) => {
     const total = ticketArray.length;
     const open = ticketArray.filter(t => (t.status || '').toLowerCase() === 'open').length;
@@ -253,69 +165,62 @@ export default function SupportTicketsPage() {
 
   useEffect(() => {
     async function loadTickets() {
-      const localTickets = loadLocalTickets();
-      setTickets(localTickets);
-      calculateAndSetStats(localTickets);
-
       try {
         const { data, error } = await supabase
           .from("support_tickets")
           .select("*")
           .order("created_at", { ascending: false });
 
-        if (!error && data && data.length > 0) {
-          const dbFormatted = data.map((item: any) => {
-            const dateObj = new Date(item.created_at || item.updated_at || Date.now());
-            const dateStr = dateObj.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-            const timeStr = dateObj.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" });
-
-            const requesterName = item.requester_name || item.requester || "Ramesh Sharma";
-            const avatarInitials = requesterName.split(' ').map((n: string) => n[0]).join('').substring(0, 2).toUpperCase() || "RS";
-
-            return {
-              id: item.ticket_number || `#TK-${item.id}`,
-              subject: item.subject || "No Subject",
-              desc: item.description || "",
-              requester: requesterName,
-              institute: item.institute_name || item.institute || "Main Campus",
-              category: item.category || "Technical Issue",
-              priority: item.priority || "Medium",
-              status: item.status || "Open",
-              updatedDate: dateStr,
-              updatedTime: timeStr,
-              avatar: avatarInitials
-            };
-          });
-
-          const mergedMap = new Map<string, any>();
-          localTickets.forEach(t => mergedMap.set(t.id, t));
-          dbFormatted.forEach(t => mergedMap.set(t.id, t));
-          const mergedList = Array.from(mergedMap.values());
-
-          setTickets(mergedList);
-          calculateAndSetStats(mergedList);
+        if (error || !data) {
+          setTickets([]);
+          calculateAndSetStats([]);
+          return;
         }
+
+        const dbFormatted = data.map((item: any, idx: number) => {
+          const dateObj = new Date(item.created_at || item.updated_at || Date.now());
+          const dateStr = dateObj.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+          const timeStr = dateObj.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" });
+
+          const requesterName = item.requester_name || item.requester || item.user_name || "User";
+          const avatarInitials = requesterName.split(' ').map((n: string) => n[0]).join('').substring(0, 2).toUpperCase() || "US";
+
+          return {
+            id: item.ticket_number || `#TK-${item.id || idx + 1}`,
+            subject: item.subject || "No Subject",
+            desc: item.description || "",
+            requester: requesterName,
+            institute: item.institute_name || item.institute || "-",
+            category: item.category || "General Issue",
+            priority: item.priority || "Medium",
+            status: item.status || "Open",
+            updatedDate: dateStr,
+            updatedTime: timeStr,
+            avatar: avatarInitials
+          };
+        });
+
+        setTickets(dbFormatted);
+        calculateAndSetStats(dbFormatted);
       } catch (err) {
         console.warn("Error loading support tickets from Supabase:", err);
+        setTickets([]);
+        calculateAndSetStats([]);
       }
     }
 
     loadTickets();
 
-    try {
-      const channel = supabase
-        .channel("support-tickets-page-realtime")
-        .on("postgres_changes", { event: "*", schema: "public", table: "support_tickets" }, () => {
-          loadTickets();
-        })
-        .subscribe();
+    const channel = supabase
+      .channel("support-tickets-realtime")
+      .on("postgres_changes", { event: "*", schema: "public", table: "support_tickets" }, () => {
+        loadTickets();
+      })
+      .subscribe();
 
-      return () => {
-        supabase.removeChannel(channel);
-      };
-    } catch (e) {
-      // Optional realtime subscription
-    }
+    return () => {
+      supabase.removeChannel(channel);
+    };
   }, []);
 
   const getAvatarColors = (initials: string) => {

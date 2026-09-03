@@ -20,7 +20,7 @@ import {
 import { FaWhatsapp } from "react-icons/fa";
 import { cn } from "@/lib/utils/cn";
 import { supabase } from "@/lib/supabase";
-import { getMyLeads, updateLeadStatus, scheduleFollowUp } from "@/app/telecaller/actions";
+import { getMyLeads, updateLeadStatus, scheduleFollowUp, importLeadsAction } from "@/app/telecaller/actions";
 import CallModal from "@/components/telecaller/CallModal";
 
 // Inlined CSV Exporter utility
@@ -111,17 +111,63 @@ export default function MyLeadsPage() {
   };
 
   const handleImport = () => {
-    // Create hidden file input to allow selecting CSV
     const fileInput = document.createElement("input");
     fileInput.type = "file";
     fileInput.accept = ".csv";
-    fileInput.onchange = (e: any) => {
+    fileInput.onchange = async (e: any) => {
       const file = e.target?.files?.[0];
       if (file) {
-        triggerToast(`Importing leads from ${file.name}...`);
-        setTimeout(() => {
-          triggerToast(`Successfully processed ${file.name}`);
-        }, 1500);
+        try {
+          triggerToast(`Processing ${file.name}...`);
+          const reader = new FileReader();
+          reader.onload = async (event: any) => {
+            const csvText = event.target.result;
+            const lines = csvText.split("\n").map((line: string) => line.trim()).filter((line: string) => line.length > 0);
+            if (lines.length <= 1) {
+              triggerToast("CSV file is empty or has no header row.");
+              return;
+            }
+
+            const header = lines[0].split(",").map((h: string) => h.replace(/^"(.*)"$/, "$1").toLowerCase().trim());
+            const parsedLeads = [];
+
+            for (let i = 1; i < lines.length; i++) {
+              const row = lines[i].split(",").map((cell: string) => cell.replace(/^"(.*)"$/, "$1").trim());
+              if (row.length === 0 || !row[0]) continue;
+
+              const nameIdx = header.findIndex((h: string) => h.includes("name"));
+              const phoneIdx = header.findIndex((h: string) => h.includes("phone") || h.includes("mobile") || h.includes("contact"));
+              const emailIdx = header.findIndex((h: string) => h.includes("email"));
+              const courseIdx = header.findIndex((h: string) => h.includes("course"));
+              const sourceIdx = header.findIndex((h: string) => h.includes("source"));
+
+              const leadObj = {
+                name: nameIdx !== -1 ? row[nameIdx] : row[0],
+                phone: phoneIdx !== -1 ? row[phoneIdx] : row[1] || "",
+                email: emailIdx !== -1 ? row[emailIdx] : "",
+                course: courseIdx !== -1 ? row[courseIdx] : "General Inquiry",
+                source: sourceIdx !== -1 ? row[sourceIdx] : "CSV Import",
+              };
+              parsedLeads.push(leadObj);
+            }
+
+            if (parsedLeads.length === 0) {
+              triggerToast("No valid lead records found in CSV.");
+              return;
+            }
+
+            const res = await importLeadsAction(parsedLeads);
+            if (res.success) {
+              triggerToast(`Successfully imported ${res.count} leads into database!`);
+              fetchLeads();
+            } else {
+              triggerToast(`Import failed: ${res.error}`);
+            }
+          };
+          reader.readAsText(file);
+        } catch (err: any) {
+          triggerToast(`Failed to parse CSV: ${err.message}`);
+        }
       }
     };
     fileInput.click();

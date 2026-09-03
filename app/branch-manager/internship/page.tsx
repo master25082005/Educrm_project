@@ -31,7 +31,9 @@ export default function InternshipPage() {
     setLoading(true);
     try {
       const { data, error } = await supabase.from("internships").select("*").order("created_at", { ascending: false });
-      if (error) console.warn("Fetch internships notice:", error);
+      if (error) {
+        console.error("Error fetching internships:", error.message || error);
+      }
       if (data && data.length > 0) {
         setInternships(data.map((i: any) => ({
           id: i.id || `INT-${i.id}`,
@@ -44,19 +46,11 @@ export default function InternshipPage() {
           status: i.status || "Active"
         })));
       } else {
-        setInternships([
-          { id: "INT-101", companyName: "TechCorp Solutions", role: "Frontend Developer Intern", type: "Remote", stipend: "₹ 15,000 / month", duration: "3 Months", eligibleStudents: 25, status: "Active" },
-          { id: "INT-102", companyName: "DataMetrics Inc", role: "Data Science Analyst Intern", type: "Hybrid", stipend: "₹ 18,000 / month", duration: "6 Months", eligibleStudents: 15, status: "Active" },
-          { id: "INT-103", companyName: "CreativeUI Labs", role: "UI/UX Designer Intern", type: "On-site", stipend: "₹ 12,000 / month", duration: "2 Months", eligibleStudents: 20, status: "Completed" }
-        ]);
+        setInternships([]);
       }
-    } catch (err) {
-      console.warn("Fetch error:", err);
-      setInternships([
-        { id: "INT-101", companyName: "TechCorp Solutions", role: "Frontend Developer Intern", type: "Remote", stipend: "₹ 15,000 / month", duration: "3 Months", eligibleStudents: 25, status: "Active" },
-        { id: "INT-102", companyName: "DataMetrics Inc", role: "Data Science Analyst Intern", type: "Hybrid", stipend: "₹ 18,000 / month", duration: "6 Months", eligibleStudents: 15, status: "Active" },
-        { id: "INT-103", companyName: "CreativeUI Labs", role: "UI/UX Designer Intern", type: "On-site", stipend: "₹ 12,000 / month", duration: "2 Months", eligibleStudents: 20, status: "Completed" }
-      ]);
+    } catch (err: any) {
+      console.error("Fetch internships exception:", err?.message || err);
+      setInternships([]);
     } finally {
       setLoading(false);
     }

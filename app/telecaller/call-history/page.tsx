@@ -10,6 +10,7 @@ import {
   XCircle,
 } from "lucide-react";
 import Link from "next/link";
+import EduSelect from "@/components/ui/EduSelect";
 import { cn } from "@/lib/utils/cn";
 import { supabase } from "@/lib/supabase";
 import { getCallHistory } from "@/app/telecaller/actions";
@@ -140,26 +141,35 @@ export default function CallLogPage() {
   return (
     <div className="flex flex-col h-auto overflow-y-auto select-none gap-3 sm:gap-4 p-3 sm:p-6 text-left max-w-full relative">
       
-      {/* Toast */}
+      {/* Toast Alert */}
       {toastMessage && (
-        <div className="fixed bottom-5 right-5 bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-2 z-50 animate-in slide-in-from-bottom-5 duration-200">
+        <div className="fixed bottom-5 right-5 z-50 bg-slate-900 text-white text-[11px] font-bold px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-2 animate-in slide-in-from-bottom-5 duration-200">
           <CheckCircle className="w-4 h-4 text-emerald-450" />
-          <span className="text-[11px] font-bold">{toastMessage}</span>
+          <span>{toastMessage}</span>
         </div>
       )}
 
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
-        <div>
-          <div className="flex items-center gap-1 text-[9px] font-bold text-slate-400 mb-1">
-            <Link href="/telecaller/dashboard" className="hover:text-slate-600 transition-colors">Dashboard</Link>
-            <span>&gt;</span>
-            <span className="text-slate-500">Call History</span>
-          </div>
-          <h2 className="text-xl font-black text-slate-900 leading-tight">Call Log</h2>
-          <p className="text-xs text-slate-400 mt-1 font-medium">View and analyze all your call activities in one place.</p>
+      {/* ── 1. Page Header ────────────────────────────────────────────── */}
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 py-1 text-left">
+        <div className="flex-1 min-w-0">
+          <nav aria-label="Breadcrumb" className="flex items-center gap-1 mb-1.5 flex-wrap">
+            <div className="flex items-center text-[10px] font-bold">
+              <Link href="/telecaller/dashboard" className="text-[#613AF5] hover:text-[#4f2de8] transition-colors">
+                Dashboard
+              </Link>
+            </div>
+            <span className="text-[10px] font-bold text-slate-400 mx-0.5">&gt;</span>
+            <span className="text-[10px] font-bold text-[#64748B]">Call History</span>
+          </nav>
+          <h1 className="text-[20px] font-black text-[#07104d] tracking-tight leading-none">
+            Call Log
+          </h1>
+          <p className="text-[12px] font-semibold text-[#64748B] mt-1.5">
+            View and analyze all your call activities in one place.
+          </p>
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
+
+        <div className="flex items-center gap-2 self-end md:self-center">
           {error && (
             <span className="text-[10px] text-rose-500 font-bold bg-rose-50 px-2 py-1 rounded-lg">
               {error}
@@ -168,9 +178,10 @@ export default function CallLogPage() {
           {loading && (
             <div className="animate-spin rounded-full h-4 w-4 border-2 border-slate-350 border-t-[#4F46E5]"></div>
           )}
-          <button 
+          <button
+            type="button"
             onClick={handleExport}
-            className="flex items-center gap-1.5 px-4 py-1.5 bg-[#4F46E5] hover:bg-[#4338CA] text-white rounded-full text-[10px] font-bold transition-all shadow-md shadow-indigo-600/10 cursor-pointer"
+            className="flex items-center gap-1.5 px-4 py-2 bg-[#613AF5] hover:bg-[#4f2de8] text-white rounded-xl text-xs font-semibold transition-all shadow-xs hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
             <span>Export Call Log</span>
@@ -204,31 +215,29 @@ export default function CallLogPage() {
         ))}
       </div>
 
-      {/* Table + Side panels */}
+      {/* Table + Filter Column */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 flex-1">
-        {/* Table Column */}
         <div className="lg:col-span-12 bg-white border border-slate-200/80 rounded-xl sm:rounded-2xl shadow-sm/5 overflow-hidden flex flex-col justify-between">
           <div>
             {/* Filter Bar */}
             <div className="p-4 border-b border-slate-100 flex items-center justify-between">
-              <div className="flex flex-wrap items-center gap-1">
-                {["All Calls", "Interested", "Not interested"].map((t) => (
-                  <button
-                    key={t}
-                    onClick={() => {
-                      setActiveTab(t);
-                      setPage(1);
-                    }}
-                    className={cn(
-                      "px-3 py-1.5 text-[11px] font-bold rounded-lg transition-colors cursor-pointer",
-                      activeTab === t
-                        ? "bg-slate-100 text-slate-900"
-                        : "text-slate-500 hover:text-slate-800"
-                    )}
-                  >
-                    {t}
-                  </button>
-                ))}
+              <div className="w-48">
+                <EduSelect
+                  value={activeTab}
+                  onChange={(val) => {
+                    setActiveTab(val);
+                    setPage(1);
+                  }}
+                  options={[
+                    { value: "All Calls", label: "All Calls" },
+                    { value: "Interested", label: "Interested" },
+                    { value: "Not interested", label: "Not interested" }
+                  ]}
+                  size="sm"
+                />
+              </div>
+              <div className="flex-shrink-0 bg-violet-50 text-[#613AF5] border border-[#613AF5]/20 rounded-lg px-3 h-9 flex items-center justify-center font-semibold text-xs">
+                {filtered.length} Logs
               </div>
             </div>
 
@@ -310,7 +319,7 @@ export default function CallLogPage() {
                       className={cn(
                         "w-6 h-6 rounded-lg text-[10px] flex items-center justify-center transition-colors border",
                         page === pNum
-                          ? "bg-[#4F46E5] text-white border-[#4F46E5]"
+                          ? "bg-[#613AF5] text-white border-[#613AF5]"
                           : "text-slate-500 hover:bg-slate-50 bg-white border-slate-200"
                       )}
                     >

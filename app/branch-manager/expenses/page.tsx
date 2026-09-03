@@ -35,7 +35,9 @@ export default function ExpensesPage() {
     setLoading(true);
     try {
       const { data, error } = await supabase.from("expenses").select("*").order("created_at", { ascending: false });
-      if (error) console.warn("Fetch expenses notice:", error);
+      if (error) {
+        console.error("Error fetching expenses:", error.message || error);
+      }
       if (data && data.length > 0) {
         setExpenses(data.map((e: any) => ({
           id: e.expense_id || e.id || `EXP-${e.id}`,
@@ -48,19 +50,11 @@ export default function ExpensesPage() {
           status: e.status || "Approved"
         })));
       } else {
-        setExpenses([
-          { id: "EXP-101", date: "2026-08-28", name: "Electricity Bill", category: "Utilities", department: "Administration", paidTo: "State Electricity Board", amount: 14500, status: "Approved" },
-          { id: "EXP-102", date: "2026-08-30", name: "High-Speed Broadband", category: "Internet", department: "IT & Labs", paidTo: "Airtel Broadband", amount: 4800, status: "Approved" },
-          { id: "EXP-103", date: "2026-09-01", name: "Fresh Snacks & Coffee", category: "Catering", department: "Staff Welfare", paidTo: "Fresh Bites Cafe", amount: 7500, status: "Pending" }
-        ]);
+        setExpenses([]);
       }
-    } catch (err) {
-      console.warn("Fetch error:", err);
-      setExpenses([
-        { id: "EXP-101", date: "2026-08-28", name: "Electricity Bill", category: "Utilities", department: "Administration", paidTo: "State Electricity Board", amount: 14500, status: "Approved" },
-        { id: "EXP-102", date: "2026-08-30", name: "High-Speed Broadband", category: "Internet", department: "IT & Labs", paidTo: "Airtel Broadband", amount: 4800, status: "Approved" },
-        { id: "EXP-103", date: "2026-09-01", name: "Fresh Snacks & Coffee", category: "Catering", department: "Staff Welfare", paidTo: "Fresh Bites Cafe", amount: 7500, status: "Pending" }
-      ]);
+    } catch (err: any) {
+      console.error("Fetch expenses exception:", err?.message || err);
+      setExpenses([]);
     } finally {
       setLoading(false);
     }

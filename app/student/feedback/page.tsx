@@ -293,56 +293,48 @@ export default function FeedbackPage() {
   return (
     <div className="px-4 pt-4 pb-8 md:px-6 md:pt-4 md:pb-12 bg-[#f8fafc] flex-1 flex flex-col space-y-1.5 font-sans">
       {/* Breadcrumbs */}
-      <div className="flex items-center gap-1 text-[10px] text-slate-500 font-semibold select-none flex-shrink-0 mb-3">
-        <Link href="/student/dashboard" className="flex items-center gap-1 hover:text-indigo-600 transition-colors">
-          <Home className="h-2.5 w-2.5 text-slate-400" />
-          <span>Dashboard</span>
+      <div className="flex items-center gap-1 text-[10px] text-slate-500 font-bold select-none flex-shrink-0 mb-3">
+        <Link href="/student/dashboard" className="text-[#613AF5] hover:text-[#4f2de8] transition-colors">
+          Dashboard
         </Link>
-        <ChevronRight className="h-2 w-2 text-slate-300" />
+        <ChevronRight className="w-3 h-3 text-[#94A3B8] mx-0.5" />
         {view === 'new' ? (
           <>
-            <button onClick={() => setView('list')} className="hover:text-indigo-600 transition-colors cursor-pointer font-semibold bg-transparent border-0 p-0">
+            <button onClick={() => setView('list')} className="text-[#613AF5] hover:text-[#4f2de8] transition-colors cursor-pointer font-bold bg-transparent border-0 p-0">
               Feedback
             </button>
-            <ChevronRight className="h-2 w-2 text-slate-300" />
-            <span className="text-indigo-600 font-bold">New Feedback</span>
+            <ChevronRight className="w-3 h-3 text-[#94A3B8] mx-0.5" />
+            <span className="text-[10px] font-bold text-[#64748B]">New Feedback</span>
           </>
         ) : (
-          <span className="text-indigo-600 font-bold">Feedback</span>
+          <span className="text-[10px] font-bold text-[#64748B]">Feedback</span>
         )}
       </div>
 
       {/* Page Header */}
       <div className="flex items-center justify-between w-full flex-shrink-0 mb-4">
         <div>
-          <div className="flex items-center gap-1.5">
-            <h1 className="text-sm font-black text-slate-800 tracking-tight leading-tight">
-              {view === 'new' ? 'New Feedback' : 'Feedback'}
-            </h1>
-            {view === 'new' ? (
-              <MessageSquare className="h-3.5 w-3.5 text-indigo-500 fill-indigo-100" />
-            ) : (
-              <Star className="h-3.5 w-3.5 text-indigo-500 fill-indigo-100" />
-            )}
-          </div>
-          <p className="text-[10px] text-slate-500 font-medium mt-0.5">
+          <h1 className="text-[20px] font-black text-[#07104d] tracking-tight leading-none">
+            {view === 'new' ? 'New Feedback' : 'Feedback'}
+          </h1>
+          <p className="text-[12px] font-semibold text-[#64748B] mt-1.5">
             Share your feedback and help us improve your learning experience.
           </p>
         </div>
         {view === 'list' ? (
           <button
             onClick={() => setView('new')}
-            className="flex items-center gap-1 bg-[#4f46e5] hover:bg-[#4338ca] text-white rounded-lg py-1.5 px-3 text-[10px] font-semibold shadow-xs transition-all cursor-pointer border-0"
+            className="h-10 px-4 bg-[#613AF5] hover:bg-[#4f2de8] text-white rounded-xl text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer shadow-sm hover:shadow-md transition-all border-0"
           >
-            <Plus className="h-3.5 w-3.5" />
+            <Plus className="w-4 h-4" />
             <span>Give New Feedback</span>
           </button>
         ) : (
           <button
             onClick={() => setView('list')}
-            className="flex items-center gap-1 bg-white border border-[#e0e7ff] text-[#4f46e5] hover:bg-[#eff2ff] rounded-lg py-1.5 px-3 text-[10px] font-semibold shadow-xs transition-all cursor-pointer"
+            className="h-10 px-4 bg-white border border-slate-200 hover:bg-slate-50 text-[#613AF5] rounded-xl text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer shadow-sm transition-all"
           >
-            <ArrowLeft className="h-3 w-3" />
+            <ArrowLeft className="w-4 h-4" />
             <span>Back to Feedback</span>
           </button>
         )}
@@ -364,60 +356,56 @@ export default function FeedbackPage() {
       {view === 'list' ? (
         <>
           {/* Metrics Row */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 flex-shrink-0 mb-1.5">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 flex-shrink-0 mb-2.5">
             {/* Total Feedback */}
-            <div className="bg-white border border-slate-200/60 rounded-xl py-3 px-3.5 shadow-sm flex items-center gap-3.5 transition-all duration-300 hover:shadow-md hover:scale-[1.02] hover:border-indigo-200 cursor-pointer group">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-indigo-600 border border-indigo-100 group-hover:scale-110 group-hover:rotate-3 transition-transform duration-300">
-                <MessageSquare className="h-4.5 w-4.5" />
+            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md cursor-pointer">
+              <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 flex-shrink-0">
+                <MessageSquare className="w-4.5 h-4.5" />
               </div>
-              <div className="flex flex-col justify-center min-w-0 gap-0.5">
-                <span className="text-[9px] text-slate-500 font-medium truncate leading-tight">Total Feedback</span>
-                <span className="text-[11px] font-black text-slate-800 leading-tight">{stats.total}</span>
-                <span className="text-[8px] font-semibold text-slate-400 truncate leading-tight">All Time</span>
+              <div>
+                <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.total}</span>
+                <span className="text-[12px] font-semibold text-slate-500 block">Total Feedback</span>
               </div>
             </div>
 
             {/* Submitted */}
-            <div className="bg-white border border-slate-200/60 rounded-xl py-3 px-3.5 shadow-sm flex items-center gap-3.5 transition-all duration-300 hover:shadow-md hover:scale-[1.02] hover:border-emerald-200 cursor-pointer group">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 border border-emerald-100 group-hover:scale-110 group-hover:rotate-3 transition-transform duration-300">
-                <UserCheck className="h-4.5 w-4.5" />
+            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md cursor-pointer">
+              <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0">
+                <UserCheck className="w-4.5 h-4.5" />
               </div>
-              <div className="flex flex-col justify-center min-w-0 gap-0.5">
-                <span className="text-[9px] text-slate-500 font-medium truncate leading-tight">Submitted</span>
-                <span className="text-[11px] font-black text-slate-800 leading-tight">{stats.submitted}</span>
-                <span className="text-[8px] font-semibold text-slate-400 truncate leading-tight">Responses</span>
+              <div>
+                <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.submitted}</span>
+                <span className="text-[12px] font-semibold text-slate-500 block">Submitted</span>
               </div>
             </div>
 
             {/* Under Review */}
-            <div className="bg-white border border-slate-200/60 rounded-xl py-3 px-3.5 shadow-sm flex items-center gap-3.5 transition-all duration-300 hover:shadow-md hover:scale-[1.02] hover:border-amber-200 cursor-pointer group">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-amber-50 text-amber-600 border border-amber-100 group-hover:scale-110 group-hover:rotate-3 transition-transform duration-300">
-                <Clock className="h-4.5 w-4.5" />
+            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-amber-300 hover:shadow-md cursor-pointer">
+              <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100/60 flex-shrink-0">
+                <Clock className="w-4.5 h-4.5" />
               </div>
-              <div className="flex flex-col justify-center min-w-0 gap-0.5">
-                <span className="text-[9px] text-slate-500 font-medium truncate leading-tight">Under Review</span>
-                <span className="text-[11px] font-black text-slate-800 leading-tight">{stats.underReview}</span>
-                <span className="text-[8px] font-semibold text-slate-400 truncate leading-tight">Responses</span>
+              <div>
+                <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.underReview}</span>
+                <span className="text-[12px] font-semibold text-slate-500 block">Under Review</span>
               </div>
             </div>
 
             {/* Resolved */}
-            <div className="bg-white border border-slate-200/60 rounded-xl py-3 px-3.5 shadow-sm flex items-center gap-3.5 transition-all duration-300 hover:shadow-md hover:scale-[1.02] hover:border-sky-200 cursor-pointer group">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-sky-50 text-sky-600 border border-sky-100 group-hover:scale-110 group-hover:rotate-3 transition-transform duration-300">
-                <CheckCircle2 className="h-4.5 w-4.5" />
+            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-sky-300 hover:shadow-md cursor-pointer">
+              <div className="w-10 h-10 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center border border-sky-100/60 flex-shrink-0">
+                <CheckCircle2 className="w-4.5 h-4.5" />
               </div>
-              <div className="flex flex-col justify-center min-w-0 gap-0.5">
-                <span className="text-[9px] text-slate-500 font-medium truncate leading-tight">Resolved</span>
-                <span className="text-[11px] font-black text-slate-800 leading-tight">{stats.resolved}</span>
-                <span className="text-[8px] font-semibold text-slate-400 truncate leading-tight">Responses</span>
+              <div>
+                <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.resolved}</span>
+                <span className="text-[12px] font-semibold text-slate-500 block">Resolved</span>
               </div>
             </div>
           </div>
 
           {/* Main Split Grid */}
-          <div className="bg-white border border-slate-200/60 rounded-xl flex flex-col h-full overflow-hidden">
+          <div className="bg-white border border-slate-200/80 rounded-2xl flex flex-col h-full overflow-hidden shadow-sm">
             {/* Tabs and Dropdown Filters Row */}
-            <div className="border-b border-slate-100 px-4 pt-3.5 pb-2 sm:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/20">
+            <div className="border-b border-slate-100 px-4 pt-3.5 pb-2 sm:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#F8FAFC]">
               {/* Tabs */}
               <div className="flex items-center gap-16 overflow-x-auto select-none [&::-webkit-scrollbar]:hidden">
                 {(['All', 'Under Review', 'Resolved'] as const).map(tab => {

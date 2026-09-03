@@ -27,15 +27,25 @@ export default function WhatsAppPage() {
   };
   return (
     <div className="flex flex-col min-h-[80vh] select-none gap-4 p-3 sm:p-6 text-left max-w-full relative bg-gradient-to-b from-white to-slate-50">
-      {/* Breadcrumbs Header */}
-      <div>
-        <div className="flex items-center gap-1 text-[9px] font-bold text-slate-400 mb-1">
-          <Link href="/telecaller/dashboard" className="hover:text-slate-600 transition-colors">Dashboard</Link>
-          <span>&gt;</span>
-          <span className="text-slate-500">WhatsApp</span>
+      {/* ── 1. Page Header ────────────────────────────────────────────── */}
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 py-1 text-left">
+        <div className="flex-1 min-w-0">
+          <nav aria-label="Breadcrumb" className="flex items-center gap-1 mb-1.5 flex-wrap">
+            <div className="flex items-center text-[10px] font-bold">
+              <Link href="/telecaller/dashboard" className="text-[#613AF5] hover:text-[#4f2de8] transition-colors">
+                Dashboard
+              </Link>
+            </div>
+            <span className="text-[10px] font-bold text-slate-400 mx-0.5">&gt;</span>
+            <span className="text-[10px] font-bold text-[#64748B]">WhatsApp</span>
+          </nav>
+          <h1 className="text-[20px] font-black text-[#07104d] tracking-tight leading-none">
+            WhatsApp Web Workspace
+          </h1>
+          <p className="text-[12px] font-semibold text-[#64748B] mt-1.5">
+            Connect with leads using the official WhatsApp Web application.
+          </p>
         </div>
-        <h2 className="text-xl font-black text-slate-900 leading-tight">WhatsApp Web Workspace</h2>
-        <p className="text-xs text-slate-400 mt-1 font-medium">Connect with leads using the official WhatsApp Web application.</p>
       </div>
 
       {/* Toast Alert */}

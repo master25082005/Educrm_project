@@ -44,8 +44,8 @@ export async function getTelecallerDashboardStats(dateRange?: { from: string; to
     // 1. Fetch leads assigned to this telecaller
     const { data: myLeads, error: leadsErr } = await supabase
       .from("leads")
-      .select("id, status, created_at, last_contact")
-      .eq("assigned_telecaller_id", user.id);
+      .select("id, status, created_at, last_contact, counsellor, assigned_telecaller_id")
+      .or(`assigned_telecaller_id.eq.${user.id},and(assigned_telecaller_id.is.null,counsellor.eq."${user.name}")`);
 
     if (leadsErr) throw new Error(`Leads query error: ${leadsErr.message}`);
 
@@ -453,8 +453,8 @@ export async function getCallQueue() {
     // Fetch active leads assigned to this telecaller (exclude terminal statuses 'Converted' and 'Not interested')
     const { data: myLeads, error: leadsErr } = await supabase
       .from("leads")
-      .select("id, name, phone, email, course, status, created_at")
-      .eq("assigned_telecaller_id", user.id)
+      .select("id, name, phone, email, course, status, created_at, counsellor, assigned_telecaller_id")
+      .or(`assigned_telecaller_id.eq.${user.id},and(assigned_telecaller_id.is.null,counsellor.eq."${user.name}")`)
       .not("status", "in", '("Converted","Not interested")');
 
     if (leadsErr) throw new Error(`Error fetching leads for call queue: ${leadsErr.message}`);
@@ -1128,6 +1128,50 @@ export async function logCommunicationAction(input: {
     return {
       success: false,
       error: err.message || "Failed to log communication",
+    };
+  }
+}
+
+/**
+ * 12. Import Leads Action
+ * Parses and inserts array of lead records from CSV file directly into Supabase 'leads' table
+ * assigned strictly to the authenticated telecaller.
+ */
+export async function importLeadsAction(leadsData: Array<{ name: string; phone?: string; email?: string; course?: string; source?: string }>) {
+  try {
+    if (!Array.isArray(leadsData) || leadsData.length === 0) {
+      throw new Error("No valid lead data provided for import.");
+    }
+
+    const { supabase, user } = await getAuthenticatedTelecaller();
+
+    const recordsToInsert = leadsData.map(item => ({
+      name: item.name || "Imported Lead",
+      phone: item.phone || "",
+      email: item.email || null,
+      course: item.course || "General Inquiry",
+      source: item.source || "CSV Import",
+      status: "New Leads",
+      assigned_telecaller_id: user.id,
+      counsellor: user.name,
+      created_at: new Date().toISOString(),
+    }));
+
+    const { data: inserted, error } = await supabase
+      .from("leads")
+      .insert(recordsToInsert)
+      .select();
+
+    if (error) throw new Error(`Database error importing leads: ${error.message}`);
+
+    return {
+      success: true,
+      count: inserted?.length || 0,
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      error: err.message || "Failed to import leads",
     };
   }
 }

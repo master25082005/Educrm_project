@@ -36,7 +36,9 @@ export default function FeeCollectionPage() {
     setLoading(true);
     try {
       const { data, error } = await supabase.from("fee_collections").select("*").order("created_at", { ascending: false });
-      if (error) console.warn("Fetch fee collections notice:", error);
+      if (error) {
+        console.error("Error fetching fee collections:", error.message || error);
+      }
       if (data && data.length > 0) {
         setCollections(data.map((fc: any) => ({
           id: fc.id || `RCPT-${fc.id}`,
@@ -50,19 +52,11 @@ export default function FeeCollectionPage() {
           status: fc.status || "Paid"
         })));
       } else {
-        setCollections([
-          { id: "RCPT-101", studentName: "Rohan Gupta", studentId: "STU-8801", course: "Web Development", invoiceNo: "INV-2026-001", mode: "UPI", amount: 25000, date: "2026-08-25", status: "Paid" },
-          { id: "RCPT-102", studentName: "Aiswarya S", studentId: "STU-8802", course: "Data Science", invoiceNo: "INV-2026-002", mode: "Bank Transfer", amount: 35000, date: "2026-08-28", status: "Paid" },
-          { id: "RCPT-103", studentName: "Karthik Raja", studentId: "STU-8803", course: "Cyber Security", invoiceNo: "INV-2026-003", mode: "Card", amount: 18000, date: "2026-09-01", status: "Pending" }
-        ]);
+        setCollections([]);
       }
-    } catch (err) {
-      console.warn("Fetch error:", err);
-      setCollections([
-        { id: "RCPT-101", studentName: "Rohan Gupta", studentId: "STU-8801", course: "Web Development", invoiceNo: "INV-2026-001", mode: "UPI", amount: 25000, date: "2026-08-25", status: "Paid" },
-        { id: "RCPT-102", studentName: "Aiswarya S", studentId: "STU-8802", course: "Data Science", invoiceNo: "INV-2026-002", mode: "Bank Transfer", amount: 35000, date: "2026-08-28", status: "Paid" },
-        { id: "RCPT-103", studentName: "Karthik Raja", studentId: "STU-8803", course: "Cyber Security", invoiceNo: "INV-2026-003", mode: "Card", amount: 18000, date: "2026-09-01", status: "Pending" }
-      ]);
+    } catch (err: any) {
+      console.error("Fetch fee collections exception:", err?.message || err);
+      setCollections([]);
     } finally {
       setLoading(false);
     }

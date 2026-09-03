@@ -1,14 +1,19 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import {
   Download,
   TrendingUp,
   CheckCircle,
   Lightbulb,
+  Phone,
+  PhoneCall,
+  UserCheck,
+  Award
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
+import { supabase } from "@/lib/supabase";
 
 // Inlined CSV Exporter utility
 const exportToCSV = (title: string, columns: { header: string; accessor: string }[], data: any[]) => {
@@ -28,17 +33,181 @@ const exportToCSV = (title: string, columns: { header: string; accessor: string 
 
 export default function PerformancePage() {
   const [toast, setToast] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [performanceData, setPerformanceData] = useState<any[]>([]);
+  const [kpis, setKpis] = useState({
+    connectedRate: "0%",
+    avgConversion: "0%",
+    avgCallDuration: "0m 0s",
+    activeTelecallers: 0
+  });
+
+  const [topPerformers, setTopPerformers] = useState<any[]>([]);
+  const [insights, setInsights] = useState<any[]>([]);
 
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(null), 2500);
   };
 
-  const MOCK_PERFORMANCE_DATA = [
-    { name: "Neha Verma", calls: 150, connected: 110, conversion: 20, rate: "13.3%", avgDuration: "2m 15s", followUps: 85, leadsCreated: 42, score: "92%" },
-    { name: "Suresh Kumar", calls: 120, connected: 85, conversion: 15, rate: "12.5%", avgDuration: "2m 45s", followUps: 70, leadsCreated: 30, score: "88%" },
-    { name: "Priya Patel", calls: 180, connected: 135, conversion: 25, rate: "13.9%", avgDuration: "1m 55s", followUps: 110, leadsCreated: 55, score: "95%" },
-  ];
+  const parseDurationSeconds = (durStr: any): number => {
+    if (!durStr) return 0;
+    if (typeof durStr === "number") return durStr;
+    const str = String(durStr).trim();
+    // Check format like "2m 15s" or "45s" or "1h 10m"
+    let totalSec = 0;
+    const minMatch = str.match(/(\d+)\s*m/);
+    const secMatch = str.match(/(\d+)\s*s/);
+    const hrMatch = str.match(/(\d+)\s*h/);
+    if (hrMatch) totalSec += parseInt(hrMatch[1], 10) * 3600;
+    if (minMatch) totalSec += parseInt(minMatch[1], 10) * 60;
+    if (secMatch) totalSec += parseInt(secMatch[1], 10);
+    if (!hrMatch && !minMatch && !secMatch) {
+      const parsedNum = parseInt(str, 10);
+      if (!isNaN(parsedNum)) return parsedNum;
+    }
+    return totalSec;
+  };
+
+  const formatDurationStr = (totalSec: number): string => {
+    if (totalSec <= 0) return "0s";
+    const hrs = Math.floor(totalSec / 3600);
+    const mins = Math.floor((totalSec % 3600) / 60);
+    const secs = Math.floor(totalSec % 60);
+    if (hrs > 0) return `${hrs}h ${mins}m`;
+    if (mins > 0) return `${mins}m ${secs}s`;
+    return `${secs}s`;
+  };
+
+  const fetchPerformance = async () => {
+    setLoading(true);
+    try {
+      const [
+        { data: telecallersData },
+        { data: callsData },
+        { data: leadsData }
+      ] = await Promise.all([
+        supabase.from("telecallers").select("*"),
+        supabase.from("calls").select("*"),
+        supabase.from("leads").select("*")
+      ]);
+
+      const calls = callsData || [];
+      const leads = leadsData || [];
+      const telecallers = telecallersData || [];
+
+      let totalCalls = calls.length;
+      let connectedCalls = calls.filter((c: any) => c.outcome === "Answered" || c.disposition === "Answered").length;
+      let totalConversions = leads.filter((l: any) => l.status === "Converted").length;
+
+      // Calculate total duration across all calls
+      let totalDurationSec = 0;
+      calls.forEach((c: any) => {
+        totalDurationSec += parseDurationSeconds(c.duration);
+      });
+      const avgCallSec = totalCalls > 0 ? totalDurationSec / totalCalls : 0;
+
+      const overallConnRate = totalCalls > 0 ? `${((connectedCalls / totalCalls) * 100).toFixed(1)}%` : "0%";
+      const overallConvRate = leads.length > 0 ? `${((totalConversions / leads.length) * 100).toFixed(1)}%` : "0%";
+
+      if (telecallers.length > 0) {
+        const rows = telecallers.map((t: any) => {
+          const tName = t.name || t.full_name || "Telecaller";
+          const tId = String(t.id);
+
+          // Real calls for this telecaller
+          const agentCalls = calls.filter((c: any) => String(c.telecaller_id) === tId || c.telecaller === tName);
+          const agentCallsCount = agentCalls.length;
+          const agentConnected = agentCalls.filter((c: any) => c.outcome === "Answered" || c.disposition === "Answered").length;
+
+          // Real conversions for this telecaller
+          const agentLeads = leads.filter((l: any) => String(l.assigned_telecaller_id) === tId || l.counsellor === tName);
+          const agentLeadsCount = agentLeads.length;
+          const agentConversions = agentLeads.filter((l: any) => l.status === "Converted").length;
+
+          const ratePct = agentLeadsCount > 0 ? ((agentConversions / agentLeadsCount) * 100).toFixed(1) + "%" : "0.0%";
+          const rateNum = agentLeadsCount > 0 ? (agentConversions / agentLeadsCount) * 100 : 0;
+
+          // Agent duration
+          let agentDurSec = 0;
+          agentCalls.forEach((c: any) => {
+            agentDurSec += parseDurationSeconds(c.duration);
+          });
+          const avgAgentSec = agentCallsCount > 0 ? agentDurSec / agentCallsCount : 0;
+
+          // Score: calculate from conversion rate and connected rate if calls exist, else N/A
+          const scoreVal = agentCallsCount > 0 || agentLeadsCount > 0 
+            ? `${Math.round(rateNum * 0.6 + (agentCallsCount > 0 ? (agentConnected / agentCallsCount) * 40 : 0))}%`
+            : "N/A";
+
+          return {
+            id: tId,
+            name: tName,
+            calls: agentCallsCount,
+            connected: agentConnected,
+            conversion: agentConversions,
+            rate: ratePct,
+            rateNum,
+            avgDuration: formatDurationStr(avgAgentSec),
+            score: scoreVal
+          };
+        });
+
+        setPerformanceData(rows);
+
+        // Derive Top Performers
+        const sortedAgents = [...rows].sort((a, b) => b.rateNum - a.rateNum || b.conversion - a.conversion);
+        const top3 = sortedAgents.slice(0, 3).map((ag, i) => ({
+          name: ag.name,
+          score: ag.rate,
+          rank: `Rank #${i + 1}`
+        }));
+        setTopPerformers(top3);
+
+        // Derive Insights
+        const dynamicInsights: any[] = [];
+        if (sortedAgents.length > 0 && sortedAgents[0].conversion > 0) {
+          dynamicInsights.push({
+            title: `Top Performer: ${sortedAgents[0].name}`,
+            text: `${sortedAgents[0].name} leads the team with ${sortedAgents[0].conversion} conversions (${sortedAgents[0].rate} rate).`
+          });
+        }
+        dynamicInsights.push({
+          title: "Team Call Volume",
+          text: `The team has logged ${totalCalls} total calls with a ${overallConnRate} connected rate.`
+        });
+        setInsights(dynamicInsights);
+
+        setKpis({
+          connectedRate: overallConnRate,
+          avgConversion: overallConvRate,
+          avgCallDuration: formatDurationStr(avgCallSec),
+          activeTelecallers: telecallers.length
+        });
+      } else {
+        setPerformanceData([]);
+        setTopPerformers([]);
+        setInsights([
+          { title: "No Team Data", text: "No telecaller profiles found in system to compute performance metrics." }
+        ]);
+        setKpis({
+          connectedRate: overallConnRate,
+          avgConversion: overallConvRate,
+          avgCallDuration: formatDurationStr(avgCallSec),
+          activeTelecallers: 0
+        });
+      }
+    } catch (err: any) {
+      console.error("Fetch performance exception:", err?.message || err);
+      setPerformanceData([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchPerformance();
+  }, []);
 
   const handleExport = () => {
     const columns = [
@@ -48,11 +217,9 @@ export default function PerformancePage() {
       { header: "Conversion", accessor: "conversion" },
       { header: "Conversion Rate", accessor: "rate" },
       { header: "Avg Duration", accessor: "avgDuration" },
-      { header: "Follow Ups", accessor: "followUps" },
-      { header: "Leads Created", accessor: "leadsCreated" },
       { header: "Score", accessor: "score" },
     ];
-    exportToCSV("Telecaller Performance Summary", columns, MOCK_PERFORMANCE_DATA);
+    exportToCSV("Telecaller Performance Summary", columns, performanceData);
     showToast("Exported performance summary successfully!");
   };
 
@@ -103,10 +270,10 @@ export default function PerformancePage() {
         {/* ── 2. KPI Cards Grid (Transitions directly from Page Header) ─── */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 flex-shrink-0">
           {[
-            { title: "Connected Rate", val: "72%", color: "text-indigo-600 bg-indigo-50", hoverBorder: "hover:border-indigo-500 hover:bg-indigo-50/40 hover:shadow-indigo-500/10 hover:shadow-lg" },
-            { title: "Avg Conversion", val: "13.3%", color: "text-emerald-600 bg-emerald-50", hoverBorder: "hover:border-emerald-500 hover:bg-emerald-50/40 hover:shadow-emerald-500/10 hover:shadow-lg" },
-            { title: "Avg Call Duration", val: "2m 14s", color: "text-amber-600 bg-amber-50", hoverBorder: "hover:border-amber-500 hover:bg-amber-50/40 hover:shadow-amber-500/10 hover:shadow-lg" },
-            { title: "Active Telecallers", val: "3", color: "text-sky-600 bg-sky-50", hoverBorder: "hover:border-sky-500 hover:bg-sky-50/40 hover:shadow-sky-500/10 hover:shadow-lg" },
+            { title: "Connected Rate", val: kpis.connectedRate, color: "text-indigo-600 bg-indigo-50", hoverBorder: "hover:border-indigo-500 hover:bg-indigo-50/40 hover:shadow-indigo-500/10 hover:shadow-lg" },
+            { title: "Avg Conversion", val: kpis.avgConversion, color: "text-emerald-600 bg-emerald-50", hoverBorder: "hover:border-emerald-500 hover:bg-emerald-50/40 hover:shadow-emerald-500/10 hover:shadow-lg" },
+            { title: "Avg Call Duration", val: kpis.avgCallDuration, color: "text-amber-600 bg-amber-50", hoverBorder: "hover:border-amber-500 hover:bg-amber-50/40 hover:shadow-amber-500/10 hover:shadow-lg" },
+            { title: "Active Telecallers", val: kpis.activeTelecallers, color: "text-sky-600 bg-sky-50", hoverBorder: "hover:border-sky-500 hover:bg-sky-50/40 hover:shadow-sky-500/10 hover:shadow-lg" },
           ].map((kpi, idx) => (
             <div key={idx} className={cn("bg-white border border-slate-200/80 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5 flex items-center gap-2.5 sm:gap-3 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 cursor-pointer group", kpi.hoverBorder)}>
               <div className={cn("p-2 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-110", kpi.color)}>
@@ -114,7 +281,7 @@ export default function PerformancePage() {
               </div>
               <div>
                 <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">{kpi.title}</span>
-                <p className="text-xl font-black text-slate-900 mt-0.5 leading-tight">{kpi.val}</p>
+                <p className="text-xl font-black text-slate-900 mt-0.5 leading-tight">{loading ? "..." : kpi.val}</p>
               </div>
             </div>
           ))}
@@ -123,88 +290,13 @@ export default function PerformancePage() {
         {/* ── 3. Main Grid Layout ───────────────────────────────────────── */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6">
 
-          {/* Left Column: Charts & Agent Table (lg:col-span-9) */}
-          <div className="lg:col-span-9 space-y-4 sm:space-y-6">
+          {/* Left Column: Agent Table (lg:col-span-12) */}
+          <div className="lg:col-span-12 space-y-4 sm:space-y-6">
             
-            {/* Charts Grid Row */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6">
-
-              {/* Call Activity Progress */}
-              <div className="bg-white border border-slate-200/80 p-4 rounded-2xl shadow-sm">
-                <span className="text-[12px] font-bold text-slate-900 block mb-3">Call Activity Progress</span>
-                <div className="h-32 flex items-end justify-between gap-3 px-1">
-                  {[
-                    { label: "Mon", val: 120 },
-                    { label: "Tue", val: 150 },
-                    { label: "Wed", val: 140 },
-                    { label: "Thu", val: 180 },
-                    { label: "Fri", val: 110 },
-                  ].map((bar, idx) => {
-                    const barHeight = (bar.val / 200) * 100;
-                    return (
-                      <div key={idx} className="flex flex-col items-center flex-1">
-                        <div className="w-full bg-slate-100 rounded-t-lg h-24 flex items-end overflow-hidden">
-                          <div className="bg-[#613AF5] w-full rounded-t-lg transition-all duration-300" style={{ height: `${barHeight}%` }} />
-                        </div>
-                        <span className="text-[9px] font-bold text-slate-400 mt-2">{bar.label}</span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Pipeline Conversion Funnel */}
-              <div className="bg-white border border-slate-200/80 p-4 rounded-2xl shadow-sm">
-                <span className="text-[12px] font-bold text-slate-900 block mb-3">Pipeline Conversion Funnel</span>
-                <div className="space-y-2.5 text-[10px] font-bold text-slate-500">
-                  {[
-                    { stage: "Leads Contacted", val: "100%" },
-                    { stage: "Qualified Checked", val: "65%" },
-                    { stage: "Final Enrollment", val: "13%" },
-                  ].map((fn, idx) => (
-                    <div key={idx} className="space-y-1">
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-600">{fn.stage}</span>
-                        <span className="text-slate-900 font-bold">{fn.val}</span>
-                      </div>
-                      <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                        <div className="h-full bg-[#613AF5] rounded-full transition-all duration-500" style={{ width: fn.val }} />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Conversion Rate Trend */}
-              <div className="bg-white border border-slate-200/80 p-4 rounded-2xl shadow-sm">
-                <span className="text-[12px] font-bold text-slate-900 block mb-3">Conversion Rate Trend</span>
-                <div className="h-32 flex items-end justify-between gap-3 px-1">
-                  {[
-                    { label: "W1", val: 10 },
-                    { label: "W2", val: 12 },
-                    { label: "W3", val: 13 },
-                    { label: "W4", val: 11 },
-                    { label: "W5", val: 14 },
-                  ].map((bar, idx) => {
-                    const barHeight = (bar.val / 16) * 100;
-                    return (
-                      <div key={idx} className="flex flex-col items-center flex-1">
-                        <div className="w-full bg-slate-100 rounded-t-lg h-24 flex items-end overflow-hidden">
-                          <div className="bg-emerald-500 w-full rounded-t-lg transition-all duration-300" style={{ height: `${barHeight}%` }} />
-                        </div>
-                        <span className="text-[9px] font-bold text-slate-400 mt-2">{bar.label}</span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-            </div>
-
             {/* Agent Performance Table */}
             <div className="bg-white border border-slate-200/80 rounded-2xl shadow-sm overflow-hidden h-auto">
-              <div className="p-4 border-b border-slate-100 bg-white">
-                <span className="text-[12px] font-bold text-slate-900">Agent Performance Table</span>
+              <div className="p-4 border-b border-slate-100 bg-white flex items-center justify-between">
+                <span className="text-[12px] font-bold text-slate-900">Agent Performance Summary</span>
               </div>
               <div className="overflow-x-auto w-full">
                 <table className="w-full text-left border-collapse min-w-[650px]">
@@ -220,21 +312,29 @@ export default function PerformancePage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-xs">
-                    {MOCK_PERFORMANCE_DATA.map((row, idx) => (
-                      <tr key={idx} className="hover:bg-[#F8FAFC] transition-colors duration-150">
-                        <td className="py-3 px-4 font-bold text-slate-800">{row.name}</td>
-                        <td className="py-3 px-4 font-mono font-bold text-slate-700">{row.calls}</td>
-                        <td className="py-3 px-4 text-slate-600 font-medium">{row.connected}</td>
-                        <td className="py-3 px-4 text-slate-600 font-medium">{row.conversion}</td>
-                        <td className="py-3 px-4">
-                          <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono">
-                            {row.rate}
-                          </span>
+                    {performanceData.length > 0 ? (
+                      performanceData.map((row, idx) => (
+                        <tr key={idx} className="hover:bg-[#F8FAFC] transition-colors duration-150">
+                          <td className="py-3 px-4 font-bold text-slate-800">{row.name}</td>
+                          <td className="py-3 px-4 font-mono font-bold text-slate-700">{row.calls}</td>
+                          <td className="py-3 px-4 text-slate-600 font-medium">{row.connected}</td>
+                          <td className="py-3 px-4 text-slate-600 font-medium">{row.conversion}</td>
+                          <td className="py-3 px-4">
+                            <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono">
+                              {row.rate}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-slate-500 font-mono">{row.avgDuration}</td>
+                          <td className="py-3 px-4 text-center font-mono font-black text-[#613AF5]">{row.score}</td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr>
+                        <td colSpan={7} className="py-12 text-center text-xs text-slate-400 font-medium">
+                          No telecaller performance records found in Supabase.
                         </td>
-                        <td className="py-3 px-4 text-slate-500 font-mono">{row.avgDuration}</td>
-                        <td className="py-3 px-4 text-center font-mono font-black text-[#613AF5]">{row.score}</td>
                       </tr>
-                    ))}
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -248,21 +348,23 @@ export default function PerformancePage() {
             <div className="bg-white border border-slate-200/80 p-4 rounded-2xl shadow-sm">
               <span className="text-[12px] font-bold text-slate-900 block mb-3">Top Performers</span>
               <div className="space-y-3">
-                {[
-                  { name: "Priya Patel", score: "95%", rank: "Rank #1" },
-                  { name: "Neha Verma", score: "92%", rank: "Rank #2" },
-                  { name: "Suresh Kumar", score: "88%", rank: "Rank #3" },
-                ].map((performer, idx) => (
-                  <div key={idx} className="flex items-center gap-2.5 py-1 text-left">
-                    <div className="w-8 h-8 rounded-full bg-violet-50 text-[#613AF5] border border-violet-100 flex items-center justify-center flex-shrink-0 font-black text-xs">
-                      {performer.name.charAt(0)}
+                {topPerformers.length > 0 ? (
+                  topPerformers.map((performer, idx) => (
+                    <div key={idx} className="flex items-center gap-2.5 py-1 text-left">
+                      <div className="w-8 h-8 rounded-full bg-violet-50 text-[#613AF5] border border-violet-100 flex items-center justify-center flex-shrink-0 font-black text-xs">
+                        {performer.name.charAt(0)}
+                      </div>
+                      <div>
+                        <span className="text-xs font-bold text-slate-800 block">{performer.name}</span>
+                        <span className="text-[10px] text-slate-400 font-semibold">{performer.rank} • {performer.score}</span>
+                      </div>
                     </div>
-                    <div>
-                      <span className="text-xs font-bold text-slate-800 block">{performer.name}</span>
-                      <span className="text-[10px] text-slate-400 font-semibold">{performer.rank} • {performer.score}</span>
-                    </div>
-                  </div>
-                ))}
+                  ))
+                ) : (
+                  <p className="text-slate-400 text-xs italic font-semibold py-2">
+                    No top performer records available.
+                  </p>
+                )}
               </div>
             </div>
 
@@ -270,17 +372,20 @@ export default function PerformancePage() {
             <div className="bg-white border border-slate-200/80 p-4 rounded-2xl shadow-sm text-left">
               <span className="text-[12px] font-bold text-slate-900 block mb-3">AI Insights</span>
               <div className="space-y-3">
-                {[
-                  { title: "Active Conversion Peak", text: "Team conversion rate improved by 1.2% in the afternoon shifts (2 PM - 5 PM)." },
-                  { title: "WhatsApp follow ups value", text: "Coupling calling with WhatsApp brochures yields a 4x higher enrollment conversion." },
-                ].map((ins, idx) => (
-                  <div key={idx} className="border-l-2 border-[#613AF5] pl-3 py-0.5">
-                    <span className="text-[10px] font-bold text-slate-900 block">{ins.title}</span>
-                    <p className="text-[10px] text-slate-500 leading-relaxed font-semibold mt-1">
-                      {ins.text}
-                    </p>
-                  </div>
-                ))}
+                {insights.length > 0 ? (
+                  insights.map((ins, idx) => (
+                    <div key={idx} className="border-l-2 border-[#613AF5] pl-3 py-0.5">
+                      <span className="text-[10px] font-bold text-slate-900 block">{ins.title}</span>
+                      <p className="text-[10px] text-slate-500 leading-relaxed font-semibold mt-1">
+                        {ins.text}
+                      </p>
+                    </div>
+                  ))
+                ) : (
+                  <p className="text-slate-400 text-xs italic font-semibold py-2">
+                    No performance insights available.
+                  </p>
+                )}
               </div>
             </div>
 

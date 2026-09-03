@@ -119,32 +119,32 @@ export default function AttendancePage() {
     }
 
     const today = new Date();
+    const monthNamesAbbrev = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const monthStr = monthNamesAbbrev[month];
+
     for (let i = 1; i <= totalDays; i++) {
       let status: 'present' | 'absent' | 'noclass' = 'noclass';
       let isToday = false;
       if (year === today.getFullYear() && month === today.getMonth() && i === today.getDate()) {
         isToday = true;
       }
-      if (year === 2025 && month === 4) { // May 2025
-        if ([2, 3, 5, 6, 7, 9, 10, 12, 14, 15, 16].includes(i)) {
-          status = 'present';
-        } else if ([8, 13].includes(i)) {
-          status = 'absent';
-        }
+
+      const dayStr = i < 10 ? `0${i}` : `${i}`;
+      const searchDate1 = `${monthStr} ${dayStr}, ${year}`;
+      const searchDate2 = `${monthStr} ${i}, ${year}`;
+
+      const matchedRec = records.find(r => 
+        r.date === searchDate1 || 
+        r.date === searchDate2 || 
+        (r.date && new Date(r.date).toDateString() === new Date(year, month, i).toDateString())
+      );
+
+      if (matchedRec) {
+        status = matchedRec.status === 'Present' ? 'present' : 'absent';
       } else {
-        const dayOfWeek = new Date(year, month, i).getDay();
-        if (dayOfWeek === 0 || dayOfWeek === 6) {
-          status = 'noclass';
-        } else {
-          const isFutureDay = year === today.getFullYear() && month === today.getMonth() && i > today.getDate();
-          if (isFutureDay) {
-            status = 'noclass';
-          } else {
-            if (i % 9 === 0) status = 'absent';
-            else status = 'present';
-          }
-        }
+        status = 'noclass';
       }
+
       grid.push({ day: i, isCurrentMonth: true, status, isToday });
     }
 
@@ -353,92 +353,78 @@ export default function AttendancePage() {
       `}} />
 
       {/* Breadcrumbs */}
-      <div className="flex items-center gap-1 text-[10px] text-slate-500 font-semibold select-none flex-shrink-0 mb-3">
-        <Link href="/student/dashboard" className="flex items-center gap-1 hover:text-indigo-600 transition-colors">
-          <Home className="h-2.5 w-2.5 text-slate-400" />
-          <span>Dashboard</span>
+      <div className="flex items-center gap-1 text-[10px] text-slate-500 font-bold select-none flex-shrink-0 mb-3">
+        <Link href="/student/dashboard" className="text-[#613AF5] hover:text-[#4f2de8] transition-colors">
+          Dashboard
         </Link>
-        <ChevronRight className="h-2 w-2 text-slate-300" />
-        <span className="text-indigo-600 font-bold">Attendance</span>
+        <ChevronRight className="w-3 h-3 text-[#94A3B8] mx-0.5" />
+        <span className="text-[10px] font-bold text-[#64748B]">Attendance</span>
       </div>
 
       {/* Page Header */}
       <div className="flex items-center justify-between w-full flex-shrink-0 mb-4">
-        <div className="flex items-center gap-1.5">
-          <div className="p-1 bg-[#eff2ff] text-[#4f46e5] rounded-lg border border-[#e0e7ff] shadow-xs">
-            <Clock className="h-3.5 w-3.5" />
-          </div>
-          <div>
-            <h1 className="text-sm font-black text-slate-800 tracking-tight leading-tight">Attendance</h1>
-            <p className="text-[10px] text-slate-500 font-medium mt-0.5">
-              Track your class attendance and view detailed records.
-            </p>
-          </div>
+        <div>
+          <h1 className="text-[20px] font-black text-[#07104d] tracking-tight leading-none">Attendance</h1>
+          <p className="text-[12px] font-semibold text-[#64748B] mt-1.5">
+            Track your class attendance and view detailed records.
+          </p>
         </div>
       </div>
 
       {/* Metrics Row (5 Cards) */}
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-2.5 flex-shrink-0 mb-1.5">
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3 flex-shrink-0 mb-2.5">
         {/* Overall Attendance */}
-        <div className="bg-white border border-slate-200/60 rounded-xl py-2 px-3 shadow-xs flex items-center gap-2.5 card-hover-emerald">
-          <div className="flex h-7.5 w-7.5 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600 border border-emerald-100 shrink-0">
-            <TrendingUp className="h-3.5 w-3.5" />
+        <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md cursor-pointer">
+          <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0">
+            <TrendingUp className="w-4.5 h-4.5" />
           </div>
-          <div className="min-w-0">
-            <span className="text-[10px] text-slate-500 font-semibold block leading-none">Overall Attendance</span>
-            <div className="flex items-baseline gap-1 mt-1">
-              <span className="text-[11px] font-black text-slate-800 leading-none">{overallPercent}%</span>
-              <span className="text-[8px] bg-emerald-50 text-emerald-700 border border-emerald-100 font-bold px-1 py-px rounded-sm">{overallPercent >= 75 ? 'Good' : 'Needs Improvement'}</span>
-            </div>
-            <span className="text-[8.5px] text-emerald-600 font-bold block mt-1 leading-none">{totalClasses} total recorded</span>
+          <div>
+            <span className="text-[22px] font-bold text-slate-800 block leading-tight">{overallPercent}%</span>
+            <span className="text-[12px] font-semibold text-slate-500 block">Overall Attendance</span>
           </div>
         </div>
 
         {/* Classes Attended */}
-        <div className="bg-white border border-slate-200/60 rounded-xl py-2 px-3 shadow-xs flex items-center gap-2.5 card-hover-blue">
-          <div className="flex h-7.5 w-7.5 items-center justify-center rounded-lg bg-blue-50 text-blue-600 border border-blue-100 shrink-0">
-            <Calendar className="h-3.5 w-3.5" />
+        <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-blue-300 hover:shadow-md cursor-pointer">
+          <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 flex-shrink-0">
+            <Calendar className="w-4.5 h-4.5" />
           </div>
-          <div className="min-w-0">
-            <span className="text-[10px] text-slate-500 font-semibold block leading-none">Classes Attended</span>
-            <span className="text-[11px] font-black text-slate-800 leading-none mt-1 block">{attendedClasses}</span>
-            <span className="text-[9px] text-blue-500 font-bold block mt-1 leading-none">of {totalClasses} classes</span>
+          <div>
+            <span className="text-[22px] font-bold text-slate-800 block leading-tight">{attendedClasses}</span>
+            <span className="text-[12px] font-semibold text-slate-500 block">Classes Attended</span>
           </div>
         </div>
 
         {/* Classes Missed */}
-        <div className="bg-white border border-slate-200/60 rounded-xl py-2 px-3 shadow-xs flex items-center gap-2.5 card-hover-rose">
-          <div className="flex h-7.5 w-7.5 items-center justify-center rounded-lg bg-rose-50 text-rose-600 border border-rose-100 shrink-0">
-            <AlertCircle className="h-3.5 w-3.5 text-rose-500" />
+        <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-rose-300 hover:shadow-md cursor-pointer">
+          <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center border border-rose-100/60 flex-shrink-0">
+            <AlertCircle className="w-4.5 h-4.5 text-rose-500" />
           </div>
-          <div className="min-w-0">
-            <span className="text-[10px] text-slate-500 font-semibold block leading-none">Classes Missed</span>
-            <span className="text-[11px] font-black text-slate-800 leading-none mt-1 block">{missedClasses}</span>
-            <span className="text-[9px] text-rose-500 font-bold block mt-1 leading-none">of {totalClasses} classes</span>
+          <div>
+            <span className="text-[22px] font-bold text-slate-800 block leading-tight">{missedClasses}</span>
+            <span className="text-[12px] font-semibold text-slate-500 block">Classes Missed</span>
           </div>
         </div>
 
         {/* This Month */}
-        <div className="bg-white border border-slate-200/60 rounded-xl py-2 px-3 shadow-xs flex items-center gap-2.5 card-hover-amber">
-          <div className="flex h-7.5 w-7.5 items-center justify-center rounded-lg bg-amber-50 text-amber-600 border border-amber-100 shrink-0">
-            <Clock className="h-3.5 w-3.5" />
+        <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-amber-300 hover:shadow-md cursor-pointer">
+          <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100/60 flex-shrink-0">
+            <Clock className="w-4.5 h-4.5" />
           </div>
-          <div className="min-w-0">
-            <span className="text-[10px] text-slate-500 font-semibold block leading-none">This Month</span>
-            <span className="text-[11px] font-black text-slate-800 leading-none mt-1 block">{overallPercent}%</span>
-            <span className="text-[8.5px] text-emerald-600 font-bold block mt-1 leading-none">Current average</span>
+          <div>
+            <span className="text-[22px] font-bold text-slate-800 block leading-tight">{overallPercent}%</span>
+            <span className="text-[12px] font-semibold text-slate-500 block">This Month</span>
           </div>
         </div>
 
         {/* Total Batches */}
-        <div className="bg-white border border-slate-200/60 rounded-xl py-2 px-3 shadow-xs flex items-center gap-2.5 card-hover-indigo">
-          <div className="flex h-7.5 w-7.5 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600 border border-indigo-100 shrink-0">
-            <GraduationCap className="h-3.5 w-3.5" />
+        <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md cursor-pointer">
+          <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 flex-shrink-0">
+            <GraduationCap className="w-4.5 h-4.5" />
           </div>
-          <div className="min-w-0">
-            <span className="text-[10px] text-slate-500 font-semibold block leading-none">Total Batches</span>
-            <span className="text-[11px] font-black text-slate-800 leading-none mt-1 block">{totalBatches}</span>
-            <span className="text-[9px] text-indigo-500 font-bold block mt-1 leading-none">Active Enrollments</span>
+          <div>
+            <span className="text-[22px] font-bold text-slate-800 block leading-tight">{totalBatches}</span>
+            <span className="text-[12px] font-semibold text-slate-500 block">Total Batches</span>
           </div>
         </div>
       </div>
@@ -446,8 +432,8 @@ export default function AttendancePage() {
       {/* Main Split Grid */}
       <div className="flex flex-col lg:flex-row gap-3 items-start">
 
-        {/* Left: Attendance Table - fixed height matching right sidebar: Calendar(215)+gap+Breakdown(155)+gap+Summary(200) ≈ 582px */}
-        <div className="flex-1 min-w-0 flex flex-col bg-white border border-slate-200/60 rounded-xl shadow-xs overflow-hidden lg:h-[582px]">
+        {/* Left: Attendance Table */}
+        <div className="flex-1 min-w-0 flex flex-col bg-white border border-slate-200/80 rounded-2xl shadow-sm overflow-hidden lg:h-[582px]">
 
           {/* Tabs header */}
           <div className="border-b border-slate-100 px-4 pt-3.5 flex-shrink-0 flex items-center gap-16 bg-slate-50/20 overflow-x-auto select-none [&::-webkit-scrollbar]:hidden">

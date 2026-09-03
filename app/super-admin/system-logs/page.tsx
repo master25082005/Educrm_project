@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import EduSelect from '@/components/ui/EduSelect';
 import {
@@ -40,149 +40,7 @@ interface SystemLog {
   logLevel: 'Info' | 'Warning' | 'Error' | 'Debug';
 }
 
-// Mock data (Do NOT modify any data values)
-const mockLogs: SystemLog[] = [
-  {
-    id: '1',
-    timestamp: 'May 22, 2025 11:45:32 AM',
-    user: 'Super Admin',
-    userEmail: 'superadmin@educrm.ai',
-    userAvatar: '👤',
-    module: 'Users',
-    moduleIcon: <Users className="h-4 w-4" />,
-    action: 'Created',
-    actionStatus: 'success',
-    details: 'Created new user: John Doe',
-    ipAddress: '192.168.1.10',
-    logLevel: 'Info'
-  },
-  {
-    id: '2',
-    timestamp: 'May 22, 2025 11:32:18 AM',
-    user: 'Institute Admin',
-    userEmail: 'admin@greenfield.edu',
-    userAvatar: '🏫',
-    module: 'Institutes',
-    moduleIcon: <Database className="h-4 w-4" />,
-    action: 'Updated',
-    actionStatus: 'info',
-    details: 'Updated institute: Greenfield Institute',
-    ipAddress: '192.168.1.25',
-    logLevel: 'Info'
-  },
-  {
-    id: '3',
-    timestamp: 'May 22, 2025 11:20:05 AM',
-    user: 'Support Agent',
-    userEmail: 'support@educrm.ai',
-    userAvatar: '🛟',
-    module: 'Support Tickets',
-    moduleIcon: <Database className="h-4 w-4" />,
-    action: 'Resolved',
-    actionStatus: 'success',
-    details: 'Resolved ticket #TK-1024',
-    ipAddress: '192.168.1.18',
-    logLevel: 'Info'
-  },
-  {
-    id: '4',
-    timestamp: 'May 22, 2025 10:58:44 AM',
-    user: 'Jane Smith',
-    userEmail: 'jane.smith@educrm.ai',
-    userAvatar: '👩',
-    module: 'Subscriptions',
-    moduleIcon: <Database className="h-4 w-4" />,
-    action: 'Created',
-    actionStatus: 'success',
-    details: 'Created new subscription: Basic Plan',
-    ipAddress: '192.168.1.33',
-    logLevel: 'Info'
-  },
-  {
-    id: '5',
-    timestamp: 'May 22, 2025 10:41:12 AM',
-    user: 'System',
-    userEmail: 'system@educrm.ai',
-    userAvatar: '⚙️',
-    module: 'System',
-    moduleIcon: <Database className="h-4 w-4" />,
-    action: 'Backup',
-    actionStatus: 'success',
-    details: 'System backup completed successfully',
-    ipAddress: '127.0.0.1',
-    logLevel: 'Info'
-  },
-  {
-    id: '6',
-    timestamp: 'May 22, 2025 10:25:59 AM',
-    user: 'Mike Johnson',
-    userEmail: 'mike.johnson@educrm.ai',
-    userAvatar: '👨',
-    module: 'Plans & Billing',
-    moduleIcon: <Database className="h-4 w-4" />,
-    action: 'Deleted',
-    actionStatus: 'warning',
-    details: 'Deleted plan: Old Premium Plan',
-    ipAddress: '192.168.1.41',
-    logLevel: 'Warning'
-  },
-  {
-    id: '7',
-    timestamp: 'May 22, 2025 10:10:21 AM',
-    user: 'Sarah Williams',
-    userEmail: 'sarah.w@educrm.ai',
-    userAvatar: '👱',
-    module: 'Users',
-    moduleIcon: <Users className="h-4 w-4" />,
-    action: 'Updated',
-    actionStatus: 'info',
-    details: 'Updated user role for: Sarah Williams',
-    ipAddress: '192.168.1.27',
-    logLevel: 'Info'
-  },
-  {
-    id: '8',
-    timestamp: 'May 22, 2025 09:55:07 AM',
-    user: 'System',
-    userEmail: 'system@educrm.ai',
-    userAvatar: '⚙️',
-    module: 'Security',
-    moduleIcon: <Shield className="h-4 w-4" />,
-    action: 'Failed Login',
-    actionStatus: 'error',
-    details: 'Failed login attempt for user: unknown',
-    ipAddress: '203.0.113.45',
-    logLevel: 'Error'
-  },
-  {
-    id: '9',
-    timestamp: 'May 22, 2025 09:40:33 AM',
-    user: 'Institute Admin',
-    userEmail: 'admin@eden.edu',
-    userAvatar: '🏫',
-    module: 'Courses',
-    moduleIcon: <Database className="h-4 w-4" />,
-    action: 'Created',
-    actionStatus: 'success',
-    details: 'Created new course: Mathematics 101',
-    ipAddress: '192.168.1.25',
-    logLevel: 'Info'
-  },
-  {
-    id: '10',
-    timestamp: 'May 22, 2025 09:25:11 AM',
-    user: 'System',
-    userEmail: 'system@educrm.ai',
-    userAvatar: '⚙️',
-    module: 'System',
-    moduleIcon: <Database className="h-4 w-4" />,
-    action: 'System Event',
-    actionStatus: 'info',
-    details: 'Cache cleared',
-    ipAddress: '127.0.0.1',
-    logLevel: 'Info'
-  }
-];
+import { supabase } from "@/lib/supabase";
 
 // Helper to resolve specific modules to high-quality lucide icons
 const getModuleIcon = (module: string) => {
@@ -245,17 +103,13 @@ const getLogLevelBadgeStyles = (level: string) => {
 // Premium user avatar helper
 const getUserAvatarUrl = (user: string) => {
   if (user === 'System') return null;
-  if (user === 'Super Admin') return 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=80&h=80&q=80';
-  if (user === 'Institute Admin') return 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=80&h=80&q=80';
-  if (user === 'Support Agent') return 'https://images.unsplash.com/photo-1560250097-0b93528c311a?auto=format&fit=crop&w=80&h=80&q=80';
-  if (user === 'Jane Smith') return 'https://images.unsplash.com/photo-1580489944761-15a19d654956?auto=format&fit=crop&w=80&h=80&q=80';
-  if (user === 'Mike Johnson') return 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&w=80&h=80&q=80';
-  if (user === 'Sarah Williams') return 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=80&h=80&q=80';
   return `https://ui-avatars.com/api/?name=${encodeURIComponent(user)}&background=6366f1&color=fff&size=40`;
 };
 
 // ─── MAIN SYSTEM LOGS PAGE COMPONENT ──────────────────────────────────────────
 export default function SystemLogsPage() {
+  const [logs, setLogs] = useState<SystemLog[]>([]);
+  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -267,9 +121,43 @@ export default function SystemLogsPage() {
   const [tempLogLevelFilter, setTempLogLevelFilter] = useState('all');
   const [showFilterPanel, setShowFilterPanel] = useState(false);
 
+  useEffect(() => {
+    async function fetchLogs() {
+      try {
+        setLoading(true);
+        const { data, error } = await supabase.from("system_logs").select("*").order("created_at", { ascending: false });
+        if (error || !data) {
+          setLogs([]);
+        } else {
+          const mapped = data.map((item: any, idx: number) => ({
+            id: item.id || String(idx + 1),
+            timestamp: item.timestamp || (item.created_at ? new Date(item.created_at).toLocaleString() : "-"),
+            user: item.user || item.user_name || "System",
+            userEmail: item.user_email || item.email || "-",
+            userAvatar: "👤",
+            module: item.module || "System",
+            moduleIcon: <Database className="h-4 w-4" />,
+            action: item.action || "Log",
+            actionStatus: (item.action_status || "info") as any,
+            details: item.details || item.message || "-",
+            ipAddress: item.ip_address || item.ip || "-",
+            logLevel: (item.log_level || "Info") as any
+          }));
+          setLogs(mapped);
+        }
+      } catch (err) {
+        console.warn("Error fetching system logs:", err);
+        setLogs([]);
+      } finally {
+        setLoading(false);
+      }
+    }
+    fetchLogs();
+  }, []);
+
   // Filtered logs
   const filteredLogs = useMemo(() => {
-    return mockLogs.filter(log => {
+    return logs.filter(log => {
       // 1. Search Query
       if (search) {
         const searchLower = search.toLowerCase();
@@ -291,7 +179,7 @@ export default function SystemLogsPage() {
 
       return true;
     });
-  }, [search, moduleFilter, logLevelFilter]);
+  }, [logs, search, moduleFilter, logLevelFilter]);
 
   const paginatedLogs = useMemo(() => {
     const start = (currentPage - 1) * pageSize;
@@ -299,7 +187,6 @@ export default function SystemLogsPage() {
   }, [filteredLogs, currentPage, pageSize]);
 
   const totalPages = Math.ceil(filteredLogs.length / pageSize) || 1;
-  const totalMockCount = 1248;
   const startRecord = filteredLogs.length === 0 ? 0 : (currentPage - 1) * pageSize + 1;
   const endRecord = Math.min(currentPage * pageSize, filteredLogs.length);
 
@@ -469,7 +356,7 @@ export default function SystemLogsPage() {
             </div>
 
             <div className="flex-shrink-0 bg-violet-50 text-[#613AF5] border border-[#613AF5]/20 rounded-lg px-3 h-9 flex items-center justify-center font-semibold text-[12px]">
-              {totalMockCount.toLocaleString()} Logs
+              {filteredLogs.length.toLocaleString()} Logs
             </div>
           </div>
         </div>
@@ -587,7 +474,7 @@ export default function SystemLogsPage() {
           {/* ── 4. Pagination Footer ────────────────────────────────────────── */}
           <div className="flex items-center justify-between px-4 py-2.5 border-t border-slate-100 bg-[#F8FAFC] rounded-b-2xl flex-shrink-0 flex-wrap gap-2">
             <span className="text-[12px] font-semibold text-slate-500">
-              Showing {startRecord} to {endRecord} of {totalMockCount.toLocaleString()} logs
+              Showing {startRecord} to {endRecord} of {filteredLogs.length.toLocaleString()} logs
             </span>
 
             <div className="flex items-center gap-1.5">

@@ -14,8 +14,24 @@ import {
 } from "lucide-react";
 import EduSelect from "@/components/ui/EduSelect";
 import { cn } from "@/lib/utils/cn";
+import { supabase } from "@/lib/supabase";
 
-// --- Mock Data ---
+// Inlined CSV Exporter utility
+const exportToCSV = (title: string, columns: { header: string; accessor: string }[], data: any[]) => {
+  let csvContent = "data:text/csv;charset=utf-8,";
+  csvContent += columns.map(c => `"${c.header}"`).join(",") + "\n";
+  data.forEach(row => {
+    csvContent += columns.map(c => `"${row[c.accessor] || ""}"`).join(",") + "\n";
+  });
+  const encodedUri = encodeURI(csvContent);
+  const link = document.createElement("a");
+  link.setAttribute("href", encodedUri);
+  link.setAttribute("download", `${title.toLowerCase().replace(/\s+/g, "_")}_export.csv`);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+};
+
 export interface ReportItem {
   id: string;
   name: string;
@@ -29,131 +45,9 @@ export interface ReportItem {
   status: string;
 }
 
-const INITIAL_REPORTS: ReportItem[] = [
-  {
-    id: "1",
-    name: "Daily Call Summary",
-    description: "Overview of daily call activities",
-    category: "Calls",
-    type: "Summary",
-    date: "May 22, 2025",
-    time: "11:00 AM",
-    author: "Neha Verma",
-    avatar: "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150",
-    status: "Completed",
-  },
-  {
-    id: "2",
-    name: "Leads Conversion Report",
-    description: "Conversion analysis of leads",
-    category: "Leads & Enquiries",
-    type: "Analytics",
-    date: "May 22, 2025",
-    time: "10:30 AM",
-    author: "Neha Verma",
-    avatar: "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150",
-    status: "Completed",
-  },
-  {
-    id: "3",
-    name: "Follow Ups Report",
-    description: "Follow up activities summary",
-    category: "Calls",
-    type: "Summary",
-    date: "May 22, 2025",
-    time: "09:45 AM",
-    author: "Neha Verma",
-    avatar: "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150",
-    status: "Completed",
-  },
-  {
-    id: "4",
-    name: "Enquiries Source Report",
-    description: "Enquiries by source breakdown",
-    category: "Leads & Enquiries",
-    type: "Analytics",
-    date: "May 21, 2025",
-    time: "06:30 PM",
-    author: "Neha Verma",
-    avatar: "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150",
-    status: "Completed",
-  },
-  {
-    id: "5",
-    name: "Student Enquiry Report",
-    description: "Student enquiries detailed report",
-    category: "Students",
-    type: "Detailed",
-    date: "May 21, 2025",
-    time: "05:15 PM",
-    author: "Neha Verma",
-    avatar: "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150",
-    status: "Completed",
-  },
-  {
-    id: "6",
-    name: "Call Disposition Report",
-    description: "Call disposition analysis",
-    category: "Calls",
-    type: "Analytics",
-    date: "May 21, 2025",
-    time: "03:20 PM",
-    author: "Neha Verma",
-    avatar: "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150",
-    status: "Completed",
-  },
-  {
-    id: "7",
-    name: "Inactive Leads Report",
-    description: "List of inactive leads",
-    category: "Leads & Enquiries",
-    type: "Detailed",
-    date: "May 21, 2025",
-    time: "11:00 AM",
-    author: "Neha Verma",
-    avatar: "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150",
-    status: "Completed",
-  },
-  {
-    id: "8",
-    name: "Telecaller Performance",
-    description: "Individual performance report",
-    category: "Performance",
-    type: "Performance",
-    date: "May 20, 2025",
-    time: "07:45 PM",
-    author: "Neha Verma",
-    avatar: "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150",
-    status: "Completed",
-  },
-  {
-    id: "9",
-    name: "Weekly Summary Report",
-    description: "Weekly overall summary",
-    category: "Performance",
-    type: "Summary",
-    date: "May 20, 2025",
-    time: "06:00 PM",
-    author: "Neha Verma",
-    avatar: "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150",
-    status: "Scheduled",
-  },
-  {
-    id: "10",
-    name: "Target vs Achievement",
-    description: "Target vs achievement analysis",
-    category: "Performance",
-    type: "Analytics",
-    date: "May 20, 2025",
-    time: "05:30 PM",
-    author: "Neha Verma",
-    avatar: "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150",
-    status: "Scheduled",
-  },
-];
-
 export default function ReportsPage() {
   const [toast, setToast] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
   const [activeCategory, setActiveCategory] = useState<string>("All Reports");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
@@ -164,7 +58,67 @@ export default function ReportsPage() {
   const [newReportCategory, setNewReportCategory] = useState<string>("Calls");
   const [newReportType, setNewReportType] = useState<string>("Summary");
 
-  const [reports, setReports] = useState<ReportItem[]>(INITIAL_REPORTS);
+  const [reports, setReports] = useState<ReportItem[]>([]);
+
+  const fetchReports = async () => {
+    setLoading(true);
+    try {
+      const { data: callsData, error: callsErr } = await supabase.from("calls").select("*");
+      const { data: leadsData } = await supabase.from("leads").select("*");
+
+      if (callsErr) console.error("Fetch calls error:", callsErr);
+
+      const generatedReports: ReportItem[] = [
+        {
+          id: "1",
+          name: "Daily Call Log Summary",
+          description: `Summary of ${callsData?.length || 0} total calls logged in system`,
+          category: "Calls",
+          type: "Summary",
+          date: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+          time: "09:00 AM",
+          author: "Telecaller System",
+          avatar: "T",
+          status: "Completed",
+        },
+        {
+          id: "2",
+          name: "Lead Pipeline & Conversion Analytics",
+          description: `Analysis of ${leadsData?.length || 0} leads in funnel`,
+          category: "Leads & Enquiries",
+          type: "Analytics",
+          date: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+          time: "10:30 AM",
+          author: "Telecaller System",
+          avatar: "T",
+          status: "Completed",
+        },
+        {
+          id: "3",
+          name: "Follow Ups Activity Log",
+          description: "Follow-up calls and scheduled activities report",
+          category: "Calls",
+          type: "Summary",
+          date: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+          time: "11:15 AM",
+          author: "Telecaller System",
+          avatar: "T",
+          status: "Completed",
+        }
+      ];
+
+      setReports(generatedReports);
+    } catch (err: any) {
+      console.error("Error generating call reports:", err);
+      setReports([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchReports();
+  }, []);
 
   // Click outside listener for row action popovers
   useEffect(() => {
@@ -237,7 +191,36 @@ export default function ReportsPage() {
     showToast(`Report "${newReportName}" generated successfully!`);
   };
 
-  // --- Delete Report Handler ---
+  const handleDownloadReport = async (report: ReportItem) => {
+    try {
+      showToast(`Generating export for ${report.name}...`);
+      if (report.category === "Calls") {
+        const { data: callsData } = await supabase.from("calls").select("*");
+        const columns = [
+          { header: "Call ID", accessor: "id" },
+          { header: "Call Type", accessor: "type" },
+          { header: "Outcome", accessor: "outcome" },
+          { header: "Duration", accessor: "duration" },
+          { header: "Date", accessor: "created_at" },
+        ];
+        exportToCSV(report.name, columns, callsData || []);
+      } else {
+        const { data: leadsData } = await supabase.from("leads").select("*");
+        const columns = [
+          { header: "Lead Name", accessor: "name" },
+          { header: "Phone", accessor: "phone" },
+          { header: "Course", accessor: "course" },
+          { header: "Source", accessor: "source" },
+          { header: "Status", accessor: "status" },
+        ];
+        exportToCSV(report.name, columns, leadsData || []);
+      }
+      showToast(`Downloaded ${report.name} as CSV!`);
+    } catch (err: any) {
+      showToast(`Download failed: ${err.message}`);
+    }
+  };
+
   const handleDeleteReport = (id: string) => {
     setReports(reports.filter((r) => r.id !== id));
     showToast("Report deleted successfully");
@@ -410,7 +393,7 @@ export default function ReportsPage() {
                                 type="button"
                                 onClick={() => {
                                   setOpenMenuId(null);
-                                  showToast(`Downloading ${report.name}`);
+                                  handleDownloadReport(report);
                                 }}
                                 className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 transition-colors text-left cursor-pointer"
                               >

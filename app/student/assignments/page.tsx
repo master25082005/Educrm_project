@@ -130,74 +130,63 @@ export default function AssignmentsPage() {
     <div className={`px-4 pt-4 pb-8 md:px-6 md:pt-4 md:pb-12 bg-[#f8fafc] flex-1 flex flex-col space-y-1.5 overflow-y-auto py-3 font-sans ${scrollbarHideClass}`}>
 
       {/* Breadcrumbs */}
-      <div className="flex items-center gap-1 text-[10px] text-slate-500 font-semibold select-none flex-shrink-0 mb-3">
-        <Link href="/student/dashboard" className="flex items-center gap-1 hover:text-indigo-600 transition-colors">
-          <Home className="h-2.5 w-2.5 text-slate-400" />
-          <span>Dashboard</span>
+      <div className="flex items-center gap-1 text-[10px] text-slate-500 font-bold select-none flex-shrink-0 mb-3">
+        <Link href="/student/dashboard" className="text-[#613AF5] hover:text-[#4f2de8] transition-colors">
+          Dashboard
         </Link>
-        <ChevronRight className="h-2 w-2 text-slate-300" />
-        <span className="text-indigo-600 font-bold">Assignments</span>
+        <ChevronRight className="w-3 h-3 text-[#94A3B8] mx-0.5" />
+        <span className="text-[10px] font-bold text-[#64748B]">Assignments</span>
       </div>
 
       {/* Page Header */}
       <div className="flex items-center justify-between w-full flex-shrink-0 mb-4">
-        <div className="flex items-center gap-1.5">
-          <div className="p-1 bg-[#eff2ff] text-[#4f46e5] rounded-lg border border-[#e0e7ff] shadow-xs">
-            <FileText className="h-3.5 w-3.5" />
-          </div>
-          <div>
-            <h1 className="text-sm font-black text-slate-800 tracking-tight leading-tight">Assignments</h1>
-            <p className="text-[10px] text-slate-500 font-medium mt-0.5">View and manage your course assignments.</p>
-          </div>
+        <div>
+          <h1 className="text-[20px] font-black text-[#07104d] tracking-tight leading-none">Assignments</h1>
+          <p className="text-[12px] font-semibold text-[#64748B] mt-1.5">View and manage your course assignments.</p>
         </div>
       </div>
 
       {loading ? (
         <div className="flex-1 flex items-center justify-center py-20">
-          <Loader2 className="h-8 w-8 animate-spin text-indigo-400" />
+          <Loader2 className="h-8 w-8 animate-spin text-violet-500" />
         </div>
       ) : (
         <>
           {/* Metrics Row */}
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2.5 flex-shrink-0 mb-1.5">
-            <div className="bg-white border border-slate-200/60 rounded-xl py-3 px-3.5 shadow-sm flex items-center gap-3.5 transition-all duration-300 hover:shadow-md hover:scale-[1.02] hover:border-indigo-200 cursor-pointer group">
-              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-indigo-50 text-indigo-600 border border-indigo-100 shrink-0 group-hover:scale-110 group-hover:rotate-3 transition-transform duration-300"><FileText className="h-4.5 w-4.5" /></div>
-              <div className="min-w-0 flex flex-col justify-center gap-0.5">
-                <span className="text-[9px] text-slate-500 font-medium leading-none">Total Assignments</span>
-                <span className="text-[11px] font-black text-slate-800 leading-none mt-0.5">{totalCount}</span>
-                <span className="text-[8px] text-indigo-500 font-semibold leading-none mt-0.5">Across all courses</span>
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 flex-shrink-0 mb-2.5">
+            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md cursor-pointer">
+              <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 flex-shrink-0"><FileText className="w-4.5 h-4.5" /></div>
+              <div>
+                <span className="text-[22px] font-bold text-slate-800 block leading-tight">{totalCount}</span>
+                <span className="text-[12px] font-semibold text-slate-500 block">Total Assignments</span>
               </div>
             </div>
-            <div className="bg-white border border-slate-200/60 rounded-xl py-3 px-3.5 shadow-sm flex items-center gap-3.5 transition-all duration-300 hover:shadow-md hover:scale-[1.02] hover:border-amber-200 cursor-pointer group">
-              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-amber-50 text-amber-600 border border-amber-100 shrink-0 group-hover:scale-110 group-hover:rotate-3 transition-transform duration-300"><Clock className="h-4.5 w-4.5" /></div>
-              <div className="min-w-0 flex flex-col justify-center gap-0.5">
-                <span className="text-[9px] text-slate-500 font-medium leading-none">Pending</span>
-                <span className="text-[11px] font-black text-slate-800 leading-none mt-0.5">{pendingCount}</span>
-                <span className="text-[8px] text-amber-500 font-semibold leading-none mt-0.5">Due in future</span>
+            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-amber-300 hover:shadow-md cursor-pointer">
+              <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100/60 flex-shrink-0"><Clock className="w-4.5 h-4.5" /></div>
+              <div>
+                <span className="text-[22px] font-bold text-slate-800 block leading-tight">{pendingCount}</span>
+                <span className="text-[12px] font-semibold text-slate-500 block">Pending</span>
               </div>
             </div>
-            <div className="bg-white border border-slate-200/60 rounded-xl py-3 px-3.5 shadow-sm flex items-center gap-3.5 transition-all duration-300 hover:shadow-md hover:scale-[1.02] hover:border-blue-200 cursor-pointer group">
-              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-blue-50 text-blue-600 border border-blue-100 shrink-0 group-hover:scale-110 group-hover:rotate-3 transition-transform duration-300"><CheckCircle className="h-4.5 w-4.5" /></div>
-              <div className="min-w-0 flex flex-col justify-center gap-0.5">
-                <span className="text-[9px] text-slate-500 font-medium leading-none">Submitted</span>
-                <span className="text-[11px] font-black text-slate-800 leading-none mt-0.5">{submittedCount}</span>
-                <span className="text-[8px] text-blue-500 font-semibold leading-none mt-0.5">Awaiting evaluation</span>
+            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-blue-300 hover:shadow-md cursor-pointer">
+              <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 flex-shrink-0"><CheckCircle className="w-4.5 h-4.5" /></div>
+              <div>
+                <span className="text-[22px] font-bold text-slate-800 block leading-tight">{submittedCount}</span>
+                <span className="text-[12px] font-semibold text-slate-500 block">Submitted</span>
               </div>
             </div>
-            <div className="bg-white border border-slate-200/60 rounded-xl py-3 px-3.5 shadow-sm flex items-center gap-3.5 transition-all duration-300 hover:shadow-md hover:scale-[1.02] hover:border-emerald-200 cursor-pointer group">
-              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 border border-emerald-100 shrink-0 group-hover:scale-110 group-hover:rotate-3 transition-transform duration-300"><Award className="h-4.5 w-4.5" /></div>
-              <div className="min-w-0 flex flex-col justify-center gap-0.5">
-                <span className="text-[9px] text-slate-500 font-medium leading-none">Graded</span>
-                <span className="text-[11px] font-black text-slate-800 leading-none mt-0.5">{gradedCount}</span>
-                <span className="text-[8px] text-emerald-600 font-semibold leading-none mt-0.5">Completed</span>
+            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md cursor-pointer">
+              <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0"><Award className="w-4.5 h-4.5" /></div>
+              <div>
+                <span className="text-[22px] font-bold text-slate-800 block leading-tight">{gradedCount}</span>
+                <span className="text-[12px] font-semibold text-slate-500 block">Graded</span>
               </div>
             </div>
-            <div className="bg-white border border-slate-200/60 rounded-xl py-3 px-3.5 shadow-sm flex items-center gap-3.5 transition-all duration-300 hover:shadow-md hover:scale-[1.02] hover:border-rose-200 cursor-pointer group">
-              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-rose-50 text-rose-600 border border-rose-100 shrink-0 group-hover:scale-110 group-hover:rotate-3 transition-transform duration-300"><Calendar className="h-4.5 w-4.5" /></div>
-              <div className="min-w-0 flex flex-col justify-center gap-0.5 flex-1">
-                <span className="text-[9px] text-slate-500 font-medium leading-none">Average Score</span>
-                <span className="text-[11px] font-black text-slate-800 leading-none mt-0.5">{gradedCount > 0 ? `${avgScore}%` : '—'}</span>
-                <span className="text-[8px] text-rose-500 font-semibold leading-none mt-0.5">Across graded</span>
+            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-rose-300 hover:shadow-md cursor-pointer">
+              <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center border border-rose-100/60 flex-shrink-0"><Calendar className="w-4.5 h-4.5" /></div>
+              <div>
+                <span className="text-[22px] font-bold text-slate-800 block leading-tight">{gradedCount > 0 ? `${avgScore}%` : '—'}</span>
+                <span className="text-[12px] font-semibold text-slate-500 block">Average Score</span>
               </div>
             </div>
           </div>
@@ -206,24 +195,24 @@ export default function AssignmentsPage() {
           <div className="flex flex-col lg:flex-row gap-3 items-start">
 
             {/* Left: Table */}
-            <div className="flex-1 min-w-0 bg-white border border-slate-200/60 rounded-xl h-[410px] flex flex-col overflow-hidden">
+            <div className="flex-1 min-w-0 bg-white border border-slate-200/80 rounded-2xl shadow-sm h-[410px] flex flex-col overflow-hidden">
               {/* Tabs */}
               <div className={`border-b border-slate-100 px-4 pt-3.5 flex-shrink-0 flex items-center gap-16 bg-slate-50/20 overflow-x-auto select-none ${scrollbarHideClass}`}>
                 {(['All', 'Pending', 'Submitted', 'Graded'] as const).map(tab => (
                   <button key={tab} onClick={() => setActiveTab(tab)}
-                    className={`pb-2.5 text-[11px] font-semibold whitespace-nowrap transition-colors relative cursor-pointer ${activeTab === tab ? 'text-[#4f46e5]' : 'text-slate-500 hover:text-slate-800'}`}>
+                    className={`pb-2.5 text-[12px] font-semibold whitespace-nowrap transition-colors relative cursor-pointer ${activeTab === tab ? 'text-[#613AF5]' : 'text-slate-500 hover:text-slate-800'}`}>
                     {tab === 'All' ? 'All Assignments' : tab}
-                    {activeTab === tab && <div className="absolute bottom-0 left-0 right-0 h-[2.5px] bg-[#4f46e5] rounded-t-full" />}
+                    {activeTab === tab && <div className="absolute bottom-0 left-0 right-0 h-[2.5px] bg-[#613AF5] rounded-t-full" />}
                   </button>
                 ))}
               </div>
 
               {/* Search */}
-              <div className="py-1 px-3 border-b border-slate-100 flex-shrink-0 flex justify-start items-center">
-                <div className="relative w-full max-w-[160px]">
-                  <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-2.5 w-2.5 text-slate-400" />
+              <div className="py-2 px-3 border-b border-slate-100 flex-shrink-0 flex justify-start items-center">
+                <div className="relative w-full max-w-[200px]">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
                   <input type="text" placeholder="Search..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)}
-                    className="w-full h-6 rounded-lg border border-slate-200 bg-white pl-6.5 pr-2 text-[8px] font-medium outline-none placeholder-slate-400 focus:border-indigo-500" />
+                    className="w-full h-8 rounded-lg border border-slate-200 bg-white pl-8 pr-2 text-[12px] font-medium outline-none placeholder-slate-400 focus:border-[#613AF5] focus:ring-2 focus:ring-[#613AF5]/20" />
                 </div>
               </div>
 
@@ -234,8 +223,8 @@ export default function AssignmentsPage() {
                     <col className="w-[32%]" /><col className="w-[23%]" /><col className="w-[65px]" />
                     <col className="w-[80px]" /><col className="w-[65px]" /><col className="w-[40px]" /><col className="w-[105px]" />
                   </colgroup>
-                  <thead className="sticky top-0 bg-slate-50 z-10 border-b border-slate-100">
-                    <tr className="text-[8.5px] font-semibold text-slate-400 uppercase select-none">
+                  <thead className="sticky top-0 bg-[#F8FAFC] z-10 border-b border-slate-200">
+                    <tr className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide select-none">
                       <th className="py-2.5 pl-4 pr-1.5 text-left">Assignment Title</th>
                       <th className="py-2.5 px-1.5 text-left">Course</th>
                       <th className="py-2.5 px-1.5 text-center">Type</th>

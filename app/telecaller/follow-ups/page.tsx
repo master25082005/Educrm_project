@@ -68,71 +68,7 @@ interface FollowUpItem {
   leadId?: string;
 }
 
-// Fallback demo data to ensure clean UI rendering when DB is empty
-const defaultMockFollowUps: FollowUpItem[] = [
-  {
-    id: "fu-101",
-    name: "Rahul Sharma",
-    phone: "+91 98765 43210",
-    email: "rahul.sharma@example.com",
-    course: "B.Tech (CSE)",
-    source: "Google Ads",
-    date: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
-    time: "02:30 PM",
-    type: "Call",
-    status: "Pending",
-    remarks: "Scheduled follow-up call to discuss fee structure & scholarship options.",
-    isConverted: false,
-    history: [
-      {
-        date: "Yesterday",
-        time: "11:00 AM",
-        type: "Call",
-        description: "Initial inquiry call answered. Requested detailed brochure.",
-      },
-    ],
-    leadId: "1",
-  },
-  {
-    id: "fu-102",
-    name: "Priya Patel",
-    phone: "+91 98123 45678",
-    email: "priya.patel@example.com",
-    course: "MBA (Finance)",
-    source: "Website Form",
-    date: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
-    time: "04:00 PM",
-    type: "WhatsApp",
-    status: "Upcoming",
-    remarks: "Send course curriculum PDF and schedule campus visit.",
-    isConverted: false,
-    history: [
-      {
-        date: "Today",
-        time: "10:15 AM",
-        type: "WhatsApp",
-        description: "Sent welcome message on WhatsApp.",
-      },
-    ],
-    leadId: "2",
-  },
-  {
-    id: "fu-103",
-    name: "Ankit Verma",
-    phone: "+91 97111 22334",
-    email: "ankit.verma@example.com",
-    course: "BBA",
-    source: "Walk-in",
-    date: "Yesterday",
-    time: "05:00 PM",
-    type: "Call",
-    status: "Overdue",
-    remarks: "Follow-up regarding admission application form submission.",
-    isConverted: false,
-    history: [],
-    leadId: "3",
-  },
-];
+
 
 export default function FollowUpsPage() {
   const router = useRouter();
@@ -575,10 +511,11 @@ export default function FollowUpsPage() {
   const selectedLead = followUps.find((f) => f.id === selectedLeadId && !f.isConverted);
 
   // Dynamic counts for KPI cards
+  const todayStr = new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
   const totalCount = followUps.filter((f) => !f.isConverted).length;
   const pendingCount = followUps.filter((f) => !f.isConverted && f.status === "Pending").length;
-  const completedCount = followUps.filter((f) => !f.isConverted && f.status === "Completed").length;
-  const overdueCount = followUps.filter((f) => !f.isConverted && f.status === "Overdue").length;
+  const completedCount = followUps.filter((f) => f.isConverted || f.status === "Completed").length;
+  const overdueCount = followUps.filter((f) => !f.isConverted && (f.status === "Overdue" || (f.status === "Pending" && new Date(f.date) < new Date(todayStr)))).length;
 
   return (
     <div className="flex flex-col lg:flex-row h-auto lg:h-full bg-slate-50/50 overflow-y-auto lg:overflow-hidden select-none p-4 sm:p-6 text-left gap-5">
@@ -596,13 +533,13 @@ export default function FollowUpsPage() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
           <div>
             <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-400 mb-1">
-              <Link href="/telecaller/dashboard" className="hover:text-indigo-600 transition-colors">
+              <Link href="/telecaller/dashboard" className="text-[#613AF5] hover:text-[#4f2de8] transition-colors">
                 Dashboard
               </Link>
               <span>&gt;</span>
-              <span className="text-slate-600 font-semibold">Follow Ups</span>
+              <span className="text-[#64748B] font-semibold">Follow Ups</span>
             </div>
-            <h2 className="text-2xl font-extrabold text-slate-800 tracking-tight">Follow Ups</h2>
+            <h2 className="text-2xl font-black text-[#07104d] tracking-tight">Follow Ups</h2>
             <p className="text-xs text-slate-400 mt-0.5 font-semibold">
               Track and manage all your follow ups in one place.
             </p>
@@ -614,11 +551,11 @@ export default function FollowUpsPage() {
               </span>
             )}
             {loading && (
-              <div className="animate-spin rounded-full h-4 w-4 border-2 border-indigo-200 border-t-[#4F46E5]"></div>
+              <div className="animate-spin rounded-full h-4 w-4 border-2 border-indigo-200 border-t-[#613AF5]"></div>
             )}
             <button
               onClick={handleExport}
-              className="flex items-center gap-1.5 px-4 py-2 bg-[#4F46E5] hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-indigo-600/10 cursor-pointer"
+              className="flex items-center gap-1.5 px-4 py-2 bg-[#613AF5] hover:bg-[#4f2de8] text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Export</span>
@@ -632,7 +569,7 @@ export default function FollowUpsPage() {
             {
               title: "Total Follow Ups",
               val: totalCount,
-              color: "text-[#4F46E5] bg-indigo-50/80",
+              color: "text-[#613AF5] bg-violet-50/80",
               icon: CalendarDays,
             },
             {
@@ -680,7 +617,7 @@ export default function FollowUpsPage() {
               placeholder="Search follow ups by name, phone, or remarks..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-4 py-2 bg-slate-50/70 hover:bg-slate-100/60 border border-slate-100 rounded-xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500/10 focus:border-indigo-500 text-slate-700 transition-all placeholder-slate-400"
+              className="w-full pl-9 pr-4 py-2 bg-slate-50/70 hover:bg-slate-100/60 border border-slate-100 rounded-xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#613AF5]/10 focus:border-[#613AF5] text-slate-700 transition-all placeholder-slate-400"
             />
           </div>
         </div>
@@ -694,7 +631,7 @@ export default function FollowUpsPage() {
               className={cn(
                 "px-4 py-2 text-xs font-bold transition-all relative border-b-2 cursor-pointer shrink-0 whitespace-nowrap",
                 activeTab === tab
-                  ? "text-[#4F46E5] border-[#4F46E5]"
+                  ? "text-[#613AF5] border-[#613AF5]"
                   : "text-slate-400 border-transparent hover:text-slate-700"
               )}
             >
@@ -940,7 +877,7 @@ export default function FollowUpsPage() {
                 {/* Submit button */}
                 <button
                   type="submit"
-                  className="w-full bg-[#4F46E5] hover:bg-indigo-700 text-white text-xs font-bold py-2 rounded-xl transition-all shadow-md shadow-indigo-600/10 cursor-pointer mt-1"
+                  className="w-full bg-[#613AF5] hover:bg-[#4f2de8] text-white text-xs font-bold py-2 rounded-xl transition-all shadow-xs cursor-pointer mt-1"
                 >
                   Update Log
                 </button>
