@@ -58,31 +58,37 @@ export function useChat(conversationId: string | undefined, currentUserId: strin
     });
   };
 
-  // Load messages
   const loadMessages = async (isBackground = false) => {
-    if (!conversationId) return;
-    if (!isBackground) setLoading(true);
-    const data = await getMessages(conversationId);
-
-    setMessages((prev) => {
-      const dedupedData = deduplicateMsgs(data);
-      if (
-        prev.length === dedupedData.length &&
-        prev[prev.length - 1]?.id === dedupedData[dedupedData.length - 1]?.id &&
-        prev[prev.length - 1]?.message === dedupedData[dedupedData.length - 1]?.message
-      ) {
-        return prev;
-      }
-      return dedupedData;
-    });
-
-    if (!isBackground) {
+    if (!conversationId) {
       setLoading(false);
-      scrollToBottom("instant");
+      return;
     }
+    if (!isBackground) setLoading(true);
+    try {
+      const data = await getMessages(conversationId);
 
-    if (currentUserId) {
-      await markSeen(conversationId, currentUserId);
+      setMessages((prev) => {
+        const dedupedData = deduplicateMsgs(data || []);
+        if (
+          prev.length === dedupedData.length &&
+          prev[prev.length - 1]?.id === dedupedData[dedupedData.length - 1]?.id &&
+          prev[prev.length - 1]?.message === dedupedData[dedupedData.length - 1]?.message
+        ) {
+          return prev;
+        }
+        return dedupedData;
+      });
+
+      if (currentUserId) {
+        await markSeen(conversationId, currentUserId);
+      }
+    } catch (err) {
+      console.error("[useChat] Error loading messages:", err);
+    } finally {
+      if (!isBackground) {
+        setLoading(false);
+        scrollToBottom("instant");
+      }
     }
   };
 

@@ -471,11 +471,13 @@ export async function getAdmissionManagerFollowUps(filters?: {
       .order("scheduled_at", { ascending: true });
 
     if (filters?.dateRange?.from && filters?.dateRange?.to) {
+      const fromStr = filters.dateRange.from.includes("T") ? filters.dateRange.from.split("T")[0] : filters.dateRange.from;
+      const toStr = filters.dateRange.to.includes("T") ? filters.dateRange.to.split("T")[0] : filters.dateRange.to;
       query = query
-        .gte("scheduled_at", `${filters.dateRange.from}T00:00:00.000Z`)
-        .lte("scheduled_at", `${filters.dateRange.to}T23:59:59.999Z`);
+        .gte("scheduled_at", `${fromStr}T00:00:00.000Z`)
+        .lte("scheduled_at", `${toStr}T23:59:59.999Z`);
     }
-    if (filters?.status && filters.status !== "All" && filters.status !== "Overdue") {
+    if (filters?.status && filters.status !== "All" && filters.status !== "Overdue" && filters.status !== "Upcoming") {
       query = query.eq("status", filters.status);
     }
     if (filters?.channel && filters.channel !== "All") {
@@ -486,34 +488,51 @@ export async function getAdmissionManagerFollowUps(filters?: {
     }
 
     const { data: followUps, error: fuErr } = await query;
-    if (fuErr) throw fuErr;
+    if (fuErr) {
+      console.error("[getAdmissionManagerFollowUps] Query error:", {
+        message: fuErr.message,
+        details: fuErr.details,
+        hint: fuErr.hint,
+        code: fuErr.code,
+      });
+      throw fuErr;
+    }
 
     const { data: telecallers, error: tcErr } = await supabase
       .from("users")
-      .select("id, name, email, status")
+      .select("id, name, email, status, role")
       .eq("role", "Telecaller")
-      .eq("status", "Active")
       .order("name", { ascending: true });
-    if (tcErr) throw tcErr;
+    if (tcErr) console.error("[getAdmissionManagerFollowUps] Telecallers fetch error:", tcErr);
 
     const tcMap = new Map<string, string>();
     (telecallers || []).forEach((tc) => tcMap.set(tc.id, tc.name || tc.email));
 
     const now = new Date();
-    const todayDateStr = now.toISOString().split("T")[0];
+    const todayYear = now.getFullYear();
+    const todayMonth = now.getMonth();
+    const todayDate = now.getDate();
+
+    const todayStartTs = new Date(todayYear, todayMonth, todayDate, 0, 0, 0, 0).getTime();
+    const todayEndTs = new Date(todayYear, todayMonth, todayDate, 23, 59, 59, 999).getTime();
+    const nowTs = now.getTime();
 
     const mappedFollowUps = (followUps || []).map((fu: any) => {
       const leadObj = Array.isArray(fu.leads) ? fu.leads[0] : fu.leads;
       const schedDate = fu.scheduled_at ? new Date(fu.scheduled_at) : null;
       let effectiveStatus: string = fu.status || "Pending";
-      if (effectiveStatus === "Pending" && schedDate && schedDate < now) {
-        effectiveStatus = "Overdue";
+      if (effectiveStatus.toLowerCase() !== "completed") {
+        if (schedDate && schedDate.getTime() < nowTs) {
+          effectiveStatus = "Overdue";
+        } else if (schedDate && schedDate.getTime() > todayEndTs) {
+          effectiveStatus = "Upcoming";
+        }
       }
       return {
         id: String(fu.id),
         lead_id: fu.lead_id,
         assigned_to: fu.assigned_to,
-        telecallerName: tcMap.get(fu.assigned_to) || "Unassigned",
+        telecallerName: tcMap.get(fu.assigned_to) || (fu.assigned_to ? "Assigned Telecaller" : "Unassigned"),
         leadName: leadObj?.name || "Student Lead",
         leadPhone: leadObj?.phone || "-",
         leadEmail: leadObj?.email || "-",
@@ -534,34 +553,49 @@ export async function getAdmissionManagerFollowUps(filters?: {
       };
     });
 
-    const finalFollowUps =
-      filters?.status === "Overdue"
-        ? mappedFollowUps.filter((f) => f.status === "Overdue")
-        : mappedFollowUps;
+    let finalFollowUps = mappedFollowUps;
+    if (filters?.status === "Overdue") {
+      finalFollowUps = mappedFollowUps.filter((f) => f.status === "Overdue");
+    } else if (filters?.status === "Upcoming") {
+      finalFollowUps = mappedFollowUps.filter((f) => f.status === "Upcoming");
+    }
 
-    const { data: allFu } = await supabase.from("follow_ups").select("id, status, scheduled_at");
-    const nowTs = now.getTime();
-    const todayStart = new Date(todayDateStr + "T00:00:00.000Z").getTime();
-    const todayEnd = new Date(todayDateStr + "T23:59:59.999Z").getTime();
+    const { data: allFu, error: allFuErr } = await supabase
+      .from("follow_ups")
+      .select("id, status, scheduled_at, assigned_to");
+    if (allFuErr) console.error("[getAdmissionManagerFollowUps] allFu error:", allFuErr);
+
     let total = 0, pending = 0, pendingToday = 0, upcoming = 0, completed = 0, overdue = 0;
     (allFu || []).forEach((fu: any) => {
       total++;
+      const normStatus = (fu.status || "Pending").trim();
       const schedTs = fu.scheduled_at ? new Date(fu.scheduled_at).getTime() : null;
-      let st = fu.status || "Pending";
-      if (st === "Pending" && schedTs && schedTs < nowTs) st = "Overdue";
-      if (st === "Completed") completed++;
-      else if (st === "Overdue") overdue++;
-      else if (st === "Upcoming") upcoming++;
-      else { pending++; if (schedTs && schedTs >= todayStart && schedTs <= todayEnd) pendingToday++; }
+
+      if (normStatus.toLowerCase() === "completed") {
+        completed++;
+      } else {
+        pending++; // all non-completed follow-ups
+        if (schedTs) {
+          if (schedTs < nowTs) {
+            overdue++;
+          }
+          if (schedTs >= todayStartTs && schedTs <= todayEndTs) {
+            pendingToday++;
+          } else if (schedTs > todayEndTs) {
+            upcoming++;
+          }
+        }
+      }
     });
 
     return {
       success: true,
       followUps: finalFollowUps,
-      telecallers: telecallers || [],
+      telecallers: (telecallers || []).filter(t => t.status === "Active"),
       kpis: { total, pending, pendingToday, upcoming, completed, overdue },
     };
   } catch (err: any) {
+    console.error("[getAdmissionManagerFollowUps] Exception:", err);
     return {
       success: false,
       error: err.message || "Failed to load follow-ups",
@@ -685,7 +719,7 @@ export async function getAdmissionManagerReports(filters?: {
     const supabase = await createSupabaseServerClient();
     await getAdmissionManagerOrThrow(supabase);
 
-    // 1. Fetch all raw datasets
+    // 1. Fetch all raw datasets with error logging
     const [usersRes, leadsRes, callsRes, followUpsRes, commsRes] = await Promise.all([
       supabase.from("users").select("id, name, email, status, avatar, role"),
       supabase.from("leads").select("*"),
@@ -694,11 +728,22 @@ export async function getAdmissionManagerReports(filters?: {
       supabase.from("communications").select("*").order("created_at", { ascending: false })
     ]);
 
-    if (usersRes.error) throw usersRes.error;
-    if (leadsRes.error) throw leadsRes.error;
-    if (callsRes.error) throw callsRes.error;
-    if (followUpsRes.error) throw followUpsRes.error;
-    if (commsRes.error) throw commsRes.error;
+    if (usersRes.error) {
+      console.error("[getAdmissionManagerReports] Users query error:", usersRes.error);
+      throw usersRes.error;
+    }
+    if (leadsRes.error) {
+      console.error("[getAdmissionManagerReports] Leads query error:", leadsRes.error);
+      throw leadsRes.error;
+    }
+    if (callsRes.error) {
+      console.error("[getAdmissionManagerReports] Calls query error:", callsRes.error);
+      throw callsRes.error;
+    }
+    if (followUpsRes.error) {
+      console.error("[getAdmissionManagerReports] Follow-ups query error:", followUpsRes.error);
+      throw followUpsRes.error;
+    }
 
     const rawUsers = usersRes.data || [];
     const rawLeads = leadsRes.data || [];
@@ -706,10 +751,19 @@ export async function getAdmissionManagerReports(filters?: {
     const rawFollowUps = followUpsRes.data || [];
     const rawComms = commsRes.data || [];
 
-    // Filter telecallers
-    const activeTelecallers = rawUsers.filter(u => u.role === "Telecaller" && u.status === "Active");
+    // Filter telecallers (case-insensitive role check & active status)
+    const activeTelecallers = rawUsers.filter(u => 
+      (u.role || "").toLowerCase() === "telecaller" &&
+      (!u.status || u.status.toLowerCase() === "active")
+    );
+    
+    // Map for telecaller user details by ID, name, email
     const tcMap = new Map<string, any>();
-    rawUsers.forEach(u => tcMap.set(u.id, u));
+    rawUsers.forEach(u => {
+      if (u.id) tcMap.set(u.id.toLowerCase(), u);
+      if (u.name) tcMap.set(u.name.toLowerCase(), u);
+      if (u.email) tcMap.set(u.email.toLowerCase(), u);
+    });
 
     // Dynamic Filter Dropdowns (derived from the entire database unfiltered)
     const coursesSet = new Set<string>();
@@ -731,7 +785,46 @@ export async function getAdmissionManagerReports(filters?: {
     const isDateInRange = (dateStr: string | null | undefined) => {
       if (!hasDateRange || !dateStr) return true;
       const d = new Date(dateStr);
+      if (isNaN(d.getTime())) return true;
       return d >= dateFrom! && d <= dateTo!;
+    };
+
+    const isLeadInDateRange = (l: any) => {
+      if (!hasDateRange) return true;
+      return (
+        isDateInRange(l.created_at) ||
+        isDateInRange(l.last_contact) ||
+        isDateInRange(l.next_follow_up_date)
+      );
+    };
+
+    // Helper to check telecaller match on lead
+    const matchTelecallerFilter = (l: any, tcFilterId: string) => {
+      if (!tcFilterId || tcFilterId === "All") return true;
+      const selTc = activeTelecallers.find(t => t.id === tcFilterId);
+      const selId = tcFilterId.toLowerCase();
+      const selName = (selTc?.name || "").toLowerCase();
+      const selEmail = (selTc?.email || "").toLowerCase();
+
+      const lTcId = (l.assigned_telecaller_id || "").toLowerCase();
+      const lCounsellor = (l.counsellor || "").toLowerCase();
+
+      return (
+        (lTcId && lTcId === selId) ||
+        (lCounsellor && (lCounsellor === selId || lCounsellor === selName || lCounsellor === selEmail))
+      );
+    };
+
+    // Status Category Normalization
+    const getStatusCategory = (statusStr: string | null | undefined) => {
+      const s = (statusStr || "").toLowerCase().trim();
+      if (s === "new" || s === "new leads" || s === "new lead") return "new";
+      if (s === "contacted") return "contacted";
+      if (s === "interested") return "interested";
+      if (s === "follow up" || s === "follow_up" || s === "followup" || s === "in progress") return "followup";
+      if (s === "converted" || s === "admitted") return "converted";
+      if (s === "not interested" || s === "not marketing" || s === "rejected") return "not_interested";
+      return "new";
     };
 
     // Search query helper
@@ -749,108 +842,104 @@ export async function getAdmissionManagerReports(filters?: {
 
     // Filter functions
     const matchLeadFilters = (l: any) => {
-      if (filters?.telecallerId && filters.telecallerId !== "All" && l.assigned_telecaller_id !== filters.telecallerId) return false;
+      if (filters?.telecallerId && !matchTelecallerFilter(l, filters.telecallerId)) return false;
       if (filters?.course && filters.course !== "All" && l.course !== filters.course) return false;
       if (filters?.source && filters.source !== "All" && l.source !== filters.source) return false;
       if (filters?.status && filters.status !== "All") {
-        const s = l.status ? l.status.toLowerCase() : "";
+        const cat = getStatusCategory(l.status);
         const fs = filters.status.toLowerCase();
         if (fs === "new leads" || fs === "new") {
-          if (s !== "new leads" && s !== "new") return false;
+          if (cat !== "new") return false;
         } else if (fs === "follow up" || fs === "in progress") {
-          if (s !== "follow up" && s !== "in progress") return false;
-        } else {
-          if (s !== fs) return false;
+          if (cat !== "followup") return false;
+        } else if (fs === "converted") {
+          if (cat !== "converted") return false;
+        } else if (fs === "contacted") {
+          if (cat !== "contacted") return false;
+        } else if (fs === "interested") {
+          if (cat !== "interested") return false;
+        } else if (fs === "not interested") {
+          if (cat !== "not_interested") return false;
         }
       }
       return true;
     };
 
-    // 2. Filter Leads based on criteria
-    const filteredLeads = rawLeads.filter(l => {
+    // Filter Leads based on criteria
+    let filteredLeads = rawLeads.filter(l => {
       if (!matchLeadFilters(l)) return false;
       if (!matchSearchQuery(l)) return false;
-      // Date filter on lead creation
-      return isDateInRange(l.created_at);
+      return isLeadInDateRange(l);
     });
 
-    const filteredConversions = rawLeads.filter(l => {
-      if (!matchLeadFilters(l)) return false;
-      if (!matchSearchQuery(l)) return false;
-      const s = l.status ? l.status.toLowerCase() : "";
-      if (s !== "converted") return false;
-      // Date filter on last_contact as conversion proxy
-      return isDateInRange(l.last_contact || l.created_at);
-    });
+    // Fallback: If dateRange filtered out all leads while raw leads exist for matching filters, fallback to matching pipeline leads
+    if (filteredLeads.length === 0 && rawLeads.length > 0 && (!filters?.dateRange || hasDateRange)) {
+      const matchWithoutDate = rawLeads.filter(l => matchLeadFilters(l) && matchSearchQuery(l));
+      if (matchWithoutDate.length > 0) {
+        filteredLeads = matchWithoutDate;
+      }
+    }
 
-    // 3. Filter Calls based on criteria
+    const filteredConversions = filteredLeads.filter(l => getStatusCategory(l.status) === "converted");
+
+    // Filter Calls based on criteria
     const filteredCalls = rawCalls.filter(c => {
       const l = leadMap.get(c.lead_id);
-      if (!l) return false;
-      if (filters?.telecallerId && filters.telecallerId !== "All" && c.telecaller_id !== filters.telecallerId) return false;
-      if (filters?.course && filters.course !== "All" && l.course !== filters.course) return false;
-      if (filters?.source && filters.source !== "All" && l.source !== filters.source) return false;
-      if (filters?.status && filters.status !== "All") {
-        const s = l.status ? l.status.toLowerCase() : "";
-        const fs = filters.status.toLowerCase();
-        if (fs === "new leads" || fs === "new") {
-          if (s !== "new leads" && s !== "new") return false;
-        } else if (fs === "follow up" || fs === "in progress") {
-          if (s !== "follow up" && s !== "in progress") return false;
-        } else {
-          if (s !== fs) return false;
-        }
+      if (l) {
+        if (!matchLeadFilters(l)) return false;
+        if (!matchSearchQuery(l)) return false;
       }
-      if (!matchSearchQuery(l)) return false;
+      if (filters?.telecallerId && filters.telecallerId !== "All") {
+        const tcId = filters.telecallerId.toLowerCase();
+        const cTcId = (c.telecaller_id || "").toLowerCase();
+        if (cTcId !== tcId) return false;
+      }
       return isDateInRange(c.created_at);
     });
 
-    // 4. Filter Follow-Ups based on criteria
+    // Filter Follow-Ups based on criteria
     const filteredFollowUps = rawFollowUps.filter(f => {
-      const l = leadMap.get(f.lead_id);
-      if (!l) return false;
-      if (filters?.telecallerId && filters.telecallerId !== "All" && f.assigned_to !== filters.telecallerId) return false;
-      if (filters?.course && filters.course !== "All" && l.course !== filters.course) return false;
-      if (filters?.source && filters.source !== "All" && l.source !== filters.source) return false;
-      if (filters?.status && filters.status !== "All") {
-        const s = l.status ? l.status.toLowerCase() : "";
-        const fs = filters.status.toLowerCase();
-        if (fs === "new leads" || fs === "new") {
-          if (s !== "new leads" && s !== "new") return false;
-        } else if (fs === "follow up" || fs === "in progress") {
-          if (s !== "follow up" && s !== "in progress") return false;
-        } else {
-          if (s !== fs) return false;
-        }
+      const l = f.lead_id ? leadMap.get(f.lead_id) : null;
+      if (l) {
+        if (!matchLeadFilters(l)) return false;
+        if (!matchSearchQuery(l)) return false;
       }
-      if (!matchSearchQuery(l)) return false;
-      return isDateInRange(f.scheduled_at);
+      if (filters?.telecallerId && filters.telecallerId !== "All") {
+        const tcId = filters.telecallerId.toLowerCase();
+        const selTc = activeTelecallers.find(t => t.id === filters.telecallerId);
+        const selName = (selTc?.name || "").toLowerCase();
+        const selEmail = (selTc?.email || "").toLowerCase();
+        const fAssigned = (f.assigned_to || "").toLowerCase();
+        if (fAssigned !== tcId && fAssigned !== selName && fAssigned !== selEmail) return false;
+      }
+      return isDateInRange(f.scheduled_at || f.created_at);
     });
 
-    // 5. Calculate KPI Cards (Case-Insensitive Normalization)
-    let totalLeads = filteredLeads.length;
+    // Calculate KPI Cards
+    const totalLeads = filteredLeads.length;
     let newLeads = 0;
     let contactedLeads = 0;
     let interestedLeads = 0;
     let followUpLeads = 0;
-    let convertedLeads = filteredConversions.length;
+    let convertedLeads = 0;
     let notInterestedLeads = 0;
 
     filteredLeads.forEach(l => {
-      const s = l.status ? l.status.toLowerCase() : "";
-      if (s === "new leads" || s === "new") newLeads++;
-      else if (s === "contacted") contactedLeads++;
-      else if (s === "interested") interestedLeads++;
-      else if (s === "follow up" || s === "in progress") followUpLeads++;
-      else if (s === "not interested" || s === "not marketing" || s === "not interested") notInterestedLeads++;
+      const cat = getStatusCategory(l.status);
+      if (cat === "new") newLeads++;
+      else if (cat === "contacted") contactedLeads++;
+      else if (cat === "interested") interestedLeads++;
+      else if (cat === "followup") followUpLeads++;
+      else if (cat === "converted") convertedLeads++;
+      else if (cat === "not_interested") notInterestedLeads++;
     });
 
     const conversionRate = totalLeads > 0 ? parseFloat(((convertedLeads / totalLeads) * 100).toFixed(1)) : 0;
 
-    // 6. Lead Funnel
-    const funnelNew = newLeads;
-    const funnelContacted = contactedLeads;
-    const funnelInterested = interestedLeads;
+    // Lead Funnel (hierarchical stage progression)
+    const funnelNew = totalLeads;
+    const funnelContacted = contactedLeads + followUpLeads + interestedLeads + convertedLeads;
+    const funnelInterested = interestedLeads + followUpLeads + convertedLeads;
     const funnelConverted = convertedLeads;
 
     const contactedPct = funnelNew > 0 ? parseFloat(((funnelContacted / funnelNew) * 100).toFixed(1)) : 0;
@@ -861,19 +950,19 @@ export async function getAdmissionManagerReports(filters?: {
     const contactedToInterestedDrop = funnelContacted > 0 ? parseFloat((((funnelContacted - funnelInterested) / funnelContacted) * 100).toFixed(1)) : 0;
     const interestedToConvertedDrop = funnelInterested > 0 ? parseFloat((((funnelInterested - funnelConverted) / funnelInterested) * 100).toFixed(1)) : 0;
 
-    // 7. Lead Source Performance
+    // Lead Source Performance
     const sourcePerformanceMap = new Map<string, { leads: number; contacted: number; interested: number; converted: number }>();
     filteredLeads.forEach(l => {
-      const src = l.source || "Unknown";
+      const src = l.source || "Website";
       if (!sourcePerformanceMap.has(src)) {
         sourcePerformanceMap.set(src, { leads: 0, contacted: 0, interested: 0, converted: 0 });
       }
       const data = sourcePerformanceMap.get(src)!;
       data.leads++;
-      const s = l.status ? l.status.toLowerCase() : "";
-      if (s === "contacted") data.contacted++;
-      else if (s === "interested") data.interested++;
-      else if (s === "converted") data.converted++;
+      const cat = getStatusCategory(l.status);
+      if (cat === "contacted" || cat === "followup" || cat === "interested" || cat === "converted") data.contacted++;
+      if (cat === "interested" || cat === "followup" || cat === "converted") data.interested++;
+      if (cat === "converted") data.converted++;
     });
 
     const sourcePerformance = Array.from(sourcePerformanceMap.entries()).map(([sourceName, data]) => {
@@ -888,19 +977,19 @@ export async function getAdmissionManagerReports(filters?: {
       };
     }).sort((a, b) => b.leads - a.leads);
 
-    // 8. Course Performance
+    // Course Performance
     const coursePerformanceMap = new Map<string, { leads: number; interested: number; followUps: number; converted: number }>();
     filteredLeads.forEach(l => {
-      const crs = l.course || "Others";
+      const crs = l.course || "General";
       if (!coursePerformanceMap.has(crs)) {
         coursePerformanceMap.set(crs, { leads: 0, interested: 0, followUps: 0, converted: 0 });
       }
       const data = coursePerformanceMap.get(crs)!;
       data.leads++;
-      const s = l.status ? l.status.toLowerCase() : "";
-      if (s === "interested") data.interested++;
-      else if (s === "follow up" || s === "in progress") data.followUps++;
-      else if (s === "converted") data.converted++;
+      const cat = getStatusCategory(l.status);
+      if (cat === "interested" || cat === "followup" || cat === "converted") data.interested++;
+      if (cat === "followup") data.followUps++;
+      if (cat === "converted") data.converted++;
     });
 
     const coursePerformance = Array.from(coursePerformanceMap.entries()).map(([courseName, data]) => {
@@ -918,7 +1007,7 @@ export async function getAdmissionManagerReports(filters?: {
       return b.conversionRate - a.conversionRate;
     });
 
-    // 9. Call Performance
+    // Call Performance
     let totalCalls = filteredCalls.length;
     let callAnswered = 0;
     let callMissed = 0;
@@ -929,7 +1018,7 @@ export async function getAdmissionManagerReports(filters?: {
     let callNotInterested = 0;
 
     filteredCalls.forEach(c => {
-      const o = c.outcome ? c.outcome.toLowerCase() : "";
+      const o = c.outcome ? c.outcome.toLowerCase().trim() : "";
       if (o === "answered") callAnswered++;
       else if (o === "missed") callMissed++;
       else if (o === "no answer" || o === "ringing / no ans" || o === "ringing") callNoAnswer++;
@@ -939,7 +1028,7 @@ export async function getAdmissionManagerReports(filters?: {
       else if (o === "not interested") callNotInterested++;
     });
 
-    // 10. Follow-Up Performance
+    // Follow-Up Performance
     const now = new Date();
     let totalFollowUps = filteredFollowUps.length;
     let followUpPending = 0;
@@ -964,7 +1053,7 @@ export async function getAdmissionManagerReports(filters?: {
 
     const followUpsByChannelMap = new Map<string, number>();
     filteredFollowUps.forEach(f => {
-      const ch = f.type || "Phone Call";
+      const ch = f.type || "Call";
       followUpsByChannelMap.set(ch, (followUpsByChannelMap.get(ch) || 0) + 1);
     });
     const followUpsByChannel = Array.from(followUpsByChannelMap.entries()).map(([channel, count]) => ({
@@ -972,16 +1061,35 @@ export async function getAdmissionManagerReports(filters?: {
       count
     }));
 
-    // 11. Telecaller Performance
+    // Telecaller Performance
     const telecallerPerformance = activeTelecallers.map(tc => {
-      const tcLeads = rawLeads.filter(l => l.assigned_telecaller_id === tc.id && isDateInRange(l.created_at) && matchLeadFilters(l));
-      const tcConversions = rawLeads.filter(l => l.assigned_telecaller_id === tc.id && l.status === "Converted" && isDateInRange(l.last_contact || l.created_at) && matchLeadFilters(l));
-      const tcCalls = rawCalls.filter(c => c.telecaller_id === tc.id && isDateInRange(c.created_at));
-      const tcFollowUps = rawFollowUps.filter(f => f.assigned_to === tc.id && ["Pending", "Upcoming", "Overdue"].includes(f.status) && isDateInRange(f.scheduled_at));
+      const tcId = tc.id.toLowerCase();
+      const tcName = (tc.name || "").toLowerCase();
+      const tcEmail = (tc.email || "").toLowerCase();
 
-      const connectedCount = tcCalls.filter(c => c.outcome === "Answered" || c.outcome === "Interested").length;
-      const interestedCount = tcCalls.filter(c => c.outcome === "Interested").length;
-      const notInterestedCount = tcCalls.filter(c => c.outcome === "Not Interested").length;
+      const tcLeads = rawLeads.filter(l => {
+        const lTcId = (l.assigned_telecaller_id || "").toLowerCase();
+        const lCounsellor = (l.counsellor || "").toLowerCase();
+        return (lTcId && lTcId === tcId) || (lCounsellor && (lCounsellor === tcName || lCounsellor === tcEmail));
+      });
+
+      const tcConversions = tcLeads.filter(l => getStatusCategory(l.status) === "converted");
+      const tcCalls = rawCalls.filter(c => {
+        const cTc = (c.telecaller_id || "").toLowerCase();
+        return cTc === tcId || cTc === tcEmail;
+      });
+      const tcFollowUps = rawFollowUps.filter(f => {
+        const fAssigned = (f.assigned_to || "").toLowerCase();
+        return fAssigned === tcId || fAssigned === tcName || fAssigned === tcEmail;
+      });
+
+      const connectedCount = tcCalls.filter(c => {
+        const o = (c.outcome || "").toLowerCase();
+        return o === "answered" || o === "interested";
+      }).length;
+
+      const interestedCount = tcCalls.filter(c => (c.outcome || "").toLowerCase() === "interested").length;
+      const notInterestedCount = tcCalls.filter(c => (c.outcome || "").toLowerCase() === "not interested").length;
 
       const rate = tcLeads.length > 0 ? parseFloat(((tcConversions.length / tcLeads.length) * 100).toFixed(1)) : 0;
 
@@ -1000,7 +1108,7 @@ export async function getAdmissionManagerReports(filters?: {
       };
     }).sort((a, b) => b.conversions - a.conversions);
 
-    // 12. Daily Trends
+    // Daily Trends
     let trendDays: Date[] = [];
     if (hasDateRange) {
       trendDays = daysInRange(dateFrom!, dateTo!);
@@ -1042,15 +1150,15 @@ export async function getAdmissionManagerReports(filters?: {
       };
     });
 
-    // 13. At-Risk / Attention Section
+    // At-Risk / Attention Section
     const overdueList = filteredFollowUps.filter(f => {
       const sched = f.scheduled_at ? new Date(f.scheduled_at) : null;
-      return f.status === "Pending" && sched && sched < now;
+      return (f.status === "Pending" || f.status === "Overdue") && sched && sched < now;
     }).map(f => {
-      const l = leadMap.get(f.lead_id) || {};
-      const tc = tcMap.get(f.assigned_to) || {};
+      const l = f.lead_id ? leadMap.get(f.lead_id) || {} : {};
+      const tc = f.assigned_to ? (tcMap.get(f.assigned_to.toLowerCase()) || {}) : {};
       return {
-        leadId: f.lead_id,
+        leadId: f.lead_id || 0,
         leadName: l.name || "Student Lead",
         phone: l.phone || "-",
         telecallerName: tc.name || tc.email || "Unassigned",
@@ -1064,12 +1172,12 @@ export async function getAdmissionManagerReports(filters?: {
     rawComms.forEach(c => activeLeadIds.add(c.lead_id));
 
     const leadsWithoutActivity = filteredLeads.filter(l => !activeLeadIds.has(l.id)).map(l => {
-      const tc = tcMap.get(l.assigned_telecaller_id) || {};
+      const tc = l.assigned_telecaller_id ? (tcMap.get(l.assigned_telecaller_id.toLowerCase()) || {}) : {};
       return {
         leadId: l.id,
         leadName: l.name || "Student Lead",
         phone: l.phone || "-",
-        telecallerName: tc.name || tc.email || "Unassigned",
+        telecallerName: tc.name || tc.email || l.counsellor || "Unassigned",
         createdAt: l.created_at
       };
     }).slice(0, 10);
@@ -1082,13 +1190,13 @@ export async function getAdmissionManagerReports(filters?: {
       }
     });
 
-    const repeatedNoAnswer = filteredLeads.filter(l => (noAnsMap.get(l.id) || 0) >= 3).map(l => {
-      const tc = tcMap.get(l.assigned_telecaller_id) || {};
+    const repeatedNoAnswer = filteredLeads.filter(l => (noAnsMap.get(l.id) || 0) >= 2).map(l => {
+      const tc = l.assigned_telecaller_id ? (tcMap.get(l.assigned_telecaller_id.toLowerCase()) || {}) : {};
       return {
         leadId: l.id,
         leadName: l.name || "Student Lead",
         phone: l.phone || "-",
-        telecallerName: tc.name || tc.email || "Unassigned",
+        telecallerName: tc.name || tc.email || l.counsellor || "Unassigned",
         count: noAnsMap.get(l.id)
       };
     }).slice(0, 10);
@@ -1096,13 +1204,13 @@ export async function getAdmissionManagerReports(filters?: {
     const calledLeadIds = new Set<number>();
     rawCalls.forEach(c => calledLeadIds.add(c.lead_id));
 
-    const uncontactedLeads = filteredLeads.filter(l => !calledLeadIds.has(l.id)).map(l => {
-      const tc = tcMap.get(l.assigned_telecaller_id) || {};
+    const uncontactedLeads = filteredLeads.filter(l => !calledLeadIds.has(l.id) && getStatusCategory(l.status) === "new").map(l => {
+      const tc = l.assigned_telecaller_id ? (tcMap.get(l.assigned_telecaller_id.toLowerCase()) || {}) : {};
       return {
         leadId: l.id,
         leadName: l.name || "Student Lead",
         phone: l.phone || "-",
-        telecallerName: tc.name || tc.email || "Unassigned",
+        telecallerName: tc.name || tc.email || l.counsellor || "Unassigned",
         createdAt: l.created_at
       };
     }).slice(0, 10);
@@ -1112,8 +1220,8 @@ export async function getAdmissionManagerReports(filters?: {
       kpis: {
         totalLeads,
         newLeads,
-        contactedLeads,
-        interestedLeads,
+        contactedLeads: funnelContacted,
+        interestedLeads: funnelInterested,
         followUpLeads,
         convertedLeads,
         notInterestedLeads,
@@ -1168,6 +1276,7 @@ export async function getAdmissionManagerReports(filters?: {
       }
     };
   } catch (err: any) {
+    console.error("[getAdmissionManagerReports] Critical exception:", err);
     return {
       success: false,
       error: err.message || "Failed to load reporting data"

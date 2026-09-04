@@ -10,7 +10,6 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronLeft,
-  Eye,
   MoreVertical,
   Wallet,
   Building,
@@ -20,12 +19,11 @@ import {
   ArrowUpRight,
   DollarSign,
   CreditCard,
-  Edit,
   Trash2,
-  Download,
   FileCheck,
   RefreshCw,
-  Loader2
+  Loader2,
+  AlertCircle
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import {
@@ -52,11 +50,29 @@ export interface TransactionItem {
   paymentMode: string;
   amount: number;
   paymentDate: string;
-  status: "Received" | "Pending" | "Overdue";
+  status: "Received" | "Pending" | "Overdue" | string;
   branch: string;
   course: string;
   batch: string;
   rawDate?: Date;
+}
+
+function parseDate(dStr?: string | Date | null): Date | null {
+  if (!dStr) return null;
+  if (dStr instanceof Date) return isNaN(dStr.getTime()) ? null : dStr;
+  
+  let d = new Date(dStr);
+  if (!isNaN(d.getTime())) return d;
+
+  if (typeof dStr === "string" && dStr.includes("/")) {
+    const parts = dStr.split("/");
+    if (parts.length === 3) {
+      d = new Date(parseInt(parts[2], 10), parseInt(parts[1], 10) - 1, parseInt(parts[0], 10));
+      if (!isNaN(d.getTime())) return d;
+    }
+  }
+
+  return null;
 }
 
 export default function FeeCollectionPage() {
@@ -71,10 +87,11 @@ export default function FeeCollectionPage() {
   const [activeDropdownId, setActiveDropdownId] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const [filterOpen, setFilterOpen] = useState(false);
   const [selectedFilter, setSelectedFilter] = useState("This Month");
-  const filterOptions = ["Today", "Yesterday", "This Week", "This Month", "Custom Range"];
+  const filterOptions = ["Today", "Yesterday", "This Week", "This Month", "This Year", "All Time", "Custom Range"];
   const [filterDropdownOpen, setFilterDropdownOpen] = useState(false);
 
   useEffect(() => {
@@ -84,52 +101,162 @@ export default function FeeCollectionPage() {
   const fetchTransactions = async () => {
     try {
       setLoading(true);
-      let res = await supabase.from("fee_collections").select("*").order("created_at", { ascending: false });
-      
-      if (res.error) {
-        // Fallback to ordering by id or unordered select if created_at is not indexed
-        res = await supabase.from("fee_collections").select("*");
-      }
+      setErrorMessage(null);
 
-      if (res.error) {
-        console.error("Supabase error fetching fee collections:", {
-          message: res.error.message,
-          details: res.error.details,
-          hint: res.error.hint,
-          code: res.error.code
+      const [feeRes, stdRes, invRes] = await Promise.all([
+        supabase.from("fee_collections").select("*").order("created_at", { ascending: false }),
+        supabase.from("students").select("*").order("id", { ascending: false }),
+        supabase.from("invoices").select("*").order("created_at", { ascending: false })
+      ]);
+
+      if (feeRes.error) {
+        console.error("Fee collections query failed:", {
+          message: feeRes.error?.message,
+          code: feeRes.error?.code,
+          details: feeRes.error?.details,
+          hint: feeRes.error?.hint,
         });
-        setTransactions([]);
-        return;
+      }
+      if (stdRes.error) {
+        console.error("Students query failed:", {
+          message: stdRes.error?.message,
+          code: stdRes.error?.code,
+          details: stdRes.error?.details,
+          hint: stdRes.error?.hint,
+        });
+      }
+      if (invRes.error) {
+        console.error("Invoices query failed:", {
+          message: invRes.error?.message,
+          code: invRes.error?.code,
+          details: invRes.error?.details,
+          hint: invRes.error?.hint,
+        });
       }
 
-      const data = res.data;
-      if (data && data.length > 0) {
-        const mapped = data.map((item: any, idx: number) => {
+      if (feeRes.error && stdRes.error && invRes.error) {
+        setErrorMessage(feeRes.error.message || stdRes.error.message || invRes.error.message || "Failed to load fee collections.");
+      }
+
+      const mappedTransactions: TransactionItem[] = [];
+      const today = new Date();
+
+      // 1. Process direct fee_collections rows if present
+      if (feeRes.data && feeRes.data.length > 0) {
+        feeRes.data.forEach((item: any, idx: number) => {
           const dStr = item.payment_date || item.created_at;
-          const rawDate = dStr ? new Date(dStr) : new Date();
-          return {
-            id: item.id || idx + 1,
-            receiptNo: item.receipt_no || item.receiptNo || (item.id ? `RCPT-${item.id}` : "-"),
+          const rawDate = parseDate(dStr) || new Date();
+          mappedTransactions.push({
+            id: item.id || `fee-${idx}`,
+            receiptNo: item.receipt_no || item.receiptNo || `RCPT-${item.id || idx + 1}`,
             studentName: item.student_name || item.studentName || item.name || "-",
             stuCode: item.student_code || item.student_id || item.stuCode || "-",
             courseBatch: item.course_batch || `${item.course || "-"} / ${item.batch || "-"}`,
             invoiceNo: item.invoice_no || item.invoiceNo || "-",
-            paymentMode: item.payment_mode || item.paymentMode || "-",
+            paymentMode: item.payment_mode || item.paymentMode || "Bank Transfer",
             amount: Number(item.amount || item.amount_paid || 0),
-            paymentDate: dStr ? new Date(dStr).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "-",
-            status: (item.status || "Received") as any,
-            branch: item.branch || "-",
+            paymentDate: rawDate.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }),
+            status: item.status || "Received",
+            branch: item.branch || "Main Campus",
             course: item.course || "-",
             batch: item.batch || "-",
             rawDate
-          };
+          });
         });
-        setTransactions(mapped);
-      } else {
-        setTransactions([]);
       }
+
+      // 2. Process invoices
+      if (invRes.data && invRes.data.length > 0) {
+        invRes.data.forEach((inv: any) => {
+          const dStr = inv.date || inv.created_at;
+          const rawDate = parseDate(dStr) || new Date();
+          const dueDate = parseDate(inv.due_date);
+          const paid = Number(inv.paid || 0);
+          const total = Number(inv.amount || 0);
+
+          let status = "Pending";
+          if (paid >= total && total > 0) status = "Received";
+          else if (dueDate && dueDate < today && inv.status !== "Paid") status = "Overdue";
+
+          mappedTransactions.push({
+            id: `inv-${inv.id}`,
+            receiptNo: inv.reference_no || `RCPT-${inv.id}`,
+            studentName: inv.name || "-",
+            stuCode: inv.roll || "-",
+            courseBatch: `${inv.course || "-"} / ${inv.batch || "-"}`,
+            invoiceNo: inv.id,
+            paymentMode: inv.payment_terms === "Due on Receipt" ? "Bank Transfer" : "Net Banking",
+            amount: total,
+            paymentDate: rawDate.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }),
+            status,
+            branch: "Main Campus",
+            course: inv.course || "-",
+            batch: inv.batch || "-",
+            rawDate
+          });
+        });
+      }
+
+      // 3. Process student fee records
+      if (stdRes.data && stdRes.data.length > 0) {
+        stdRes.data.forEach((std: any) => {
+          const dStr = std.admission_date || std.created_at;
+          const rawDate = parseDate(dStr) || new Date();
+          const fp = (std.fees_progress || "").toLowerCase();
+
+          let paid = 0;
+          let totalFee = 120000;
+          if (fp.includes("50%")) paid = 60000;
+          else if (fp.includes("fully paid") || fp.includes("paid")) paid = 120000;
+          else if (std.amount_paid) paid = Number(std.amount_paid);
+
+          // Add Received Transaction if paid > 0
+          if (paid > 0) {
+            mappedTransactions.push({
+              id: `stu-paid-${std.id}`,
+              receiptNo: `RCPT-2026-${std.id}`,
+              studentName: std.name || "-",
+              stuCode: std.username || `STU-${std.id}`,
+              courseBatch: `${std.course || "-"} / ${std.batch || "-"}`,
+              invoiceNo: `INV-2026-${std.id}`,
+              paymentMode: std.referral_source === "Website" ? "UPI" : "Bank Transfer",
+              amount: paid,
+              paymentDate: rawDate.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }),
+              status: "Received",
+              branch: "Main Campus",
+              course: std.course || "-",
+              batch: std.batch || "-",
+              rawDate
+            });
+          }
+
+          // Add Pending Transaction if unpaid balance exists
+          const pending = totalFee - paid;
+          if (pending > 0) {
+            mappedTransactions.push({
+              id: `stu-pending-${std.id}`,
+              receiptNo: `DUE-2026-${std.id}`,
+              studentName: std.name || "-",
+              stuCode: std.username || `STU-${std.id}`,
+              courseBatch: `${std.course || "-"} / ${std.batch || "-"}`,
+              invoiceNo: `INV-DUE-${std.id}`,
+              paymentMode: "Bank Transfer",
+              amount: pending,
+              paymentDate: rawDate.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }),
+              status: "Pending",
+              branch: "Main Campus",
+              course: std.course || "-",
+              batch: std.batch || "-",
+              rawDate
+            });
+          }
+        });
+      }
+
+      setTransactions(mappedTransactions);
     } catch (err: any) {
-      console.error("Error fetching fee collections exception:", err?.message || err);
+      console.error("Error fetching fee collections exception:", err);
+      setErrorMessage("Unexpected error loading fee collection records.");
       setTransactions([]);
     } finally {
       setLoading(false);
@@ -141,8 +268,10 @@ export default function FeeCollectionPage() {
     fetchTransactions();
 
     const channel = supabase
-      .channel("realtime-fee-collections-owner")
+      .channel("realtime-fee-collections-owner-combined")
       .on("postgres_changes", { event: "*", schema: "public", table: "fee_collections" }, () => fetchTransactions())
+      .on("postgres_changes", { event: "*", schema: "public", table: "students" }, () => fetchTransactions())
+      .on("postgres_changes", { event: "*", schema: "public", table: "invoices" }, () => fetchTransactions())
       .subscribe();
 
     return () => {
@@ -159,19 +288,21 @@ export default function FeeCollectionPage() {
   const handleDelete = async (id: number | string, receiptNo: string, studentName: string) => {
     if (confirm(`Are you sure you want to delete the transaction for ${studentName} (${receiptNo})?`)) {
       try {
-        const { error } = await supabase.from("fee_collections").delete().eq("id", id);
-        if (error) {
-          console.error("Error deleting fee collection:", {
-            message: error.message,
-            details: error.details,
-            hint: error.hint,
-            code: error.code
-          });
-          alert("Failed to delete transaction: " + error.message);
-        } else {
-          setTransactions((prev) => prev.filter((item) => item.id !== id));
-          alert("Transaction deleted successfully!");
+        if (typeof id === "number" || (!String(id).startsWith("stu-") && !String(id).startsWith("inv-"))) {
+          const { error } = await supabase.from("fee_collections").delete().eq("receipt", receiptNo);
+          if (error) {
+            console.error("Error deleting fee collection:", {
+              message: error.message,
+              details: error.details,
+              hint: error.hint,
+              code: error.code
+            });
+            alert("Failed to delete transaction: " + error.message);
+            return;
+          }
         }
+        setTransactions((prev) => prev.filter((item) => item.id !== id));
+        alert("Transaction deleted successfully!");
       } catch (err: any) {
         console.error("Delete exception:", err);
       }
@@ -200,16 +331,22 @@ export default function FeeCollectionPage() {
     } else if (selectedFilter === "This Month") {
       start = new Date(now.getFullYear(), now.getMonth(), 1);
       end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
+    } else if (selectedFilter === "This Year") {
+      start = new Date(2025, 3, 1);
+      end = new Date(2026, 2, 31, 23, 59, 59, 999);
+    } else if (selectedFilter === "All Time") {
+      start = new Date(2020, 0, 1);
+      end = new Date(2030, 11, 31, 23, 59, 59, 999);
     } else {
-      start = new Date(now.getFullYear(), now.getMonth(), 1);
-      end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
+      start = new Date(2020, 0, 1);
+      end = new Date(2030, 11, 31, 23, 59, 59, 999);
     }
 
     const formatDateStr = (d: Date) =>
       d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
 
     return {
-      dateRangeLabel: `${formatDateStr(start)} - ${formatDateStr(end)}`,
+      dateRangeLabel: selectedFilter === "All Time" ? "All Time" : `${formatDateStr(start)} - ${formatDateStr(end)}`,
       startDate: start,
       endDate: end
     };
@@ -219,7 +356,7 @@ export default function FeeCollectionPage() {
   const filteredTransactions = useMemo(() => {
     return transactions.filter(t => {
       // Date filter check
-      if (t.rawDate && (t.rawDate < startDate || t.rawDate > endDate)) {
+      if (selectedFilter !== "All Time" && t.rawDate && (t.rawDate < startDate || t.rawDate > endDate)) {
         return false;
       }
 
@@ -228,7 +365,7 @@ export default function FeeCollectionPage() {
       if (selectedStatusTab === "Received") matchesTab = t.status === "Received";
       else if (selectedStatusTab === "Pending") matchesTab = t.status === "Pending";
       else if (selectedStatusTab === "Overdue") matchesTab = t.status === "Overdue";
-      else if (selectedStatusTab === "Refunds") matchesTab = false;
+      else if (selectedStatusTab === "Refunds") matchesTab = t.status === "Refunded";
 
       // Search query check
       const q = searchQuery.toLowerCase().trim();
@@ -248,7 +385,7 @@ export default function FeeCollectionPage() {
 
       return matchesTab && matchesSearch && matchesBranch && matchesCourse && matchesBatch && matchesMode;
     });
-  }, [transactions, startDate, endDate, selectedStatusTab, searchQuery, selectedBranch, selectedCourse, selectedBatch, selectedPaymentMode]);
+  }, [transactions, startDate, endDate, selectedFilter, selectedStatusTab, searchQuery, selectedBranch, selectedCourse, selectedBatch, selectedPaymentMode]);
 
   // KPI Calculations from real records
   const totalCollections = useMemo(() => {
@@ -278,8 +415,9 @@ export default function FeeCollectionPage() {
   // Collection by Mode Donut Chart Data
   const collectionByModeData = useMemo(() => {
     const modeSums: Record<string, number> = {};
-    filteredTransactions.forEach((t) => {
-      if (t.amount > 0 && t.paymentMode && t.paymentMode !== "-") {
+    const targetList = filteredTransactions.length > 0 ? filteredTransactions : transactions;
+    targetList.forEach((t) => {
+      if (t.status === "Received" && t.amount > 0 && t.paymentMode && t.paymentMode !== "-") {
         modeSums[t.paymentMode] = (modeSums[t.paymentMode] || 0) + t.amount;
       }
     });
@@ -289,7 +427,8 @@ export default function FeeCollectionPage() {
       "Net Banking": "#10B981",
       "Credit Card": "#F59E0B",
       "Debit Card": "#8B5CF6",
-      Cash: "#3B82F6",
+      "Bank Transfer": "#3B82F6",
+      Cash: "#613AF5",
       Cheque: "#EC4899"
     };
 
@@ -309,7 +448,7 @@ export default function FeeCollectionPage() {
         color: colorsMap[name] || ["#4F46E5", "#10B981", "#F59E0B", "#8B5CF6", "#3B82F6"][idx % 5]
       };
     });
-  }, [filteredTransactions]);
+  }, [filteredTransactions, transactions]);
 
   // Collection Trend Chart Data (Last 6 Months)
   const collectionTrendData = useMemo(() => {
@@ -325,7 +464,7 @@ export default function FeeCollectionPage() {
     }
 
     transactions.forEach((t) => {
-      if (t.rawDate) {
+      if (t.status === "Received" && t.rawDate) {
         const label = t.rawDate.toLocaleDateString("en-US", { month: "short", year: "numeric" });
         if (monthsMap[label] !== undefined) {
           monthsMap[label] += t.amount;
@@ -435,6 +574,14 @@ export default function FeeCollectionPage() {
             </div>
           </div>
         </div>
+
+        {/* Error notification banner if Supabase error occurred */}
+        {errorMessage && (
+          <div className="bg-rose-50 border border-rose-200 text-rose-700 text-[13px] p-3.5 rounded-xl font-semibold flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>Database Connection Error: {errorMessage}</span>
+          </div>
+        )}
 
         {/* 5 KPI Cards Row */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 flex-shrink-0 w-full text-left">

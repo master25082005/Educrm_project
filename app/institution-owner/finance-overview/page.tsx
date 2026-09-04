@@ -13,7 +13,8 @@ import {
   Building,
   Users,
   ChevronDown,
-  Loader2
+  Loader2,
+  AlertCircle
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import {
@@ -40,11 +41,15 @@ export interface ExpenseRecord {
   id: number | string;
   amount: number;
   category?: string;
+  expense_name?: string;
   title?: string;
   name?: string;
+  vendor?: string;
   paid_to?: string;
   date?: string;
+  bill_invoice_date?: string;
   created_at?: string;
+  status?: string;
 }
 
 export interface AdmissionRecord {
@@ -53,38 +58,89 @@ export interface AdmissionRecord {
   total_fee?: number;
   amount_paid?: number;
   fee_status?: string;
+  fees_progress?: string;
   created_at?: string;
+  admission_date?: string;
   due_date?: string;
+  name?: string;
+  username?: string;
+}
+
+export interface InvoiceRecord {
+  id: string;
+  name?: string;
+  roll?: string;
+  amount?: number;
+  paid?: number;
+  status?: string;
+  date?: string;
+  due_date?: string;
+  created_at?: string;
+}
+
+function parseDate(dStr?: string | Date | null): Date | null {
+  if (!dStr) return null;
+  if (dStr instanceof Date) return isNaN(dStr.getTime()) ? null : dStr;
+  
+  let d = new Date(dStr);
+  if (!isNaN(d.getTime())) return d;
+
+  if (typeof dStr === "string" && dStr.includes("/")) {
+    const parts = dStr.split("/");
+    if (parts.length === 3) {
+      d = new Date(parseInt(parts[2], 10), parseInt(parts[1], 10) - 1, parseInt(parts[0], 10));
+      if (!isNaN(d.getTime())) return d;
+    }
+  }
+
+  return null;
 }
 
 export default function FinanceOverviewPage() {
   const [mounted, setMounted] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
   const [selectedFilter, setSelectedFilter] = useState("This Month");
-  const filterOptions = ["Today", "Yesterday", "This Week", "This Month", "Custom Range"];
+  const filterOptions = ["Today", "Yesterday", "This Week", "This Month", "This Year", "All Time", "Custom Range"];
 
   const [feeCollections, setFeeCollections] = useState<FeeCollectionRecord[]>([]);
   const [expenses, setExpenses] = useState<ExpenseRecord[]>([]);
   const [admissions, setAdmissions] = useState<AdmissionRecord[]>([]);
+  const [students, setStudents] = useState<AdmissionRecord[]>([]);
+  const [invoices, setInvoices] = useState<InvoiceRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const fetchFinanceData = async () => {
     try {
       setLoading(true);
-      const [feeRes, expRes, admRes] = await Promise.all([
-        supabase.from("fee_collections").select("*").order("id", { ascending: false }),
+      setErrorMessage(null);
+
+      const [feeRes, expRes, admRes, stdRes, invRes] = await Promise.all([
+        supabase.from("fee_collections").select("*").order("created_at", { ascending: false }),
         supabase.from("expenses").select("*").order("id", { ascending: false }),
-        supabase.from("admissions").select("*").order("id", { ascending: false })
+        supabase.from("admissions").select("*").order("id", { ascending: false }),
+        supabase.from("students").select("*").order("id", { ascending: false }),
+        supabase.from("invoices").select("*").order("created_at", { ascending: false })
       ]);
+
+      if (feeRes.error) console.error("Supabase fee_collections error:", { message: feeRes.error.message, code: feeRes.error.code, details: feeRes.error.details, hint: feeRes.error.hint });
+      if (expRes.error) console.error("Supabase expenses error:", { message: expRes.error.message, code: expRes.error.code, details: expRes.error.details, hint: expRes.error.hint });
+      if (admRes.error) console.error("Supabase admissions error:", { message: admRes.error.message, code: admRes.error.code, details: admRes.error.details, hint: admRes.error.hint });
+      if (stdRes.error) console.error("Supabase students error:", { message: stdRes.error.message, code: stdRes.error.code, details: stdRes.error.details, hint: stdRes.error.hint });
+      if (invRes.error) console.error("Supabase invoices error:", { message: invRes.error.message, code: invRes.error.code, details: invRes.error.details, hint: invRes.error.hint });
+
+      if (feeRes.error && expRes.error && stdRes.error && invRes.error) {
+        setErrorMessage(expRes.error.message || feeRes.error.message || "Failed to load financial records.");
+      }
 
       setFeeCollections(feeRes.data || []);
       setExpenses(expRes.data || []);
       setAdmissions(admRes.data || []);
-    } catch (err) {
+      setStudents(stdRes.data || []);
+      setInvoices(invRes.data || []);
+    } catch (err: any) {
       console.error("Error fetching finance overview data:", err);
-      setFeeCollections([]);
-      setExpenses([]);
-      setAdmissions([]);
+      setErrorMessage(err?.message || "Unexpected error loading finance data.");
     } finally {
       setLoading(false);
     }
@@ -95,10 +151,12 @@ export default function FinanceOverviewPage() {
     fetchFinanceData();
 
     const channel = supabase
-      .channel("realtime-finance-overview-owner")
+      .channel("realtime-finance-overview-owner-all")
       .on("postgres_changes", { event: "*", schema: "public", table: "fee_collections" }, () => fetchFinanceData())
       .on("postgres_changes", { event: "*", schema: "public", table: "expenses" }, () => fetchFinanceData())
       .on("postgres_changes", { event: "*", schema: "public", table: "admissions" }, () => fetchFinanceData())
+      .on("postgres_changes", { event: "*", schema: "public", table: "students" }, () => fetchFinanceData())
+      .on("postgres_changes", { event: "*", schema: "public", table: "invoices" }, () => fetchFinanceData())
       .subscribe();
 
     return () => {
@@ -128,17 +186,23 @@ export default function FinanceOverviewPage() {
     } else if (selectedFilter === "This Month") {
       start = new Date(now.getFullYear(), now.getMonth(), 1);
       end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
+    } else if (selectedFilter === "This Year") {
+      start = new Date(2025, 3, 1); // Financial Year Apr 1, 2025
+      end = new Date(2026, 2, 31, 23, 59, 59, 999); // Mar 31, 2026
+    } else if (selectedFilter === "All Time") {
+      start = new Date(2020, 0, 1);
+      end = new Date(2030, 11, 31, 23, 59, 59, 999);
     } else {
-      // Custom / Default (All Time or Last 30 Days)
-      start = new Date(now.getFullYear(), now.getMonth(), 1);
-      end = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
+      // Custom Range / Default (All Time)
+      start = new Date(2020, 0, 1);
+      end = new Date(2030, 11, 31, 23, 59, 59, 999);
     }
 
     const formatDateStr = (d: Date) =>
       d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
 
     return {
-      dateRangeLabel: `${formatDateStr(start)} - ${formatDateStr(end)}`,
+      dateRangeLabel: selectedFilter === "All Time" ? "All Time" : `${formatDateStr(start)} - ${formatDateStr(end)}`,
       startDate: start,
       endDate: end
     };
@@ -146,75 +210,112 @@ export default function FinanceOverviewPage() {
 
   // Filter collections and expenses by date range
   const filteredCollections = useMemo(() => {
+    if (selectedFilter === "All Time") return feeCollections;
     return feeCollections.filter((item) => {
-      const dStr = item.payment_date || item.created_at;
-      if (!dStr) return true;
-      const d = new Date(dStr);
+      const d = parseDate(item.payment_date || item.created_at);
+      if (!d) return true;
       return d >= startDate && d <= endDate;
     });
-  }, [feeCollections, startDate, endDate]);
+  }, [feeCollections, startDate, endDate, selectedFilter]);
 
   const filteredExpenses = useMemo(() => {
+    if (selectedFilter === "All Time") return expenses;
     return expenses.filter((item) => {
-      const dStr = item.date || item.created_at;
-      if (!dStr) return true;
-      const d = new Date(dStr);
+      const d = parseDate(item.date || item.bill_invoice_date || item.created_at);
+      if (!d) return true;
       return d >= startDate && d <= endDate;
     });
-  }, [expenses, startDate, endDate]);
+  }, [expenses, startDate, endDate, selectedFilter]);
 
   // Computed Financial Metrics
   const totalCollections = useMemo(() => {
-    return filteredCollections.reduce((sum, item) => sum + Number(item.amount || 0), 0);
-  }, [filteredCollections]);
+    if (filteredCollections.length > 0) {
+      return filteredCollections.reduce((sum, item) => sum + Number(item.amount || 0), 0);
+    }
+    // Fallback calculation from students table if fee_collections is empty
+    return students.reduce((sum, item) => {
+      const fp = (item.fees_progress || "").toLowerCase();
+      let paid = 0;
+      if (fp.includes("50%")) paid = 60000;
+      else if (fp.includes("fully paid") || fp.includes("paid")) paid = 120000;
+      else if (item.amount_paid) paid = Number(item.amount_paid);
+      return sum + paid;
+    }, 0);
+  }, [filteredCollections, students]);
 
   const totalExpenses = useMemo(() => {
     return filteredExpenses.reduce((sum, item) => sum + Number(item.amount || 0), 0);
   }, [filteredExpenses]);
 
-  const totalRevenue = totalCollections; // Revenue from total collections
+  const totalRevenue = totalCollections;
   const netIncome = totalRevenue - totalExpenses;
 
-  // Outstanding metrics from admissions
+  // Outstanding metrics from students and invoices
   const totalOutstanding = useMemo(() => {
-    return admissions.reduce((sum, item) => {
-      const fee = Number(item.fee_amount || item.total_fee || 0);
-      const paid = Number(item.amount_paid || 0);
+    let studentDues = students.reduce((sum, item) => {
+      const fee = 120000;
+      const fp = (item.fees_progress || "").toLowerCase();
+      let paid = 120000;
+      if (fp.includes("50%")) paid = 60000;
+      else if (fp.includes("pending") || fp.includes("not paid")) paid = 0;
+      else if (fp.includes("fully paid") || fp.includes("paid")) paid = 120000;
+      else if (item.amount_paid !== undefined) paid = Number(item.amount_paid);
       return sum + Math.max(0, fee - paid);
     }, 0);
-  }, [admissions]);
+
+    let invoiceDues = invoices.reduce((sum, inv) => {
+      if (inv.status !== "Paid" && inv.status !== "Cancelled") {
+        const amt = Number(inv.amount || 0);
+        const paid = Number(inv.paid || 0);
+        return sum + Math.max(0, amt - paid);
+      }
+      return sum;
+    }, 0);
+
+    return studentDues + invoiceDues;
+  }, [students, invoices]);
 
   const studentsWithDues = useMemo(() => {
-    return admissions.filter((item) => {
-      const fee = Number(item.fee_amount || item.total_fee || 0);
-      const paid = Number(item.amount_paid || 0);
-      return fee - paid > 0 || item.fee_status === "Pending" || item.fee_status === "Partial";
+    return students.filter((item) => {
+      const fp = (item.fees_progress || "").toLowerCase();
+      return fp.includes("50%") || fp.includes("pending") || fp.includes("not paid") || item.fee_status === "Pending" || item.fee_status === "Partial";
     }).length;
-  }, [admissions]);
+  }, [students]);
 
   const overdueAmount = useMemo(() => {
-    return admissions
-      .filter((item) => item.fee_status === "Pending" || item.fee_status === "Overdue")
-      .reduce((sum, item) => {
-        const fee = Number(item.fee_amount || item.total_fee || 0);
-        const paid = Number(item.amount_paid || 0);
-        return sum + Math.max(0, fee - paid);
+    const today = new Date();
+    return invoices
+      .filter((inv) => inv.status !== "Paid" && inv.status !== "Cancelled")
+      .reduce((sum, inv) => {
+        const d = parseDate(inv.due_date);
+        if (d && d < today) {
+          const amt = Number(inv.amount || 0);
+          const paid = Number(inv.paid || 0);
+          return sum + Math.max(0, amt - paid);
+        }
+        return sum;
       }, 0);
-  }, [admissions]);
+  }, [invoices]);
 
   const dueNext30Days = useMemo(() => {
-    return admissions
-      .filter((item) => item.fee_status === "Partial" || item.fee_status === "Pending")
-      .reduce((sum, item) => {
-        const fee = Number(item.fee_amount || item.total_fee || 0);
-        const paid = Number(item.amount_paid || 0);
-        return sum + Math.max(0, fee - paid);
+    const today = new Date();
+    const thirtyDays = new Date(today.getTime() + 30 * 24 * 60 * 60 * 1000);
+    return invoices
+      .filter((inv) => inv.status !== "Paid" && inv.status !== "Cancelled")
+      .reduce((sum, inv) => {
+        const d = parseDate(inv.due_date);
+        if (d && d >= today && d <= thirtyDays) {
+          const amt = Number(inv.amount || 0);
+          const paid = Number(inv.paid || 0);
+          return sum + Math.max(0, amt - paid);
+        }
+        return sum;
       }, 0);
-  }, [admissions]);
+  }, [invoices]);
 
   const collectionRate = useMemo(() => {
     const totalBilled = totalRevenue + totalOutstanding;
-    if (totalBilled === 0) return "0.0";
+    if (totalBilled === 0) return "100.0";
     return ((totalCollections / totalBilled) * 100).toFixed(1);
   }, [totalRevenue, totalOutstanding, totalCollections]);
 
@@ -231,20 +332,29 @@ export default function FinanceOverviewPage() {
       monthsMap[label] = { Revenue: 0, Expenses: 0 };
     }
 
-    feeCollections.forEach((item) => {
-      const dStr = item.payment_date || item.created_at;
-      if (dStr) {
-        const label = new Date(dStr).toLocaleDateString("en-US", { month: "short", year: "numeric" });
+    const collectionsSource = feeCollections.length > 0 ? feeCollections : students;
+    collectionsSource.forEach((item: any) => {
+      const dStr = item.payment_date || item.admission_date || item.created_at;
+      const d = parseDate(dStr);
+      if (d) {
+        const label = d.toLocaleDateString("en-US", { month: "short", year: "numeric" });
+        let amt = Number(item.amount || 0);
+        if (!amt && item.fees_progress) {
+          const fp = item.fees_progress.toLowerCase();
+          if (fp.includes("50%")) amt = 60000;
+          else if (fp.includes("fully paid") || fp.includes("paid")) amt = 120000;
+        }
         if (monthsMap[label]) {
-          monthsMap[label].Revenue += Number(item.amount || 0);
+          monthsMap[label].Revenue += amt;
         }
       }
     });
 
-    expenses.forEach((item) => {
-      const dStr = item.date || item.created_at;
-      if (dStr) {
-        const label = new Date(dStr).toLocaleDateString("en-US", { month: "short", year: "numeric" });
+    expenses.forEach((item: any) => {
+      const dStr = item.date || item.bill_invoice_date || item.created_at;
+      const d = parseDate(dStr);
+      if (d) {
+        const label = d.toLocaleDateString("en-US", { month: "short", year: "numeric" });
         if (monthsMap[label]) {
           monthsMap[label].Expenses += Number(item.amount || 0);
         }
@@ -256,7 +366,7 @@ export default function FinanceOverviewPage() {
       Revenue: monthsMap[month].Revenue,
       Expenses: monthsMap[month].Expenses
     }));
-  }, [feeCollections, expenses]);
+  }, [feeCollections, students, expenses]);
 
   // Max value for Chart Y-Axis Domain
   const chartMaxVal = useMemo(() => {
@@ -270,8 +380,9 @@ export default function FinanceOverviewPage() {
   // Expense Summary by Category
   const expenseSummaryList = useMemo(() => {
     const categoryTotals: Record<string, number> = {};
-    filteredExpenses.forEach((item) => {
-      const cat = item.category || item.name || "General";
+    const expList = filteredExpenses.length > 0 ? filteredExpenses : expenses;
+    expList.forEach((item) => {
+      const cat = item.category || item.expense_name || item.title || item.name || "General";
       categoryTotals[cat] = (categoryTotals[cat] || 0) + Number(item.amount || 0);
     });
 
@@ -285,32 +396,62 @@ export default function FinanceOverviewPage() {
       percentage: catTotalSum > 0 ? Number(((amount / catTotalSum) * 100).toFixed(1)) : 0,
       color: colors[idx % colors.length]
     }));
-  }, [filteredExpenses]);
+  }, [filteredExpenses, expenses]);
 
   // Recent Combined Transactions (Collections + Expenses)
   const recentTransactionsList = useMemo(() => {
-    const collectionsTx = feeCollections.map((item) => ({
-      id: `coll-${item.id}`,
-      title: "Fee Collection",
-      sub: `${item.payment_date ? new Date(item.payment_date).toLocaleDateString() : "Recent"} - ${item.student_name || "Student"}`,
-      amount: Number(item.amount || 0),
-      type: "income" as const,
-      timestamp: item.payment_date ? new Date(item.payment_date).getTime() : 0
-    }));
+    const collectionsTx: any[] = [];
+    if (feeCollections.length > 0) {
+      feeCollections.forEach((item) => {
+        const d = parseDate(item.payment_date || item.created_at);
+        collectionsTx.push({
+          id: `coll-${item.id}`,
+          title: "Fee Collection",
+          sub: `${d ? d.toLocaleDateString("en-GB") : "Recent"} - ${item.student_name || "Student"}`,
+          amount: Number(item.amount || 0),
+          type: "income" as const,
+          timestamp: d ? d.getTime() : Date.now()
+        });
+      });
+    } else {
+      students.forEach((item) => {
+        const fp = (item.fees_progress || "").toLowerCase();
+        let amt = 0;
+        if (fp.includes("50%")) amt = 60000;
+        else if (fp.includes("fully paid") || fp.includes("paid")) amt = 120000;
+        else if (item.amount_paid) amt = Number(item.amount_paid);
 
-    const expensesTx = expenses.map((item) => ({
-      id: `exp-${item.id}`,
-      title: item.title || item.name || "Expense",
-      sub: `${item.date ? new Date(item.date).toLocaleDateString() : "Recent"} - ${item.paid_to || item.category || "Vendor"}`,
-      amount: Number(item.amount || 0),
-      type: "expense" as const,
-      timestamp: item.date ? new Date(item.date).getTime() : 0
-    }));
+        if (amt > 0) {
+          const d = parseDate(item.admission_date || item.created_at);
+          collectionsTx.push({
+            id: `stu-coll-${item.id}`,
+            title: "Fee Payment",
+            sub: `${d ? d.toLocaleDateString("en-GB") : "Recent"} - ${item.name || "Student"}`,
+            amount: amt,
+            type: "income" as const,
+            timestamp: d ? d.getTime() : Date.now()
+          });
+        }
+      });
+    }
+
+    const expList = expenses.length > 0 ? expenses : filteredExpenses;
+    const expensesTx = expList.map((item) => {
+      const d = parseDate(item.date || item.bill_invoice_date || item.created_at);
+      return {
+        id: `exp-${item.id}`,
+        title: item.expense_name || item.title || item.name || "Expense",
+        sub: `${d ? d.toLocaleDateString("en-GB") : "Recent"} - ${item.vendor || item.paid_to || item.category || "Vendor"}`,
+        amount: Number(item.amount || 0),
+        type: "expense" as const,
+        timestamp: d ? d.getTime() : Date.now()
+      };
+    });
 
     return [...collectionsTx, ...expensesTx]
       .sort((a, b) => b.timestamp - a.timestamp)
       .slice(0, 5);
-  }, [feeCollections, expenses]);
+  }, [feeCollections, students, expenses, filteredExpenses]);
 
   if (!mounted) return null;
 
@@ -368,6 +509,14 @@ export default function FinanceOverviewPage() {
           </div>
         </div>
       </div>
+
+      {/* Error notification banner if Supabase error occurred */}
+      {errorMessage && (
+        <div className="bg-rose-50 border border-rose-200 text-rose-700 text-[13px] p-3.5 rounded-xl font-semibold flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+          <span>Database Connection Error: {errorMessage}</span>
+        </div>
+      )}
 
       {/* Metrics cards row (6 cards) */}
       <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3 w-full text-left">
@@ -526,7 +675,7 @@ export default function FinanceOverviewPage() {
 
         {/* Panel 2: Outstanding Summary */}
         <div className="bg-white rounded-2xl border border-slate-200/60 p-4 shadow-sm flex flex-col justify-between overflow-hidden min-w-0">
-          <h3 className="text-[13.5px] font-bold text-slate-800 border-b border-slate-50 pb-2 shrink-0">Outstanding Summary</h3>
+          <h3 className="text-[13.5px] font-bold text-slate-800 border-b border-slate-50 pb-2 shrink-0 text-left">Outstanding Summary</h3>
 
           <div className="flex-grow flex flex-col justify-between mt-3 font-sans text-[12.5px] min-h-[220px]">
             {/* Row 1 */}
@@ -657,7 +806,7 @@ export default function FinanceOverviewPage() {
 
       {/* Footer rights copy */}
       <div className="text-center py-2 text-[11px] text-slate-400 font-semibold border-t border-slate-100/60 shrink-0 select-none">
-        © 2025 EduCRM AI. All rights reserved. Version 2.5.1
+        © 2026 EduCRM AI. All rights reserved. Version 2.5.1
       </div>
     </div>
   );

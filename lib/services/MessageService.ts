@@ -324,6 +324,15 @@ export class MessageService {
       userProfile?.email
     ].filter(Boolean) as string[]));
 
+    // Resolve target user aliases
+    const targetProfileRes = await this.userRepo.findById(tId);
+    const targetProfile = targetProfileRes.data || (await this.userRepo.findByEmail(tId)).data;
+    const possibleTargetIds = Array.from(new Set([
+      tId,
+      targetProfile?.id,
+      targetProfile?.email
+    ].filter(Boolean) as string[]));
+
     // Look for existing direct conversation
     const convsRes = await this.conversationRepo.findMany(possibleUserIds);
     if (convsRes.data && convsRes.data.length > 0) {
@@ -336,7 +345,7 @@ export class MessageService {
               .filter(m => m.conversation_id === conv.id)
               .map(m => m.user_id.toLowerCase());
             const hasCurrentUser = memberIds.some(id => possibleUserIds.map(p => p.toLowerCase()).includes(id));
-            const hasTargetUser = memberIds.includes(tId.toLowerCase());
+            const hasTargetUser = memberIds.some(id => possibleTargetIds.map(p => p.toLowerCase()).includes(id));
             if (hasCurrentUser && hasTargetUser) {
               return conv.id;
             }

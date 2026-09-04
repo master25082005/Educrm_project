@@ -1,24 +1,23 @@
 import { 
-  getCurrentTrainerAction,
-  getTrainerConversations,
+  getCurrentMessageUserAction,
+  getConversationsAction,
   getConversationMessagesAction,
-  sendTrainerMessageAction,
-  editTrainerMessageAction,
-  deleteTrainerMessageAction,
+  sendMessageAction,
+  editMessageAction,
+  deleteMessageAction,
   markConversationSeenAction,
   updateTypingStatusAction,
   updatePresenceStatusAction,
   getUsersForNewChatAction,
   createConversationAction,
-  getConversationKPIsAction,
-  getTrainerAliasesAction
-} from "@/app/trainer/messages/actions";
+  getUserAliasesAction
+} from "@/lib/actions/messageActions";
 import { User, Conversation, Message } from "@/types/messages";
 
 export const DEFAULT_SYSTEM_USERS: User[] = [];
 
 export async function getCurrentUser(): Promise<User | null> {
-  return await getCurrentTrainerAction();
+  return await getCurrentMessageUserAction();
 }
 
 export async function searchUsers(query: string, currentUserId: string): Promise<User[]> {
@@ -37,7 +36,7 @@ export async function createConversation(
 }
 
 export async function getConversations(currentUserId: string): Promise<Conversation[]> {
-  return await getTrainerConversations();
+  return await getConversationsAction();
 }
 
 export async function getMessages(
@@ -54,15 +53,15 @@ export async function sendMessage(
   messageText: string,
   attachmentUrl?: string
 ): Promise<Message | null> {
-  return await sendTrainerMessageAction(conversationId, messageText, attachmentUrl);
+  return await sendMessageAction(conversationId, messageText, attachmentUrl);
 }
 
 export async function editMessage(messageId: string, newMessageText: string): Promise<boolean> {
-  return await editTrainerMessageAction(messageId, newMessageText);
+  return await editMessageAction(messageId, newMessageText);
 }
 
 export async function deleteMessage(messageId: string): Promise<boolean> {
-  return await deleteTrainerMessageAction(messageId);
+  return await deleteMessageAction(messageId);
 }
 
 export async function markSeen(conversationId: string, currentUserId: string): Promise<void> {
@@ -88,11 +87,15 @@ export async function getUnreadCount(conversationId: string, currentUserId: stri
 }
 
 export async function getPossibleUserIds(userId: string): Promise<string[]> {
-  const aliases = await getTrainerAliasesAction();
+  const aliases = await getUserAliasesAction();
   if (aliases.length > 0) return aliases;
   return [userId];
 }
 
 export async function getConversationKPIs() {
-  return await getConversationKPIsAction();
+  const convs = await getConversationsAction();
+  return {
+    totalConversations: convs.length,
+    unreadConversations: convs.filter(c => (c.unread_count || 0) > 0).length,
+  };
 }

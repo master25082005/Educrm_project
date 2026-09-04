@@ -41,22 +41,32 @@ export function useConversations(currentUserId: string | undefined, activeConver
   };
 
   const fetchAll = async (isBackground = false) => {
-    if (!currentUserId) return;
+    if (!currentUserId) {
+      setLoading(false);
+      return;
+    }
     if (!isBackground) setLoading(true);
-    const data = await getConversations(currentUserId);
-    // Sort by latest message date or creation date
-    const sorted = data.sort((a, b) => {
-      const timeA = new Date(a.last_message?.created_at || a.created_at).getTime();
-      const timeB = new Date(b.last_message?.created_at || b.created_at).getTime();
-      return timeB - timeA;
-    });
-    setConversations(sorted);
-    if (!isBackground) setLoading(false);
+    try {
+      const data = await getConversations(currentUserId);
+      const sorted = (data || []).sort((a, b) => {
+        const timeA = new Date(a.last_message?.created_at || a.created_at).getTime();
+        const timeB = new Date(b.last_message?.created_at || b.created_at).getTime();
+        return timeB - timeA;
+      });
+      setConversations(sorted);
+    } catch (err) {
+      console.error("[useConversations] Error fetching conversations:", err);
+      setConversations([]);
+    } finally {
+      if (!isBackground) setLoading(false);
+    }
   };
 
   useEffect(() => {
     if (currentUserId) {
       fetchAll();
+    } else {
+      setLoading(false);
     }
   }, [currentUserId]);
 

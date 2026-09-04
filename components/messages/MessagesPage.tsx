@@ -142,11 +142,15 @@ export default function MessagesPage() {
   );
 
   const handleSelectUser = async (userId: string) => {
-    const currentId = currentUser?.id || "ENR-2025-0842";
-    const convId = await createConversation(currentId, userId);
-    if (convId) {
-      setActiveConversationId(convId);
-      refreshConversations();
+    try {
+      const currentId = currentUser?.id || "";
+      const convId = await createConversation(currentId, userId);
+      if (convId) {
+        await refreshConversations();
+        setActiveConversationId(convId);
+      }
+    } catch (err) {
+      console.error("[MessagesPage] Failed to select user / create conversation:", err);
     }
   };
 

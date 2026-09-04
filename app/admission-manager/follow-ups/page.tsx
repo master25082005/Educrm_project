@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import PageHeader from "@/components/ui/PageHeader";
 import EduSelect from "@/components/ui/EduSelect";
@@ -159,9 +160,11 @@ export default function FollowUpsPage() {
         }
       } else if (!result.success) {
         console.warn("[FollowUpsPage] Server action error:", result.error);
+        addToast(result.error || "Failed to load follow-ups", "error");
       }
     } catch (err: any) {
       console.error("Error loading follow-ups:", err.message);
+      addToast(err.message || "Failed to load follow-ups", "error");
     } finally {
       setLoading(false);
       setKpisLoading(false);
@@ -355,6 +358,85 @@ export default function FollowUpsPage() {
   const [viewPopupItem, setViewPopupItem] = useState<FollowUp | null>(null);
   const [editPopupItem, setEditPopupItem] = useState<FollowUp | null>(null);
   const [activeDropdownId, setActiveDropdownId] = useState<string | null>(null);
+  const [activeDropdownItem, setActiveDropdownItem] = useState<FollowUp | null>(null);
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number; maxHeight: number } | null>(null);
+  const activeAnchorRef = useRef<HTMLButtonElement | null>(null);
+
+  const calculateMenuPosition = useCallback((btn: HTMLButtonElement) => {
+    const rect = btn.getBoundingClientRect();
+    const menuWidth = 144; // w-36 = 144px
+    const menuHeight = 165; // estimated height for 4 action items
+    const vHeight = window.innerHeight;
+    const vWidth = window.innerWidth;
+
+    const spaceBelow = vHeight - rect.bottom;
+    const spaceAbove = rect.top;
+
+    let top: number;
+    let maxHeight: number;
+
+    if (spaceBelow < menuHeight && spaceAbove > spaceBelow) {
+      top = Math.max(10, rect.top - menuHeight - 6);
+      maxHeight = Math.min(menuHeight, spaceAbove - 16);
+    } else {
+      top = rect.bottom + 6;
+      maxHeight = Math.min(menuHeight, spaceBelow - 16);
+    }
+
+    let left = rect.right - menuWidth;
+    if (left + menuWidth > vWidth - 10) {
+      left = vWidth - menuWidth - 10;
+    }
+    if (left < 10) {
+      left = 10;
+    }
+
+    setMenuPos({ top, left, maxHeight: Math.max(100, maxHeight) });
+  }, []);
+
+  const toggleDropdown = (e: React.MouseEvent<HTMLButtonElement>, item: FollowUp) => {
+    e.stopPropagation();
+    if (activeDropdownId === item.id) {
+      setActiveDropdownId(null);
+      setActiveDropdownItem(null);
+      setMenuPos(null);
+      activeAnchorRef.current = null;
+    } else {
+      const btn = e.currentTarget;
+      activeAnchorRef.current = btn;
+      calculateMenuPosition(btn);
+      setActiveDropdownItem(item);
+      setActiveDropdownId(item.id);
+    }
+  };
+
+  useEffect(() => {
+    if (!activeDropdownId || !activeAnchorRef.current) return;
+
+    const handleUpdate = () => {
+      if (activeAnchorRef.current) {
+        calculateMenuPosition(activeAnchorRef.current);
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setActiveDropdownId(null);
+        setActiveDropdownItem(null);
+        setMenuPos(null);
+      }
+    };
+
+    window.addEventListener("scroll", handleUpdate, true);
+    window.addEventListener("resize", handleUpdate);
+    window.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      window.removeEventListener("scroll", handleUpdate, true);
+      window.removeEventListener("resize", handleUpdate);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [activeDropdownId, calculateMenuPosition]);
 
   // Local Search Input sync
   const [tableSearch, setTableSearch] = useState("");
@@ -403,7 +485,11 @@ export default function FollowUpsPage() {
       try {
         const f = sessionStorage.getItem("role_layout_start_date");
         const t = sessionStorage.getItem("role_layout_end_date");
-        if (f && t && f !== "" && t !== "") return { from: f, to: t };
+        if (f && t && f !== "" && t !== "") {
+          const fromStr = f.includes("T") ? f.split("T")[0] : f;
+          const toStr = t.includes("T") ? t.split("T")[0] : t;
+          return { from: fromStr, to: toStr };
+        }
       } catch {}
       return undefined;
     };
@@ -1014,62 +1100,11 @@ export default function FollowUpsPage() {
                             <td className="py-3.5 px-5 text-center relative" onClick={(e) => e.stopPropagation()}>
                               <div className="flex items-center justify-center">
                                 <button 
-                                  onClick={() => setActiveDropdownId(activeDropdownId === item.id ? null : item.id)}
+                                  onClick={(e) => toggleDropdown(e, item)}
                                   className="p-1.5 border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-500 hover:text-slate-700 cursor-pointer shadow-xs bg-white"
                                 >
                                   <MoreHorizontal className="w-4 h-4" />
                                 </button>
-
-                                {activeDropdownId === item.id && (
-                                  <>
-                                    <div className="fixed inset-0 z-10" onClick={() => setActiveDropdownId(null)}></div>
-                                    <div className="absolute right-3 top-10 bg-white border border-slate-150 rounded-xl shadow-lg p-1.5 z-20 w-36 text-left space-y-0.5 animate-in fade-in slide-in-from-top-2 duration-150">
-                                      <button 
-                                        onClick={() => {
-                                          setViewPopupItem(item);
-                                          setActiveDropdownId(null);
-                                        }}
-                                        className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
-                                      >
-                                        <Eye className="w-4 h-4 text-slate-400" /> View Details
-                                      </button>
-                                      <button 
-                                        onClick={() => {
-                                          setEditPopupItem({ ...item });
-                                          setActiveDropdownId(null);
-                                        }}
-                                        className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
-                                      >
-                                        <Pencil className="w-4 h-4 text-slate-400" /> Edit Details
-                                      </button>
-                                      <button 
-                                        onClick={async () => {
-                                          try {
-                                            const { error } = await supabase.from("follow_ups").delete().eq("id", item.id);
-                                            if (error) throw error;
-                                            addToast("Follow up deleted!", "success");
-                                            await loadFollowUps(dateRange);
-                                          } catch (err: any) {
-                                            addToast(`Error deleting follow up: ${err.message}`, "error");
-                                          }
-                                          setActiveDropdownId(null);
-                                        }}
-                                        className="w-full flex items-center gap-2 px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
-                                      >
-                                        <Trash2 className="w-4 h-4 text-rose-550" /> Delete
-                                      </button>
-                                      <button 
-                                        onClick={() => {
-                                          handleDownloadPDF(item);
-                                          setActiveDropdownId(null);
-                                        }}
-                                        className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
-                                      >
-                                        <FileText className="w-4 h-4 text-slate-400" /> Download PDF
-                                      </button>
-                                    </div>
-                                  </>
-                                )}
                               </div>
                             </td>
                           </tr>
@@ -1935,6 +1970,84 @@ export default function FollowUpsPage() {
         fields={followUpFields}
         onImport={handleImportFollowUps}
       />
+
+      {/* Viewport-Aware Action Menu Portal */}
+      {isMounted && activeDropdownId && activeDropdownItem && menuPos && createPortal(
+        <>
+          <div 
+            className="fixed inset-0 z-[9998]" 
+            onClick={(e) => {
+              e.stopPropagation();
+              setActiveDropdownId(null);
+              setActiveDropdownItem(null);
+              setMenuPos(null);
+            }} 
+          />
+          <div 
+            className="fixed bg-white border border-slate-150 rounded-xl shadow-lg p-1.5 z-[9999] w-36 text-left space-y-0.5 animate-in fade-in duration-150 overflow-y-auto"
+            style={{
+              top: `${menuPos.top}px`,
+              left: `${menuPos.left}px`,
+              maxHeight: `${menuPos.maxHeight}px`,
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button 
+              onClick={() => {
+                setViewPopupItem(activeDropdownItem);
+                setActiveDropdownId(null);
+                setActiveDropdownItem(null);
+                setMenuPos(null);
+              }}
+              className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+            >
+              <Eye className="w-4 h-4 text-slate-400" /> View Details
+            </button>
+            <button 
+              onClick={() => {
+                setEditPopupItem({ ...activeDropdownItem });
+                setActiveDropdownId(null);
+                setActiveDropdownItem(null);
+                setMenuPos(null);
+              }}
+              className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+            >
+              <Pencil className="w-4 h-4 text-slate-400" /> Edit Details
+            </button>
+            <button 
+              onClick={async () => {
+                const targetId = activeDropdownItem.id;
+                setActiveDropdownId(null);
+                setActiveDropdownItem(null);
+                setMenuPos(null);
+                try {
+                  const { error } = await supabase.from("follow_ups").delete().eq("id", targetId);
+                  if (error) throw error;
+                  addToast("Follow up deleted!", "success");
+                  await loadFollowUps(dateRange);
+                } catch (err: any) {
+                  addToast(`Error deleting follow up: ${err.message}`, "error");
+                }
+              }}
+              className="w-full flex items-center gap-2 px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+            >
+              <Trash2 className="w-4 h-4 text-rose-550" /> Delete
+            </button>
+            <button 
+              onClick={() => {
+                handleDownloadPDF(activeDropdownItem);
+                setActiveDropdownId(null);
+                setActiveDropdownItem(null);
+                setMenuPos(null);
+              }}
+              className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+            >
+              <FileText className="w-4 h-4 text-slate-400" /> Download PDF
+            </button>
+          </div>
+        </>,
+        document.body
+      )}
 
     </div>
   );

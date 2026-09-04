@@ -391,35 +391,45 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
       return d >= start && d <= end;
     };
 
+    const isManagerOrAdmin = (user: any) => {
+      if (!user) return true;
+      const r = String(user.role || "").toLowerCase().replace(/[\s_\-]/g, "");
+      return !r || r.includes("admin") || r.includes("manager") || r.includes("owner") || r.includes("super");
+    };
+
     const subordinateNames = reportingCounsellorNames;
-    const leadsFiltered = currentUser 
-      ? (currentUser.role === "Super Admin" ? leads : leads.filter(l => subordinateNames.includes(l.counsellor) || l.counsellor === currentUser.name))
+    const leadsFiltered = (currentUser && !isManagerOrAdmin(currentUser))
+      ? leads.filter(l => subordinateNames.length === 0 || subordinateNames.includes(l.counsellor) || l.counsellor === currentUser.name || !l.counsellor)
       : leads;
       
-    const enquiriesFiltered = currentUser
-      ? (currentUser.role === "Super Admin" ? enquiriesState : enquiriesState.filter(e => subordinateNames.includes(e.counsellor) || e.counsellor === currentUser.name))
+    const enquiriesFiltered = (currentUser && !isManagerOrAdmin(currentUser))
+      ? enquiriesState.filter(e => subordinateNames.length === 0 || subordinateNames.includes(e.counsellor) || e.counsellor === currentUser.name || !e.counsellor)
       : enquiriesState;
 
-    const studentsFiltered = currentUser
-      ? (currentUser.role === "Super Admin" ? studentsState : studentsState.filter(student => {
+    const studentsFiltered = (currentUser && !isManagerOrAdmin(currentUser))
+      ? studentsState.filter(student => {
           const matchingLead = leads.find(l => 
             (l.email && student.email && l.email.toLowerCase() === student.email.toLowerCase()) || 
             (l.phone && student.phone && l.phone.replace(/[\s+\-]/g, '') === student.phone.replace(/[\s+\-]/g, ''))
           );
-          return matchingLead ? (subordinateNames.includes(matchingLead.counsellor) || matchingLead.counsellor === currentUser.name) : false;
-        }))
+          return matchingLead ? (subordinateNames.includes(matchingLead.counsellor) || matchingLead.counsellor === currentUser.name) : true;
+        })
       : studentsState;
 
     const leadsThisWeek = leadsFiltered.filter(isWithinRange);
     const enquiriesThisWeek = enquiriesFiltered.filter(isWithinRange);
     const studentsThisWeek = studentsFiltered.filter(isWithinRange);
 
-    const totalLeads = leadsThisWeek.length;
-    const newLeads = leadsThisWeek.filter((l) => l.status === "New" || l.status === "New Leads").length;
-    const enquiries = enquiriesThisWeek.length;
-    const applications = enquiriesThisWeek.filter(e => e.status !== "New").length;
-    const admissions = studentsThisWeek.length;
-    const conversionRate = totalLeads
+    const totalLeads = leadsFiltered.length;
+    const newLeads = leadsFiltered.filter((l) => {
+      if (!l.status) return false;
+      const s = String(l.status).toLowerCase().trim().replace(/[\s_\-]/g, "");
+      return s === "new" || s === "newleads" || s === "newlead";
+    }).length;
+    const enquiries = enquiriesFiltered.length;
+    const applications = enquiriesFiltered.filter(e => e.status && String(e.status).toLowerCase().trim() !== "new").length;
+    const admissions = studentsFiltered.length;
+    const conversionRate = totalLeads > 0
       ? parseFloat(((admissions / totalLeads) * 100).toFixed(1))
       : 0;
 
@@ -486,12 +496,37 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
       { name: "Call", color: "#f59e0b" },
     ];
 
-    const weekLeads = kpiTotals.leadsThisWeek;
-    const totals = weekLeads.length;
+    const allLeads = kpiTotals.leadsFiltered;
+    const totals = allLeads.length;
+
+    const normSource = (src?: string) => {
+      if (!src) return "Others";
+      const s = String(src).toLowerCase().trim().replace(/[\s_\-]/g, "");
+      if (s.includes("website") || s.includes("site") || s.includes("web")) return "Website";
+      if (s.includes("referral") || s.includes("ref")) return "Referral";
+      if (s.includes("walkin") || s.includes("walk")) return "Walk-in";
+      if (s.includes("whatsapp") || s.includes("wa")) return "WhatsApp";
+      if (s.includes("call") || s.includes("phone")) return "Call";
+      return "Others";
+    };
+
+    const counts: Record<string, number> = {
+      "Website": 0,
+      "Walk-in": 0,
+      "Referral": 0,
+      "WhatsApp": 0,
+      "Call": 0,
+      "Others": 0
+    };
+
+    allLeads.forEach(l => {
+      const cat = normSource(l.source);
+      counts[cat] = (counts[cat] || 0) + 1;
+    });
+
     const sourceCounts = sources.map((src) => {
-      const value = weekLeads.filter((l) => l.source === src.name).length;
-      const percentVal = totals ? (value / totals) * 150 : 0; // scaled for chart representation
-      const percent = totals ? `${((value / totals) * 100).toFixed(1)}%` : "0.0%";
+      const value = counts[src.name] || 0;
+      const percent = totals > 0 ? `${((value / totals) * 100).toFixed(1)}%` : "0.0%";
       return {
         name: src.name,
         value,
@@ -500,19 +535,17 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
       };
     });
 
-    const definedSources = sources.map((s) => s.name);
-    const othersValue = weekLeads.filter((l) => !definedSources.includes(l.source)).length;
-    const othersPercent = totals ? `${((othersValue / totals) * 100).toFixed(1)}%` : "0.0%";
-
+    const othersVal = counts["Others"] || 0;
+    const othersPct = totals > 0 ? `${((othersVal / totals) * 100).toFixed(1)}%` : "0.0%";
     sourceCounts.push({
       name: "Others",
-      value: othersValue,
-      percent: othersPercent,
+      value: othersVal,
+      percent: othersPct,
       color: "#64748b",
     });
 
     return sourceCounts;
-  }, [kpiTotals.leadsThisWeek]);
+  }, [kpiTotals.leadsFiltered]);
 
   const sourceAdmissions = React.useMemo(() => {
     const sources = [
@@ -536,7 +569,7 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
 
     let totalAdmissions = 0;
 
-    kpiTotals.studentsThisWeek.forEach((student) => {
+    kpiTotals.studentsFiltered.forEach((student) => {
       const matchingLead = leads.find((l) =>
         (l.email && student.email && l.email.toLowerCase() === student.email.toLowerCase()) || 
         (l.phone && student.phone && l.phone.replace(/[\s+\-]/g, '') === student.phone.replace(/[\s+\-]/g, ''))
@@ -573,7 +606,7 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
     });
 
     return results.sort((a, b) => b.admissions - a.admissions);
-  }, [kpiTotals.studentsThisWeek, leads]);
+  }, [kpiTotals.studentsFiltered, leads]);
 
   const lineChartData = React.useMemo(() => {
     if (!chartDateRange) return [];
@@ -585,9 +618,36 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
     const diffTime = Math.abs(end.getTime() - start.getTime());
     const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
 
-    const getLeadDateLocal = (l: any) => {
-      const d = l.created_at ? new Date(l.created_at) : new Date();
+    const parseLeadDate = (dateVal: any): Date | null => {
+      if (!dateVal) return null;
+      if (dateVal instanceof Date) return isNaN(dateVal.getTime()) ? null : dateVal;
+      let str = String(dateVal).trim();
+      if (!str) return null;
+      if (/^\d{4}-\d{2}-\d{2}\s\d{2}:\d{2}/.test(str)) {
+        str = str.replace(" ", "T");
+      }
+      const d = new Date(str);
+      if (!isNaN(d.getTime())) return d;
+      return null;
+    };
+
+    const getLeadDateLocal = (l: any): Date | null => {
+      const dateVal = l.created_at || (l as any).created || (l as any).date;
+      const d = parseLeadDate(dateVal);
+      if (!d) return null;
       return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    };
+
+    const isNewLead = (st?: string) => {
+      if (!st) return false;
+      const s = String(st).toLowerCase().trim().replace(/[\s_\-]/g, "");
+      return s === "new" || s === "newleads" || s === "newlead";
+    };
+
+    const isConvertedLead = (st?: string) => {
+      if (!st) return false;
+      const s = String(st).toLowerCase().trim().replace(/[\s_\-]/g, "");
+      return s === "converted" || s === "convertedlead" || s === "convertedleads" || s === "admitted";
     };
 
     if (diffDays <= 31) {
@@ -595,22 +655,25 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
       const days = [];
       const cur = new Date(start);
       while (cur <= end) {
-        days.push(new Date(cur));
+        const dMidnight = new Date(cur.getFullYear(), cur.getMonth(), cur.getDate());
+        days.push(dMidnight);
         cur.setDate(cur.getDate() + 1);
       }
 
       return days.map(d => {
         const dateStr = d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+        const targetTime = d.getTime();
         const dayLeads = kpiTotals.leadsFiltered.filter(l => {
           const leadDate = getLeadDateLocal(l);
-          return leadDate.toDateString() === d.toDateString();
+          if (!leadDate) return false;
+          return leadDate.getTime() === targetTime;
         });
 
         return {
           date: dateStr,
           "Total Leads": dayLeads.length,
-          "New Leads": dayLeads.filter(l => l.status === "New" || l.status === "New Leads").length,
-          "Converted Leads": dayLeads.filter(l => l.status === "Converted").length
+          "New Leads": dayLeads.filter(l => isNewLead(l.status)).length,
+          "Converted Leads": dayLeads.filter(l => isConvertedLead(l.status)).length
         };
       });
     } else if (diffDays <= 90) {
@@ -618,9 +681,8 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
       const weeks = [];
       const cur = new Date(start);
       while (cur <= end) {
-        const weekStart = new Date(cur);
-        const weekEnd = new Date(cur);
-        weekEnd.setDate(weekEnd.getDate() + 6);
+        const weekStart = new Date(cur.getFullYear(), cur.getMonth(), cur.getDate(), 0, 0, 0, 0);
+        const weekEnd = new Date(cur.getFullYear(), cur.getMonth(), cur.getDate() + 6, 23, 59, 59, 999);
         if (weekEnd > end) {
           weekEnd.setTime(end.getTime());
         }
@@ -632,14 +694,15 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
         const label = `Wk ${idx + 1} (${w.start.toLocaleDateString("en-US", { month: "short", day: "numeric" })})`;
         const weekLeads = kpiTotals.leadsFiltered.filter(l => {
           const leadDate = getLeadDateLocal(l);
+          if (!leadDate) return false;
           return leadDate >= w.start && leadDate <= w.end;
         });
 
         return {
           date: label,
           "Total Leads": weekLeads.length,
-          "New Leads": weekLeads.filter(l => l.status === "New" || l.status === "New Leads").length,
-          "Converted Leads": weekLeads.filter(l => l.status === "Converted").length
+          "New Leads": weekLeads.filter(l => isNewLead(l.status)).length,
+          "Converted Leads": weekLeads.filter(l => isConvertedLead(l.status)).length
         };
       });
     } else {
@@ -649,7 +712,7 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
       const targetEnd = new Date(end.getFullYear(), end.getMonth(), 1);
       
       while (cur <= targetEnd) {
-        const mStart = new Date(cur.getFullYear(), cur.getMonth(), 1);
+        const mStart = new Date(cur.getFullYear(), cur.getMonth(), 1, 0, 0, 0, 0);
         const mEnd = new Date(cur.getFullYear(), cur.getMonth() + 1, 0, 23, 59, 59, 999);
         
         // clamp boundary
@@ -663,37 +726,67 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
       return months.map(m => {
         const monthLeads = kpiTotals.leadsFiltered.filter(l => {
           const leadDate = getLeadDateLocal(l);
+          if (!leadDate) return false;
           return leadDate >= m.start && leadDate <= m.end;
         });
 
         return {
           date: m.monthLabel,
           "Total Leads": monthLeads.length,
-          "New Leads": monthLeads.filter(l => l.status === "New" || l.status === "New Leads").length,
-          "Converted Leads": monthLeads.filter(l => l.status === "Converted").length
+          "New Leads": monthLeads.filter(l => isNewLead(l.status)).length,
+          "Converted Leads": monthLeads.filter(l => isConvertedLead(l.status)).length
         };
       });
     }
   }, [kpiTotals.leadsFiltered, chartDateRange]);
 
   const dynamicCounsellors = React.useMemo(() => {
-    return counsellors.map((c) => {
-      const cLeads = kpiTotals.leadsFiltered.filter(l => l.counsellor === c.name).length;
+    const counsellorMap = new Map<string, { id?: string; name: string }>();
+
+    if (counsellors && counsellors.length > 0) {
+      counsellors.forEach(c => {
+        if (c.name) counsellorMap.set(c.name, { id: c.id ? String(c.id) : undefined, name: c.name });
+      });
+    }
+
+    if (usersState && usersState.length > 0) {
+      usersState.forEach(u => {
+        const normRole = String(u.role || "").toLowerCase().replace(/[\s_\-]/g, "");
+        if ((normRole.includes("counsellor") || normRole.includes("telecaller")) && u.name) {
+          if (!counsellorMap.has(u.name)) {
+            counsellorMap.set(u.name, { id: u.id ? String(u.id) : undefined, name: u.name });
+          }
+        }
+      });
+    }
+
+    kpiTotals.leadsFiltered.forEach(l => {
+      const name = l.counsellor || (l as any).assigned;
+      if (name && name !== "Unassigned" && !counsellorMap.has(name)) {
+        counsellorMap.set(name, { name });
+      }
+    });
+
+    const activeList = Array.from(counsellorMap.values());
+    if (activeList.length === 0) return [];
+
+    return activeList.map((c) => {
+      const cLeads = kpiTotals.leadsFiltered.filter(l => l.counsellor === c.name || (l as any).assigned === c.name).length;
       const cEnquiries = kpiTotals.enquiriesFiltered.filter(e => e.counsellor === c.name).length;
-      const cApplications = kpiTotals.enquiriesFiltered.filter(e => e.counsellor === c.name).length;
+      const cApplications = kpiTotals.enquiriesFiltered.filter(e => e.counsellor === c.name && e.status && String(e.status).toLowerCase().trim() !== "new").length;
       const cAdmissions = kpiTotals.studentsFiltered.filter(student => {
         const matchingLead = kpiTotals.leadsFiltered.find(l => 
           (l.email && student.email && l.email.toLowerCase() === student.email.toLowerCase()) || 
           (l.phone && student.phone && l.phone.replace(/[\s+\-]/g, '') === student.phone.replace(/[\s+\-]/g, ''))
         );
-        return matchingLead ? matchingLead.counsellor === c.name : false;
+        return matchingLead ? (matchingLead.counsellor === c.name || (matchingLead as any).assigned === c.name) : false;
       }).length;
       
       const rateVal = cLeads ? (cAdmissions / cLeads) * 100 : 0;
       const rate = `${rateVal.toFixed(1)}%`;
       
       return {
-        id: c.id,
+        id: c.id || c.name,
         name: c.name,
         leads: cLeads,
         enquiries: cEnquiries,
@@ -701,8 +794,8 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
         admissions: cAdmissions,
         rate
       };
-    }).sort((a, b) => b.admissions - a.admissions);
-  }, [counsellors, kpiTotals.leadsFiltered, kpiTotals.enquiriesFiltered, kpiTotals.studentsFiltered]);
+    }).sort((a, b) => b.admissions - a.admissions || b.leads - a.leads);
+  }, [counsellors, usersState, kpiTotals.leadsFiltered, kpiTotals.enquiriesFiltered, kpiTotals.studentsFiltered]);
 
   // Modal Open States
   const [isAddLeadOpen, setIsAddLeadOpen] = useState(false);
@@ -823,18 +916,18 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
         }
 
         const [
-          { data: leadsData, error: leadsErr },
-          { data: counsellorsData, error: counsellorsErr },
-          { data: activitiesData, error: activitiesErr },
-          { data: tasksData, error: tasksErr },
-          { data: chatsData, error: chatsErr },
-          { data: permissionsData, error: permissionsErr },
-          { data: settingsData, error: settingsErr },
-          { data: enquiriesData, error: enquiriesErr },
-          { data: studentsData, error: studentsErr },
-          { data: telecallersData, error: telecallersErr },
-          { data: usersData, error: usersErr },
-          { data: followUpsData, error: followUpsErr }
+          leadsRes,
+          counsellorsRes,
+          activitiesRes,
+          tasksRes,
+          chatsRes,
+          permissionsRes,
+          settingsRes,
+          enquiriesRes,
+          studentsRes,
+          telecallersRes,
+          usersRes,
+          followUpsRes
         ] = await Promise.all([
           supabase.from("leads").select("*").order("created_at", { ascending: false }),
           supabase.from("counsellors").select("*").order("created_at", { ascending: true }),
@@ -850,10 +943,18 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
           supabase.from("follow_ups").select("*").order("created_at", { ascending: false })
         ]);
 
-        const firstErr = leadsErr || counsellorsErr || activitiesErr || tasksErr || chatsErr || permissionsErr || settingsErr || enquiriesErr || studentsErr || telecallersErr || usersErr || followUpsErr;
-        if (firstErr) {
-          throw firstErr;
-        }
+        const leadsData = leadsRes.data;
+        const counsellorsData = counsellorsRes.data;
+        const activitiesData = activitiesRes.data;
+        const tasksData = tasksRes.data;
+        const chatsData = chatsRes.data;
+        const permissionsData = permissionsRes.data;
+        const settingsData = settingsRes.data;
+        const enquiriesData = enquiriesRes.data;
+        const studentsData = studentsRes.data;
+        const telecallersData = telecallersRes.data;
+        const usersData = usersRes.data;
+        const followUpsData = followUpsRes.data;
 
       if (leadsData) {
         setLeads(leadsData.map((l: any) => ({
@@ -890,13 +991,32 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
         setCounsellors(counsellorsData);
       }
 
-      if (activitiesData) {
+      if (activitiesData && activitiesData.length > 0) {
         setActivities(activitiesData.map((a: any) => ({
           id: a.id,
           text: a.text,
           type: a.type,
           time: a.created_at || "Just now"
         })));
+      } else {
+        const dynamicActs: { id: number; text: string; type: string; time: string }[] = [];
+        (leadsData || []).slice(0, 3).forEach((l: any, idx: number) => {
+          dynamicActs.push({
+            id: 1000 + idx,
+            text: `New lead created: ${l.name} (${l.course || 'Course'}) via ${l.source || 'Website'}`,
+            type: l.source || "website",
+            time: l.created_at ? new Date(l.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : "Just now"
+          });
+        });
+        (studentsData || []).slice(0, 2).forEach((s: any, idx: number) => {
+          dynamicActs.push({
+            id: 2000 + idx,
+            text: `Admission confirmed: ${s.name} enrolled in ${s.course || 'Course'}`,
+            type: "application",
+            time: s.created_at ? new Date(s.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : "Recently"
+          });
+        });
+        setActivities(dynamicActs);
       }
 
       if (tasksData) {
@@ -2785,15 +2905,7 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
                 ))}
               </div>
             </div>
-            <div className="text-center flex-shrink-0 mt-2 border-t border-slate-50 pt-2">
-              <button 
-                type="button"
-                onClick={() => setIsTrafficReportModalOpen(true)}
-                className="text-[10px] font-extrabold text-violet-650 hover:text-violet-750 transition-colors cursor-pointer"
-              >
-                View Full Report
-              </button>
-            </div>
+
           </div>
 
           {/* Recent Activities */}
@@ -2836,11 +2948,7 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
                 })}
               </div>
             </div>
-            <div className="text-center flex-shrink-0 mt-2 pt-2 border-t border-slate-50">
-              <Link href="/admission-manager/analytics" className="text-[10px] font-extrabold text-violet-650 hover:text-violet-750 transition-colors">
-                View All Activities
-              </Link>
-            </div>
+
           </div>
         </div>
 
@@ -2882,15 +2990,7 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
                 </tbody>
               </table>
             </div>
-            <div className="text-center flex-shrink-0 mt-2 pt-2 border-t border-slate-50">
-              <button 
-                type="button"
-                onClick={() => setIsCounsellorsModalOpen(true)}
-                className="text-[10px] font-extrabold text-violet-650 hover:text-violet-750 transition-colors cursor-pointer"
-              >
-                View All Counsellors
-              </button>
-            </div>
+
           </div>
 
           {/* Lead Funnel Chart (SVG) */}
@@ -3005,11 +3105,7 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
                 </div>
               </div>
             </div>
-            <div className="text-center flex-shrink-0 mt-2 border-t border-slate-50 pt-2">
-              <Link href="/admission-manager/admission-reports" className="text-[10px] font-extrabold text-violet-650 hover:text-violet-750 transition-colors">
-                View Funnel Report
-              </Link>
-            </div>
+
           </div>
 
           {/* Tasks & Follow Ups */}
@@ -3063,15 +3159,7 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
                 });
               })()}
             </div>
-            <div className="text-center flex-shrink-0 mt-2 pt-2 border-t border-slate-50">
-              <button 
-                type="button"
-                onClick={() => setIsTasksModalOpen(true)}
-                className="text-[10px] font-extrabold text-violet-650 hover:text-violet-750 transition-colors cursor-pointer"
-              >
-                View All Tasks
-              </button>
-            </div>
+
           </div>
         </div>
 
@@ -3139,11 +3227,7 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
                 </tbody>
               </table>
             </div>
-            <div className="text-center flex-shrink-0 mt-2 pt-2 border-t border-slate-50">
-              <Link href="/admission-manager/leads" className="text-[10px] font-extrabold text-violet-650 hover:text-violet-750 transition-colors">
-                View All Leads
-              </Link>
-            </div>
+
           </div>
 
           {/* Enquiries by Course */}
@@ -3168,11 +3252,7 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
                 ))
               )}
             </div>
-            <div className="text-center flex-shrink-0 mt-2 pt-2 border-t border-slate-50">
-              <Link href="/admission-manager/enquiries" className="text-[10px] font-extrabold text-violet-650 hover:text-violet-750 transition-colors">
-                View Full Report
-              </Link>
-            </div>
+
           </div>
         </div>
       </div>
