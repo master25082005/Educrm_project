@@ -317,7 +317,21 @@ export default function AddInstitutePage() {
     setSaving(true);
     try {
       // Uniqueness check
-      const { data: existing } = await supabase.from("institutes").select("id").eq("code", code.trim()).maybeSingle();
+      const { data: existing, error: checkErr } = await supabase
+        .from("institutes")
+        .select("id")
+        .eq("code", code.trim())
+        .maybeSingle();
+
+      if (checkErr) {
+        console.error("Supabase code uniqueness check error:", {
+          message: checkErr.message,
+          code: checkErr.code,
+          details: checkErr.details,
+          hint: checkErr.hint,
+        });
+      }
+
       if (existing) {
         addToast("This institute code is already in use.", "warning");
         setErr("code", "This institute code is already in use.");
@@ -326,48 +340,64 @@ export default function AddInstitutePage() {
         return;
       }
 
-      // Logo upload
-      let logoUrl: string | null = null;
-      if (logoFile) {
-        const ext = logoFile.name.split(".").pop();
-        const path = `${code.trim()}-${Date.now()}.${ext}`;
-        const { data: up, error: ue } = await supabase.storage.from("institute-logos").upload(path, logoFile, { upsert: true, contentType: logoFile.type });
-        if (!ue && up) {
-          const { data: ud } = supabase.storage.from("institute-logos").getPublicUrl(up.path);
-          logoUrl = ud?.publicUrl ?? null;
-        } else {
-          console.warn("Logo upload failed:", ue?.message);
-        }
+      // Format location & street address into the single DB 'address' column
+      const addressLines = [
+        address.trim(),
+        [city, state].filter(Boolean).join(", "),
+        pincode.trim() ? `PIN: ${pincode.trim()}` : "",
+        country,
+      ].filter(Boolean);
+      const formattedAddress = addressLines.length > 0 ? addressLines.join("\n") : null;
+
+      // Insert ONLY valid columns in public.institutes:
+      // (id, name, code, contact_person, plan_name, email, phone, status, address, created_at)
+      const { error: ie } = await supabase.from("institutes").insert([
+        {
+          name:           name.trim(),
+          code:           code.trim(),
+          contact_person: contactPerson.trim(),
+          plan_name:      plan || "Standard",
+          status:         status || "Active",
+          email:          email.trim() || null,
+          phone:          phone.trim() || null,
+          address:        formattedAddress,
+        },
+      ]);
+
+      if (ie) {
+        console.error("Supabase insert error:", {
+          message: ie.message,
+          code:    ie.code,
+          details: ie.details,
+          hint:    ie.hint,
+        });
+        addToast(`Error: ${ie.message}`, "warning");
+        setSaving(false);
+        return;
       }
 
-      // Insert
-      const { error: ie } = await supabase.from("institutes").insert([{
-        name:           name.trim(),
-        code:           code.trim(),
-        contact_person: contactPerson.trim(),
-        plan_name:      plan,
-        status,
-        email:          email.trim()   || null,
-        phone:          phone.trim()   || null,
-        address:        address.trim() || null,
-        website:        website.trim() || null,
-        country:        country        || null,
-        state:          state          || null,
-        city:           city           || null,
-        pincode:        pincode.trim() || null,
-        logo_url:       logoUrl,
-        students:       parseInt(students, 10)   || 0,
-        users_count:    parseInt(usersCount, 10) || 0,
-      }]);
-
-      if (ie) { addToast(`Error: ${ie.message}`, "warning"); setSaving(false); return; }
-
       // Log
-      try { await supabase.from("system_logs").insert([{ timestamp: new Date().toISOString(), user_name: "Super Admin", module: "Institutes", action: "Created", action_status: "success", details: `Created institute: ${name.trim()} (${code.trim()})`, ip_address: "127.0.0.1", log_level: "Info" }]); } catch(_) {}
+      try {
+        await supabase.from("system_logs").insert([
+          {
+            timestamp: new Date().toISOString(),
+            user_name: "Super Admin",
+            module: "Institutes",
+            action: "Created",
+            action_status: "success",
+            details: `Created institute: ${name.trim()} (${code.trim()})`,
+            ip_address: "127.0.0.1",
+            log_level: "Info",
+          },
+        ]);
+      } catch (logErr: any) {
+        console.warn("System log insertion notice:", logErr);
+      }
 
       addToast("Institute created successfully!", "success");
       setTimeout(() => router.push("/super-admin/institutes"), 1400);
     } catch (err: any) {
+      console.error("Unexpected error creating institute:", err);
       addToast("Unexpected error occurred.", "warning");
       setSaving(false);
     }

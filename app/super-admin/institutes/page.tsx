@@ -299,7 +299,18 @@ export default function InstitutesPage() {
           .select("*")
           .order("created_at", { ascending: false });
 
-        if (error || !data) { setInstitutes([]); return; }
+        if (error || !data) {
+          if (error) {
+            console.error("Supabase load institutes error:", {
+              message: error.message,
+              code: error.code,
+              details: error.details,
+              hint: error.hint,
+            });
+          }
+          setInstitutes([]);
+          return;
+        }
 
         const formatted = data.map((item: any) => ({
           name:      item.name,
@@ -307,12 +318,12 @@ export default function InstitutesPage() {
           owner:     item.contact_person || "—",
           plan:      item.plan_name || "Standard",
           status:    item.status,
-          students:  item.students != null ? String(item.students) : "0",
-          users:     item.users_count != null ? String(item.users_count) : "0",
-          logo_url:  item.logo_url || null,
-          createdOn: new Date(item.created_at).toLocaleDateString("en-US", {
+          students:  "0",
+          users:     "0",
+          logo_url:  null,
+          createdOn: item.created_at ? new Date(item.created_at).toLocaleDateString("en-US", {
             month: "short", day: "numeric", year: "numeric",
-          }),
+          }) : "—",
           id: item.id,
         }));
         setInstitutes(formatted);
@@ -324,7 +335,7 @@ export default function InstitutesPage() {
           suspended: data.filter((d: any) => d.status === "Suspended" || d.status === "Inactive").length,
         });
       } catch (err) {
-        console.warn("Error loading institutes:", err);
+        console.error("Error loading institutes:", err);
         setInstitutes([]);
       }
     }
@@ -364,7 +375,14 @@ export default function InstitutesPage() {
       }
 
       if (error || !data) {
-        console.warn("Could not load institute:", id, error);
+        if (error) {
+          console.error("Supabase view institute error:", {
+            message: error.message,
+            code: error.code,
+            details: error.details,
+            hint: error.hint,
+          });
+        }
       } else {
         setViewInstitute(data);
       }

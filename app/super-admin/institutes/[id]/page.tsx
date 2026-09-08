@@ -301,7 +301,19 @@ export default function EditInstitutePage() {
           data  = r2.data;
           error = r2.error;
         }
-        if (error || !data) { setNotFound(true); setLoading(false); return; }
+        if (error || !data) {
+          if (error) {
+            console.error("Supabase load institute error:", {
+              message: error.message,
+              code: error.code,
+              details: error.details,
+              hint: error.hint,
+            });
+          }
+          setNotFound(true);
+          setLoading(false);
+          return;
+        }
 
         // Read-only
         setCode(data.code ?? "");
@@ -314,17 +326,9 @@ export default function EditInstitutePage() {
         setStatus(data.status ?? "Active");
         setEmail(data.email ?? "");
         setPhone(data.phone ?? "");
-        setWebsite(data.website ?? "");
         setAddress(data.address ?? "");
-        setCountry(data.country ?? "");
-        setState(data.state ?? "");
-        setCity(data.city ?? "");
-        setPincode(data.pincode ?? "");
-        setStudents(data.students != null ? String(data.students) : "0");
-        setUsersCount(data.users_count != null ? String(data.users_count) : "0");
-        setExistingLogoUrl(data.logo_url ?? null);
       } catch (err) {
-        console.warn("Error loading institute:", err);
+        console.error("Error loading institute:", err);
         setNotFound(true);
       } finally {
         setLoading(false);
@@ -380,45 +384,41 @@ export default function EditInstitutePage() {
   const handleSave = async () => {
     setSaving(true);
     try {
-      let logoUrl: string | null = existingLogoUrl;
-      if (logoFile) {
-        const ext  = logoFile.name.split(".").pop();
-        const path = `${code}-${Date.now()}.${ext}`;
-        const { data: up, error: ue } = await supabase.storage.from("institute-logos").upload(path, logoFile, { upsert: true, contentType: logoFile.type });
-        if (!ue && up) {
-          const { data: ud } = supabase.storage.from("institute-logos").getPublicUrl(up.path);
-          logoUrl = ud?.publicUrl ?? null;
-        } else {
-          console.warn("Logo upload failed:", ue?.message);
-        }
-      } else if (removeExisting) {
-        logoUrl = null;
-      }
+      const addressLines = [
+        address.trim(),
+        [city, state].filter(Boolean).join(", "),
+        pincode.trim() ? `PIN: ${pincode.trim()}` : "",
+        country,
+      ].filter(Boolean);
+      const formattedAddress = addressLines.length > 0 ? addressLines.join("\n") : null;
 
+      // Update ONLY valid columns in public.institutes:
+      // name, contact_person, plan_name, status, email, phone, address
+      // NOTE: code and created_at are NEVER updated
       const { error: ue2 } = await supabase.from("institutes").update({
         name:           name.trim(),
         contact_person: contactPerson.trim(),
-        plan_name:      plan,
-        status,
-        email:          email.trim()   || null,
-        phone:          phone.trim()   || null,
-        address:        address.trim() || null,
-        website:        website.trim() || null,
-        country:        country        || null,
-        state:          state          || null,
-        city:           city           || null,
-        pincode:        pincode.trim() || null,
-        logo_url:       logoUrl,
-        students:       parseInt(students,   10) || 0,
-        users_count:    parseInt(usersCount, 10) || 0,
-        // NOTE: code and created_at are NEVER sent
+        plan_name:      plan || "Standard",
+        status:         status || "Active",
+        email:          email.trim() || null,
+        phone:          phone.trim() || null,
+        address:        formattedAddress,
       }).eq("id", id);
 
-      if (ue2) { addToast(`Error: ${ue2.message}`, "warning"); } else {
+      if (ue2) {
+        console.error("Supabase update institute error:", {
+          message: ue2.message,
+          code:    ue2.code,
+          details: ue2.details,
+          hint:    ue2.hint,
+        });
+        addToast(`Error: ${ue2.message}`, "warning");
+      } else {
         addToast("Institute updated successfully!", "success");
         setTimeout(() => router.push("/super-admin/institutes"), 1400);
       }
     } catch (err: any) {
+      console.error("Unexpected error updating institute:", err);
       addToast("Unexpected error occurred.", "warning");
     } finally {
       setSaving(false);
@@ -430,9 +430,22 @@ export default function EditInstitutePage() {
     setDeleting(true);
     try {
       const { error } = await supabase.from("institutes").delete().eq("id", id);
-      if (error) { addToast(`Failed to delete: ${error.message}`, "warning"); setShowDeleteModal(false); }
+      if (error) {
+        console.error("Supabase delete institute error:", {
+          message: error.message,
+          code:    error.code,
+          details: error.details,
+          hint:    error.hint,
+        });
+        addToast(`Failed to delete: ${error.message}`, "warning");
+        setShowDeleteModal(false);
+      }
       else { addToast("Institute deleted.", "warning"); setTimeout(() => router.push("/super-admin/institutes"), 1200); }
-    } catch { addToast("Unexpected error during deletion.", "warning"); setShowDeleteModal(false); }
+    } catch (err: any) {
+      console.error("Unexpected error deleting institute:", err);
+      addToast("Unexpected error during deletion.", "warning");
+      setShowDeleteModal(false);
+    }
     finally { setDeleting(false); }
   };
 

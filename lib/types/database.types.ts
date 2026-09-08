@@ -231,6 +231,18 @@ export interface DBInvoice {
   updated_at?: string | null;
 }
 
+export interface DBInstitute {
+  id: number;
+  name: string;
+  code: string;
+  contact_person: string | null;
+  plan_name: string | null;
+  email: string | null;
+  phone: string | null;
+  status: string | null;
+  address: string | null;
+  created_at: string;
+}
 
 export interface RepositoryResult<T> {
   data: T | null;
