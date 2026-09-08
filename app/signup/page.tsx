@@ -170,7 +170,7 @@ export default function SignUpPage() {
     setIsLoading(true);
 
     try {
-      // 1. Sign up with Supabase Auth
+      // ── Step 1: Create Auth user ─────────────────────────────────────────────
       const { data: authData, error: authErr } = await supabase.auth.signUp({
         email: cleanEmail,
         password: password,
@@ -184,12 +184,12 @@ export default function SignUpPage() {
       });
 
       if (authErr) {
-        console.error("Supabase Auth sign-up error:", {
+        console.error("[SignUp] Auth sign-up error:", {
           message: authErr.message,
           code: authErr.code,
           status: authErr.status,
         });
-        throw new Error(authErr.message || "Failed to create authentication user account.");
+        throw new Error(authErr.message || "Failed to create authentication account.");
       }
 
       if (!authData?.user?.id) {
@@ -197,102 +197,63 @@ export default function SignUpPage() {
       }
 
       const authUserId = authData.user.id;
+      console.log("[SignUp] Auth user created:", authUserId);
 
-      // 2. Upsert application profile into public.users table
+      // ── Step 2: Create application profile in public.users ──────────────────
+      // CRITICAL: If this fails, sign out so the Auth account is not orphaned.
       const { error: dbErr } = await supabase.from("users").upsert(
         {
-          id: authUserId,
+          id: authUserId,       // Links to auth.users.id — must match exactly
           name: cleanName,
           email: cleanEmail,
           phone: cleanPhone || null,
-          role: dbRole,
+          role: dbRole,         // e.g. "Institute Owner", "Student", "Telecaller"
           status: "Active",
         },
         { onConflict: "id" }
       );
 
       if (dbErr) {
-        console.error("Public users table profile creation error:", {
+        console.error("[SignUp] Profile creation error:", {
           message: dbErr.message,
           code: dbErr.code,
           details: dbErr.details,
           hint: dbErr.hint,
         });
-        throw new Error(`Failed to create user profile: ${dbErr.message}`);
-      }
-
-      // 3. Upsert into role-specific tables if Student or Telecaller
-      if (selectedRole === "Student") {
-        const { error: stErr } = await supabase.from("students").upsert(
-          {
-            id: authUserId,
-            name: cleanName,
-            email: cleanEmail,
-            phone: cleanPhone || null,
-            username: cleanEmail.split("@")[0],
-            status: "Active",
-          },
-          { onConflict: "id" }
+        await supabase.auth.signOut();
+        throw new Error(
+          `Account created in Auth but your profile could not be saved: ${dbErr.message}. Please try again.`
         );
-        if (stErr) {
-          console.warn("Student table insertion notice:", {
-            message: stErr.message,
-            code: stErr.code,
-            details: stErr.details,
-            hint: stErr.hint,
-          });
-        }
-      } else if (selectedRole === "Telecaller") {
-        const { error: tcErr } = await supabase.from("telecallers").upsert(
-          {
-            id: authUserId,
-            name: cleanName,
-            email: cleanEmail,
-            phone: cleanPhone || null,
-            status: "Active",
-          },
-          { onConflict: "id" }
+      }
+
+      // ── Step 3: Verify the profile row was actually written ──────────────────
+      // Guards against silent RLS blocks where upsert returns no error but row is missing.
+      const { data: verifyProfile, error: verifyErr } = await supabase
+        .from("users")
+        .select("id, role, status")
+        .eq("id", authUserId)
+        .maybeSingle();
+
+      if (verifyErr || !verifyProfile) {
+        console.error("[SignUp] Profile verification failed:", verifyErr);
+        await supabase.auth.signOut();
+        throw new Error(
+          "Profile could not be confirmed after creation. Please try again or contact support."
         );
-        if (tcErr) {
-          console.warn("Telecaller table insertion notice:", {
-            message: tcErr.message,
-            code: tcErr.code,
-            details: tcErr.details,
-            hint: tcErr.hint,
-          });
-        }
       }
 
-      // 4. Save local session
-      const userSession = {
-        id: authUserId,
-        name: cleanName,
-        email: cleanEmail,
-        role: dbRole,
-        avatar: selectedRole === "Student"
-          ? "https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=facearea&facepad=2&w=256&h=256&q=80"
-          : "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150",
-      };
+      console.log("[SignUp] Profile verified successfully:", verifyProfile);
 
-      if (typeof window !== "undefined") {
-        localStorage.setItem("crm_user", JSON.stringify(userSession));
-        localStorage.setItem("educrm_auth_user", JSON.stringify(userSession));
-        window.dispatchEvent(new Event("user_profile_updated"));
-
-        if (selectedRole === "Student") {
-          localStorage.setItem("student_id", authUserId);
-        } else if (selectedRole === "Telecaller") {
-          localStorage.setItem("telecaller_session", JSON.stringify(userSession));
-        }
-      }
-
-      setSuccessMessage("Account created successfully! Redirecting to your dashboard...");
+      // ── Step 4: Redirect to /login to complete the authoritative auth chain ──
+      // Login page detects the active session, validates the profile,
+      // then redirects to the correct portal. We do NOT bypass this check.
+      setSuccessMessage("Account created! Redirecting to sign in...");
 
       setTimeout(() => {
-        router.replace(activeRole.targetPath);
-      }, 1200);
+        router.replace("/login");
+      }, 1400);
     } catch (err: any) {
-      console.error("SignUp failed:", err);
+      console.error("[SignUp] Failed:", err);
       setError(err?.message || "An error occurred during account creation. Please try again.");
       setIsLoading(false);
     }
