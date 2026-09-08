@@ -63,7 +63,8 @@ export default function JournalEntriesPage() {
     const [activeTab, setActiveTab] = useState("All Entries");
   const [isSidePanelOpen, setIsSidePanelOpen] = useState(false);
   const [selectedEntry, setSelectedEntry] = useState<any | null>(null);
-    const [journalEntries, setJournalEntries] = useState<any[]>([]);
+  const [selectedEntryLines, setSelectedEntryLines] = useState<any[]>([]);
+  const [journalEntries, setJournalEntries] = useState<any[]>([]);
     const [searchQuery, setSearchQuery] = useState("");
     const [statusFilter, setStatusFilter] = useState("All Status");
     const [entriesPerPage, setEntriesPerPage] = useState(10);
@@ -96,6 +97,22 @@ export default function JournalEntriesPage() {
     useEffect(() => {
         fetchJournalEntries();
     }, []);
+
+    const handleSelectEntry = async (entry: any) => {
+        setSelectedEntry(entry);
+        setIsSidePanelOpen(true);
+        try {
+            const { data: lines } = await supabase
+                .from("journal_entry_lines")
+                .select("*")
+                .eq("journal_entry_id", entry.id)
+                .order("line_number", { ascending: true });
+            setSelectedEntryLines(lines || []);
+        } catch (err) {
+            console.warn("Could not fetch journal lines:", err);
+            setSelectedEntryLines([]);
+        }
+    };
 
     // Formatting currency in Indian Rupees style matching the screenshot
     function formatCurrency(amount: number) {
@@ -422,10 +439,7 @@ export default function JournalEntriesPage() {
                                     paginatedEntries.map((entry) => (
                                         <tr
                                             key={entry.id}
-                                            onClick={() => {
-                                                setSelectedEntry(entry);
-                                                setIsSidePanelOpen(true);
-                                            }}
+                                            onClick={() => handleSelectEntry(entry)}
                                             className={cn(
                                                 "hover:bg-slate-50/40 transition-colors cursor-pointer",
                                                 selectedEntry?.id === entry.id && isSidePanelOpen ? "bg-indigo-50/30" : ""
@@ -534,6 +548,34 @@ export default function JournalEntriesPage() {
                                     <FinanceStatusBadge status={selectedEntry.status} />
                                 </div>
                             </div>
+
+                            {/* Stored Journal Line Items */}
+                            {selectedEntryLines && selectedEntryLines.length > 0 && (
+                                <div className="pt-3 border-t border-slate-100 space-y-2">
+                                    <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
+                                        Journal Lines ({selectedEntryLines.length})
+                                    </span>
+                                    <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                                        {selectedEntryLines.map((l: any, i: number) => (
+                                            <div key={l.id || i} className="p-2.5 bg-slate-50 border border-slate-100 rounded-xl space-y-1 text-[11px]">
+                                                <div className="flex justify-between items-center font-bold text-slate-800">
+                                                    <span className="truncate max-w-[170px]">{l.account_name}</span>
+                                                    <span>
+                                                        {l.debit > 0 ? (
+                                                            <span className="text-emerald-600 font-mono font-bold">Dr. ₹{Number(l.debit).toLocaleString("en-IN")}</span>
+                                                        ) : (
+                                                            <span className="text-rose-500 font-mono font-bold">Cr. ₹{Number(l.credit).toLocaleString("en-IN")}</span>
+                                                        )}
+                                                    </span>
+                                                </div>
+                                                {l.description && (
+                                                    <p className="text-slate-400 font-normal truncate text-[10px]">{l.description}</p>
+                                                )}
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
 
                             {/* Action buttons inside detail view */}
                             <div className="pt-4 flex gap-2 border-t border-slate-100">
