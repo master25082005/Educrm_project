@@ -126,6 +126,12 @@ export default function SignUpPage() {
 
   const activeRole = ROLE_OPTIONS.find((r) => r.id === selectedRole) || ROLE_OPTIONS[0];
 
+  const normalizeRoleForDb = (role: string): string => {
+    if (role === "Institution Owner") return "Institute Owner";
+    if (role === "Institution Admin") return "Institute Admin";
+    return role;
+  };
+
   const handleSignUp = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
@@ -134,6 +140,7 @@ export default function SignUpPage() {
     const cleanName = fullName.trim();
     const cleanEmail = email.trim().toLowerCase();
     const cleanPhone = phone.trim();
+    const dbRole = normalizeRoleForDb(selectedRole);
 
     if (!cleanName) {
       setError("Please enter your full name.");
@@ -164,76 +171,96 @@ export default function SignUpPage() {
 
     try {
       // 1. Sign up with Supabase Auth
-      let authUserId = `usr-${Date.now()}`;
-      try {
-        const { data: authData, error: authErr } = await supabase.auth.signUp({
-          email: cleanEmail,
-          password: password,
-          options: {
-            data: {
-              name: cleanName,
-              role: selectedRole,
-              phone: cleanPhone,
-            },
+      const { data: authData, error: authErr } = await supabase.auth.signUp({
+        email: cleanEmail,
+        password: password,
+        options: {
+          data: {
+            name: cleanName,
+            role: dbRole,
+            phone: cleanPhone,
           },
+        },
+      });
+
+      if (authErr) {
+        console.error("Supabase Auth sign-up error:", {
+          message: authErr.message,
+          code: authErr.code,
+          status: authErr.status,
         });
-
-        if (authErr && !authErr.message.includes("already registered")) {
-          console.warn("Supabase Auth notice:", authErr.message);
-        }
-
-        if (authData?.user?.id) {
-          authUserId = authData.user.id;
-        }
-      } catch (e) {
-        console.warn("Supabase Auth exception, proceeding with profile registration:", e);
+        throw new Error(authErr.message || "Failed to create authentication user account.");
       }
 
-      // 2. Upsert user into public.users table
-      try {
-        await supabase.from("users").upsert(
-          {
-            id: authUserId,
-            name: cleanName,
-            email: cleanEmail,
-            phone: cleanPhone,
-            role: selectedRole,
-            status: "Active",
-          },
-          { onConflict: "id" }
-        );
-      } catch (dbErr) {
-        console.warn("Public users table insert notice:", dbErr);
+      if (!authData?.user?.id) {
+        throw new Error("Authentication provider did not return a valid user ID.");
+      }
+
+      const authUserId = authData.user.id;
+
+      // 2. Upsert application profile into public.users table
+      const { error: dbErr } = await supabase.from("users").upsert(
+        {
+          id: authUserId,
+          name: cleanName,
+          email: cleanEmail,
+          phone: cleanPhone || null,
+          role: dbRole,
+          status: "Active",
+        },
+        { onConflict: "id" }
+      );
+
+      if (dbErr) {
+        console.error("Public users table profile creation error:", {
+          message: dbErr.message,
+          code: dbErr.code,
+          details: dbErr.details,
+          hint: dbErr.hint,
+        });
+        throw new Error(`Failed to create user profile: ${dbErr.message}`);
       }
 
       // 3. Upsert into role-specific tables if Student or Telecaller
       if (selectedRole === "Student") {
-        try {
-          await supabase.from("students").upsert(
-            {
-              id: authUserId,
-              name: cleanName,
-              email: cleanEmail,
-              phone: cleanPhone,
-              username: cleanEmail.split("@")[0],
-              status: "Active",
-            },
-            { onConflict: "id" }
-          );
-        } catch (stErr) {}
+        const { error: stErr } = await supabase.from("students").upsert(
+          {
+            id: authUserId,
+            name: cleanName,
+            email: cleanEmail,
+            phone: cleanPhone || null,
+            username: cleanEmail.split("@")[0],
+            status: "Active",
+          },
+          { onConflict: "id" }
+        );
+        if (stErr) {
+          console.warn("Student table insertion notice:", {
+            message: stErr.message,
+            code: stErr.code,
+            details: stErr.details,
+            hint: stErr.hint,
+          });
+        }
       } else if (selectedRole === "Telecaller") {
-        try {
-          await supabase.from("telecallers").upsert(
-            {
-              id: authUserId,
-              name: cleanName,
-              email: cleanEmail,
-              phone: cleanPhone,
-              status: "Active",
-            },
-            { onConflict: "id" }
-          );
-        } catch (tcErr) {}
+        const { error: tcErr } = await supabase.from("telecallers").upsert(
+          {
+            id: authUserId,
+            name: cleanName,
+            email: cleanEmail,
+            phone: cleanPhone || null,
+            status: "Active",
+          },
+          { onConflict: "id" }
+        );
+        if (tcErr) {
+          console.warn("Telecaller table insertion notice:", {
+            message: tcErr.message,
+            code: tcErr.code,
+            details: tcErr.details,
+            hint: tcErr.hint,
+          });
+        }
       }
 
       // 4. Save local session
@@ -241,7 +268,7 @@ export default function SignUpPage() {
         id: authUserId,
         name: cleanName,
         email: cleanEmail,
-        role: selectedRole,
+        role: dbRole,
         avatar: selectedRole === "Student"
           ? "https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=facearea&facepad=2&w=256&h=256&q=80"
           : "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150",
@@ -259,12 +286,13 @@ export default function SignUpPage() {
         }
       }
 
-      setSuccessMessage("Account created successfully in Supabase Auth! Redirecting to your dashboard...");
+      setSuccessMessage("Account created successfully! Redirecting to your dashboard...");
 
       setTimeout(() => {
         router.replace(activeRole.targetPath);
       }, 1200);
     } catch (err: any) {
+      console.error("SignUp failed:", err);
       setError(err?.message || "An error occurred during account creation. Please try again.");
       setIsLoading(false);
     }
