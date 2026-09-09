@@ -686,22 +686,10 @@ export async function updateFollowUpForAdmissionManager(
     const supabase = await createSupabaseServerClient();
     await getAdmissionManagerOrThrow(supabase);
 
-    const { data: fu, error: fuErr } = await supabase.from("follow_ups").select("id, lead_id, status").eq("id", followUpId).maybeSingle();
-    if (fuErr) throw fuErr;
-    if (!fu) throw new Error("Follow-up not found.");
-
-    const payload: Record<string, any> = {};
-    if (updates.status !== undefined) payload.status = updates.status;
-    if (updates.type !== undefined) payload.type = updates.type;
-    if (updates.scheduled_at !== undefined) payload.scheduled_at = updates.scheduled_at;
-    if (updates.remarks !== undefined) payload.remarks = updates.remarks.trim();
-
-    if (Object.keys(payload).length === 0) return { success: true, message: "No changes to apply." };
-
-    const { error: updateErr } = await supabase.from("follow_ups").update(payload).eq("id", followUpId);
-    if (updateErr) throw updateErr;
-
-    return { success: true, message: "Follow-up updated successfully." };
+    return {
+      success: false,
+      error: "Admission Manager portal is read-only. Modifying follow-up records is not permitted.",
+    };
   } catch (err: any) {
     return { success: false, error: err.message || "Failed to update follow-up" };
   }
