@@ -25,6 +25,7 @@ import {
 import { supabase } from "@/lib/supabaseClient";
 import { createClient } from "@supabase/supabase-js";
 import EduSelect from "@/components/ui/EduSelect";
+import { createStudentAdmissionAction } from "./actions";
 
 interface Toast {
   id: number;
@@ -209,6 +210,11 @@ export default function AddAdmissionPage() {
     return `${year}-${month}-${day}`;
   };
   const localTodayStr = getLocalTodayString();
+
+  const calculateStatusFromAdmissionDate = (dateStr: string): "Active" | "Inactive" => {
+    if (!dateStr) return "Active";
+    return dateStr <= localTodayStr ? "Active" : "Inactive";
+  };
 
   const getFormattedAdmissionDate = (dateStr: string) => {
     if (!dateStr) return "";
@@ -615,16 +621,14 @@ export default function AddAdmissionPage() {
       return;
     }
 
-
-    // Double check that phone number does not exceed varchar(20) limit
     const primaryPhone = `${phoneCode} ${phoneNumber}`;
     if (primaryPhone.length > 20) {
-      addToast("Phone number value exceeds database character limit.", "warning");
+      addToast("Phone number value exceeds character limit.", "warning");
       return;
     }
 
     try {
-      let uploadedAvatarUrl = null;
+      let uploadedAvatarUrl: string | undefined = undefined;
       if (profileImage) {
         try {
           const fileExt = profileImage.name.split('.').pop() || 'png';
@@ -633,89 +637,26 @@ export default function AddAdmissionPage() {
             .from("trainer-profile-images")
             .upload(filePath, profileImage, { upsert: true });
 
-          if (uploadError) throw uploadError;
-
-          const { data: urlData } = supabase.storage
-            .from("trainer-profile-images")
-            .getPublicUrl(filePath);
-
-          uploadedAvatarUrl = urlData.publicUrl;
+          if (!uploadError) {
+            const { data: urlData } = supabase.storage
+              .from("trainer-profile-images")
+              .getPublicUrl(filePath);
+            uploadedAvatarUrl = urlData.publicUrl;
+          }
         } catch (uploadExc: any) {
           console.error("Error uploading avatar:", uploadExc);
-          addToast("Failed to upload profile picture, enrolling student without avatar.", "warning");
         }
       }
 
-      // 1. Initialize temporary Supabase client with persistSession: false to avoid signing out the manager
-      const tempClient = createClient(
-        process.env.NEXT_PUBLIC_SUPABASE_URL || "",
-        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "",
-        {
-          auth: {
-            persistSession: false,
-            autoRefreshToken: false,
-            detectSessionInUrl: false
-          }
-        }
-      );
-
-      // 2. Register the student in Supabase Auth
-      let authUserId = `USR-STUDENT-${Math.floor(1000 + Math.random() * 9000)}`;
-      if (email && password) {
-        try {
-          const { data: authData, error: authError } = await tempClient.auth.signUp({
-            email: email,
-            password: password,
-            options: {
-              data: {
-                name: fullName,
-                phone: `${phoneCode} ${phoneNumber}`,
-                role: "Student"
-              }
-            }
-          });
-
-          if (authError) {
-            console.warn("Supabase Auth sign-up failed for student:", authError.message);
-          } else if (authData.user) {
-            authUserId = authData.user.id;
-          }
-        } catch (authExc) {
-          console.warn("Auth signup exception:", authExc);
-        }
-      }
-
-      // 3. Sync to public.users table
-      try {
-        const { data: { user: authUser } } = await supabase.auth.getUser();
-        const currentUserId = authUser?.id || "USR-AM-01";
-
-        await supabase.from("users").insert([{
-          id: authUserId,
-          name: fullName,
-          email: email,
-          phone: `${phoneCode} ${phoneNumber}`,
-          role: "Student",
-          status: status,
-          last_login: "Never",
-          created_by_id: currentUserId,
-          reporting_to_id: currentUserId,
-          date_of_joining: new Date().toISOString().split("T")[0]
-        }]);
-      } catch (dbUserErr) {
-        console.warn("Failed to sync student to users table:", dbUserErr);
-      }
-
-      // 4. Enroll in public.students table (using studentId as the unique username)
-      const { error } = await supabase.from("students").insert({
-        name: fullName,
-        username: studentId,
+      const res = await createStudentAdmissionAction({
+        fullName: fullName.trim(),
+        email: email.trim().toLowerCase(),
+        password: password,
+        phoneCode: phoneCode,
+        phoneNumber: phoneNumber,
         course: course,
         batch: batch,
-        status: status,
-        phone: `${phoneCode} ${phoneNumber}`,
-        avatar_url: uploadedAvatarUrl,
-        email: email,
+        studentId: studentId,
         dob: dob,
         gender: gender,
         city: city,
@@ -723,16 +664,20 @@ export default function AddAdmissionPage() {
         state: state,
         country: country,
         address: address,
-        fees_progress: feesProgress,
-        referral_source: referralSource,
-        contact_time: contactTime,
-        admission_date: getFormattedAdmissionDate(followUpDate),
+        feesProgress: feesProgress,
+        referralSource: referralSource,
+        contactTime: contactTime,
+        admissionDate: followUpDate,
         notes: notes,
+        avatarUrl: uploadedAvatarUrl,
       });
 
-      if (error) throw error;
+      if (!res.success) {
+        addToast(res.message || "Failed to create Student Auth account.", "warning");
+        return;
+      }
 
-      addToast("Student enrolled successfully! Redirecting...", "success");
+      addToast("Student account & admission enrolled successfully! Redirecting...", "success");
       setTimeout(() => {
         router.push("/admission-manager/admissions");
       }, 1500);
@@ -1401,16 +1346,17 @@ export default function AddAdmissionPage() {
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-[13px] font-semibold text-slate-700">Admission Status <span className="text-rose-500">*</span></label>
-                  <EduSelect
-                    placeholder="Select status"
-                    value={status}
-                    options={[
-                      { value: "Active", label: "Active" },
-                      { value: "Inactive", label: "Inactive" }
-                    ]}
-                    onChange={(val) => setStatus(val as "Active" | "Inactive")}
-                  />
+                  <label className="text-[13px] font-semibold text-slate-700">Calculated Status</label>
+                  <div className="h-[42px] bg-slate-50 border border-slate-200 rounded-xl px-3.5 flex items-center justify-between">
+                    <span className="text-[12px] font-semibold text-slate-500">From Admission Date</span>
+                    <span className={`px-2.5 py-1 rounded-md text-[11px] font-bold border ${
+                      calculateStatusFromAdmissionDate(followUpDate) === "Active"
+                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                        : "bg-amber-50 text-amber-700 border-amber-200"
+                    }`}>
+                      {calculateStatusFromAdmissionDate(followUpDate)}
+                    </span>
+                  </div>
                 </div>
 
                 <div className="flex flex-col gap-1.5">
@@ -1715,8 +1661,12 @@ export default function AddAdmissionPage() {
                     </div>
                     <div className="flex justify-between border-b border-slate-100 pb-1">
                       <span className="text-slate-400">Admission Status</span>
-                      <span className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold border ${status === "Active" ? "bg-emerald-50 text-emerald-700 border-emerald-100" : "bg-rose-50 text-rose-700 border-rose-100"}`}>
-                        {status}
+                      <span className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold border ${
+                        calculateStatusFromAdmissionDate(followUpDate) === "Active"
+                          ? "bg-emerald-50 text-emerald-700 border-emerald-100"
+                          : "bg-amber-50 text-amber-700 border-amber-100"
+                      }`}>
+                        {calculateStatusFromAdmissionDate(followUpDate)}
                       </span>
                     </div>
                     <div className="flex justify-between border-b border-slate-100 pb-1">

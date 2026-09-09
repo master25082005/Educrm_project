@@ -37,14 +37,6 @@ interface RoleOption {
 
 const ROLE_OPTIONS: RoleOption[] = [
   {
-    id: "Student",
-    label: "Student",
-    targetPath: "/student/dashboard",
-    icon: GraduationCap,
-    color: "from-blue-500 to-cyan-500",
-    desc: "Access learning modules, assignments & support tickets"
-  },
-  {
     id: "Trainer",
     label: "Trainer",
     targetPath: "/trainer/dashboard",
@@ -69,14 +61,6 @@ const ROLE_OPTIONS: RoleOption[] = [
     desc: "Manage fee collection, invoices & financial logs"
   },
   {
-    id: "Telecaller",
-    label: "Telecaller",
-    targetPath: "/telecaller/dashboard",
-    icon: PhoneCall,
-    color: "from-rose-500 to-pink-600",
-    desc: "Call leads, update status & track follow-ups"
-  },
-  {
     id: "Branch Manager",
     label: "Branch Manager",
     targetPath: "/branch-manager/dashboard",
@@ -93,14 +77,6 @@ const ROLE_OPTIONS: RoleOption[] = [
     desc: "Manage branch operations, courses & staff permissions"
   },
   {
-    id: "Institution Owner",
-    label: "Institution Owner",
-    targetPath: "/institution-owner/dashboard",
-    icon: Building,
-    color: "from-emerald-500 to-teal-600",
-    desc: "Manage campuses, financials & executive reports"
-  },
-  {
     id: "Super Admin",
     label: "Super Admin",
     targetPath: "/super-admin/dashboard",
@@ -115,7 +91,7 @@ export default function SignUpPage() {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
-  const [selectedRole, setSelectedRole] = useState<string>("Student");
+  const [selectedRole, setSelectedRole] = useState<string>("Trainer");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -141,6 +117,11 @@ export default function SignUpPage() {
     const cleanEmail = email.trim().toLowerCase();
     const cleanPhone = phone.trim();
     const dbRole = normalizeRoleForDb(selectedRole);
+
+    if (dbRole === "Institute Owner" || dbRole === "Telecaller" || dbRole === "Student") {
+      setError(`${selectedRole} accounts cannot be registered publicly. Accounts must be created by an authorized manager.`);
+      return;
+    }
 
     if (!cleanName) {
       setError("Please enter your full name.");

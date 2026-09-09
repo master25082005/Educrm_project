@@ -1,0 +1,235 @@
+"use server";
+
+import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createSupabaseServiceRoleClient } from "@/lib/supabase/service-role";
+import { getSuperAdminOrThrow } from "@/lib/auth/superAdminAuth";
+
+export interface CreateInstituteInput {
+  name: string;
+  code: string;
+  ownerName: string;
+  ownerEmail: string;
+  ownerPassword?: string;
+  plan: string;
+  status: string;
+  phone?: string;
+  website?: string;
+  address?: string;
+  country?: string;
+  state?: string;
+  city?: string;
+  pincode?: string;
+}
+
+export interface CreateInstituteResult {
+  success: boolean;
+  message?: string;
+  instituteId?: number;
+  ownerUserId?: string;
+}
+
+/**
+ * Server Action for Super Admin to create a new Institute and its corresponding Institute Owner account.
+ *
+ * Executes atomically:
+ *   1. Verifies caller is an active Super Admin
+ *   2. Validates institute code uniqueness in public.institutes
+ *   3. Validates email uniqueness in auth.users
+ *   4. Inserts row into public.institutes
+ *   5. Creates Auth user in auth.users via Supabase Admin API
+ *   6. Upserts public.users profile using the EXACT auth.users.id UUID
+ *   7. Verifies profile read-back
+ *   8. Performs rollback of previous steps if any stage fails
+ */
+export async function createInstituteWithOwnerAction(
+  input: CreateInstituteInput
+): Promise<CreateInstituteResult> {
+  try {
+    // 1. Verify caller is an active Super Admin
+    const supabaseServer = await createSupabaseServerClient();
+    await getSuperAdminOrThrow(supabaseServer);
+
+    const admin = createSupabaseServiceRoleClient();
+
+    const cleanName = input.name.trim();
+    const cleanCode = input.code.trim();
+    const cleanOwnerName = input.ownerName.trim();
+    const cleanOwnerEmail = input.ownerEmail.trim().toLowerCase();
+    const cleanPassword = input.ownerPassword?.trim();
+    const cleanPhone = input.phone?.trim() || null;
+
+    if (!cleanName || !cleanCode || !cleanOwnerName || !cleanOwnerEmail || !cleanPassword) {
+      return {
+        success: false,
+        message: "Missing required fields: Institute Name, Institute Code, Owner Name, Owner Email, or Temporary Password.",
+      };
+    }
+
+    if (cleanPassword.length < 6) {
+      return {
+        success: false,
+        message: "Temporary password must be at least 6 characters long.",
+      };
+    }
+
+    // 2. Check code uniqueness in public.institutes
+    const { data: existingCode } = await admin
+      .from("institutes")
+      .select("id")
+      .eq("code", cleanCode)
+      .maybeSingle();
+
+    if (existingCode) {
+      return {
+        success: false,
+        message: `Institute code "${cleanCode}" is already in use. Please choose a different code.`,
+      };
+    }
+
+    // 3. Check email uniqueness in auth.users
+    const { data: usersList, error: listErr } = await admin.auth.admin.listUsers({ perPage: 1000 });
+    if (listErr) {
+      console.warn("[createInstituteWithOwnerAction] Failed to list Auth users:", listErr.message);
+    }
+    const existingAuthUser = usersList?.users?.find(
+      (u) => u.email?.toLowerCase() === cleanOwnerEmail
+    );
+
+    if (existingAuthUser) {
+      return {
+        success: false,
+        message: `An account with email "${cleanOwnerEmail}" already exists in Supabase Auth. Please use a different email address for the Institute Owner.`,
+      };
+    }
+
+    // Format address
+    const addressLines = [
+      input.address?.trim(),
+      [input.city, input.state].filter(Boolean).join(", "),
+      input.pincode?.trim() ? `PIN: ${input.pincode.trim()}` : "",
+      input.country,
+    ].filter(Boolean);
+    const formattedAddress = addressLines.length > 0 ? addressLines.join("\n") : null;
+
+    // Step A: Insert into public.institutes
+    const { data: instData, error: instErr } = await admin
+      .from("institutes")
+      .insert([
+        {
+          name: cleanName,
+          code: cleanCode,
+          contact_person: cleanOwnerName,
+          plan_name: input.plan || "Standard",
+          status: input.status || "Active",
+          email: cleanOwnerEmail,
+          phone: cleanPhone,
+          address: formattedAddress,
+        },
+      ])
+      .select()
+      .single();
+
+    if (instErr || !instData) {
+      return {
+        success: false,
+        message: `Failed to create institute record: ${instErr?.message || "Unknown database error"}`,
+      };
+    }
+
+    const createdInstituteId = instData.id;
+
+    // Step B: Create Auth User in auth.users
+    const { data: authData, error: authErr } = await admin.auth.admin.createUser({
+      email: cleanOwnerEmail,
+      password: cleanPassword,
+      email_confirm: true,
+      user_metadata: {
+        name: cleanOwnerName,
+        role: "Institute Owner",
+        phone: cleanPhone,
+      },
+    });
+
+    if (authErr || !authData?.user?.id) {
+      // Rollback Step A
+      await admin.from("institutes").delete().eq("id", createdInstituteId);
+      return {
+        success: false,
+        message: `Failed to create Auth account for Institute Owner: ${authErr?.message || "Auth error"}`,
+      };
+    }
+
+    const authUserId = authData.user.id;
+
+    // Step C: Create public.users profile (id MUST equal authUserId)
+    const { error: profileErr } = await admin.from("users").upsert(
+      {
+        id: authUserId,
+        name: cleanOwnerName,
+        email: cleanOwnerEmail,
+        phone: cleanPhone,
+        role: "Institute Owner", // Canonical DB role value
+        status: "Active",
+      },
+      { onConflict: "id" }
+    );
+
+    if (profileErr) {
+      // Rollback Step B & Step A
+      await admin.auth.admin.deleteUser(authUserId);
+      await admin.from("institutes").delete().eq("id", createdInstituteId);
+      return {
+        success: false,
+        message: `Failed to create application profile for Institute Owner: ${profileErr.message}`,
+      };
+    }
+
+    // Step D: Verify profile read-back
+    const { data: verifyProfile } = await admin
+      .from("users")
+      .select("id, role, status")
+      .eq("id", authUserId)
+      .maybeSingle();
+
+    if (!verifyProfile) {
+      // Rollback Step B & Step A
+      await admin.auth.admin.deleteUser(authUserId);
+      await admin.from("institutes").delete().eq("id", createdInstituteId);
+      return {
+        success: false,
+        message: "Institute Owner profile creation could not be verified in database.",
+      };
+    }
+
+    // Step E: Log action
+    try {
+      await admin.from("system_logs").insert([
+        {
+          timestamp: new Date().toISOString(),
+          user_name: "Super Admin",
+          module: "Institutes",
+          action: "Created",
+          action_status: "success",
+          details: `Created institute ${cleanName} (${cleanCode}) and Institute Owner account (${cleanOwnerEmail})`,
+          ip_address: "127.0.0.1",
+          log_level: "Info",
+        },
+      ]);
+    } catch (e) {
+      console.warn("[createInstituteWithOwnerAction] Logging notice:", e);
+    }
+
+    return {
+      success: true,
+      message: "Institute and Institute Owner account created successfully!",
+      instituteId: createdInstituteId,
+      ownerUserId: authUserId,
+    };
+  } catch (err: any) {
+    console.error("[createInstituteWithOwnerAction] Exception:", err);
+    return {
+      success: false,
+      message: err?.message || "An unexpected server error occurred.",
+    };
+  }
+}

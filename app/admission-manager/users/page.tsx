@@ -9,6 +9,9 @@ import CSVImporter, { FieldDefinition } from "@/app/components/CSVImporter";
 import { exportToCSV } from "@/app/components/csvUtils";
 import { Download } from "lucide-react";
 import EduSelect from "@/components/ui/EduSelect";
+import { createTelecallerUserAction, updateTelecallerUserAction } from "./actions";
+import { supabase } from "@/lib/supabaseClient";
+import { createClient } from "@supabase/supabase-js";
 import {
   Search,
   Plus,
@@ -62,8 +65,6 @@ interface UserRecord {
   programAccess: string;
 }
 
-import { supabase } from "@/lib/supabaseClient";
-import { createClient } from "@supabase/supabase-js";
 
 function UsersContent() {
   const router = useRouter();
@@ -127,6 +128,7 @@ function UsersContent() {
       const { data, error } = await supabase
         .from("users")
         .select("*")
+        .eq("role", "Telecaller")
         .order("created_at", { ascending: false });
 
       if (error) throw error;
@@ -204,8 +206,6 @@ function UsersContent() {
   const [viewMode, setViewMode] = useState<"list" | "add">("list");
 
   // Filtering States
-  const [roleFilter, setRoleFilter] = useState("All");
-  const [deptFilter, setDeptFilter] = useState("All");
   const [statusFilter, setStatusFilter] = useState("All");
   const [tableSearch, setTableSearch] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
@@ -291,6 +291,20 @@ function UsersContent() {
   }, [getUserProfileImageUrl]);
 
 
+  const getLocalTodayStr = () => {
+    const d = new Date();
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  };
+
+  const calculateStatusFromJoiningDate = (joiningDateStr: string): "Active" | "Inactive" => {
+    if (!joiningDateStr) return "Active";
+    const todayStr = getLocalTodayStr();
+    return joiningDateStr <= todayStr ? "Active" : "Inactive";
+  };
+
   const validateStep = (step: number): boolean => {
     const errors: Record<string, string> = {};
 
@@ -308,40 +322,15 @@ function UsersContent() {
       if (!formPhone || !formPhone.trim()) {
         errors.phone = "Phone number is required";
       }
-      if (!formStatus) {
-        errors.status = "Status is required";
-      }
       if (!formDateOfJoining) {
         errors.dateOfJoining = "Date of joining is required";
       }
     } else if (step === 2) {
-      if (!formRole) {
-        errors.role = "Role is required";
+      if (!formPassword || formPassword.trim().length < 6) {
+        errors.password = "Password is required and must be at least 6 characters long";
       }
-      if (!formDept) {
-        errors.department = "Department is required";
-      }
-      if (!formCampus) {
-        errors.campus = "Campus Location is required";
-      }
-
-      if (!formProgramAccess) {
-        errors.programAccess = "Program Access is required";
-      }
-      if (formPassword || formConfirmPassword) {
-        if (formPassword.trim().length < 6) {
-          errors.password = "Password must be at least 6 characters long";
-        }
-        if (formPassword !== formConfirmPassword) {
-          errors.confirmPassword = "Passwords do not match";
-        }
-      }
-    } else if (step === 3) {
-      if (!formAccessLevel) {
-        errors.accessLevel = "Access level is required";
-      }
-      if (formAccessLevel === "Custom Access" && formModules.length === 0) {
-        errors.modules = "At least one module permission must be selected";
+      if (formPassword !== formConfirmPassword) {
+        errors.confirmPassword = "Passwords do not match";
       }
     }
 
@@ -355,7 +344,6 @@ function UsersContent() {
 
     return true;
   };
-
 
   useEffect(() => {
     setIsMounted(true);
@@ -388,7 +376,7 @@ function UsersContent() {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchQuery, roleFilter, deptFilter, statusFilter]);
+  }, [searchQuery, statusFilter]);
 
   const handleTableSearchChange = (val: string) => {
     setTableSearch(val);
@@ -403,8 +391,6 @@ function UsersContent() {
   };
 
   const handleResetFilters = () => {
-    setRoleFilter("All");
-    setDeptFilter("All");
     setStatusFilter("All");
     handleTableSearchChange("");
     addToast("All table filters reset successfully", "info");
@@ -412,7 +398,6 @@ function UsersContent() {
 
   const handleUploadAvatar = async (file: File, userId: string): Promise<string | null> => {
     try {
-      // Validate file type client-side for fast feedback
       const allowedTypes = ["image/jpeg", "image/jpg", "image/png", "image/webp"];
       if (!allowedTypes.includes(file.type.toLowerCase())) {
         addToast("Please upload a JPG, PNG, or WebP image.", "warning");
@@ -423,7 +408,6 @@ function UsersContent() {
         return null;
       }
 
-      // Upload via server-side API route — uses service role, bypasses Storage RLS
       const formData = new FormData();
       formData.append("file", file);
       formData.append("userId", userId);
@@ -457,15 +441,11 @@ function UsersContent() {
       addToast("Please enter Email Address", "warning");
       return;
     }
-    if (!formPhone.trim()) {
-      addToast("Please enter Phone Number", "warning");
+    if (!formPassword || formPassword.trim().length < 6) {
+      addToast("Login Password is required and must be at least 6 characters long", "warning");
       return;
     }
-    if (formPassword && formPassword.trim().length < 6) {
-      addToast("Password must be at least 6 characters long", "warning");
-      return;
-    }
-    if (formPassword && formPassword !== formConfirmPassword) {
+    if (formPassword !== formConfirmPassword) {
       addToast("Passwords do not match", "warning");
       return;
     }
@@ -477,9 +457,7 @@ function UsersContent() {
       const pwdClean = formPassword.trim();
       const tempIdForFile = `USR-2025-${Math.floor(100 + Math.random() * 900)}`;
 
-      // Upload profile image if present — uploads server-side via /api/users/upload-avatar
-      let avatarValue = formName.split(" ").map(w => w[0]).join("").toUpperCase() || "U";
-      let avatarPath: string | undefined;
+      let avatarValue: string | undefined;
       if (profileImageFile) {
         const formData = new FormData();
         formData.append("file", profileImageFile);
@@ -490,49 +468,26 @@ function UsersContent() {
           body: formData,
         });
         const uploadData = await uploadRes.json();
-        if (!uploadRes.ok || !uploadData.success) {
-          // Upload failed — show the message and stop; do not proceed to profile creation
-          addToast(uploadData.message || "Unable to upload profile picture. Please try again.", "error");
-          setIsSaving(false);
-          return;
+        if (uploadRes.ok && uploadData.success) {
+          avatarValue = uploadData.url;
         }
-        avatarValue = uploadData.url;
-        avatarPath = uploadData.path; // for orphan cleanup if profile creation fails
       }
 
-      // Secure API user creation call
-      const res = await fetch("/api/users/create", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          name: formName,
-          email: emailClean,
-          phone: `${formCountryCode} ${formPhone}`,
-          role: formRole,
-          department: formDept,
-          status: formStatus,
-          dateOfJoining: formDateOfJoining,
-          campus: formCampus,
-          accessLevel: formAccessLevel,
-          programAccess: formProgramAccess,
-          reportingTo: formReportingTo || undefined,
-          password: pwdClean || undefined,
-          avatar: avatarValue,
-          avatarPath,  // allows server to clean up orphaned file on failure
-        })
+      const res = await createTelecallerUserAction({
+        name: formName.trim(),
+        email: emailClean,
+        password: pwdClean,
+        phone: formPhone ? `${formCountryCode} ${formPhone}` : undefined,
+        dateOfJoining: formDateOfJoining,
+        avatarUrl: avatarValue,
       });
 
-      const resData = await res.json();
-      if (!res.ok || !resData.success) {
-        if (resData.code === "EMAIL_ALREADY_EXISTS") {
-          throw new Error("An account with this email already exists. Please use a different email address.");
-        }
-        throw new Error(resData.message || "Failed to create user.");
+      if (!res.success) {
+        addToast(res.message || "Failed to create Telecaller account.", "error");
+        return;
       }
 
-      addToast("User account & profile created successfully!", "success");
+      addToast("Telecaller account created successfully!", "success");
       await fetchUsers();
 
       // Reset Form Fields
@@ -541,21 +496,15 @@ function UsersContent() {
       setFormPhone("");
       setFormPassword("");
       setFormConfirmPassword("");
-      setFormStatus("Active");
-      setFormDateOfJoining(new Date().toISOString().split("T")[0]);
-      setFormRole("Student");
-      setFormDept("Admissions");
-      setFormReportingTo("");
-      setFormCampus("Main Campus");
-      setFormProgramAccess("All Programs");
-      setFormAccessLevel("Custom Access");
+      setFormDateOfJoining(getLocalTodayStr());
+      setFormRole("Telecaller");
       setProfileImageFile(null);
       setProfileImagePreview("");
       setCurrentStep(1);
       setViewMode("list");
     } catch (err: any) {
-      addToast(`Error creating user: ${err.message}`, "error");
-      console.error(`Error creating user: ${err.message}`);
+      addToast(`Error creating Telecaller: ${err.message}`, "error");
+      console.error(`Error creating Telecaller: ${err.message}`);
     } finally {
       setIsSaving(false);
     }
@@ -761,18 +710,12 @@ function UsersContent() {
       const now = new Date();
       return joined.getMonth() === now.getMonth() && joined.getFullYear() === now.getFullYear();
     }).length;
-    const roles = new Set(users.map(u => u.role)).size;
-    const depts = new Set(users.map(u => u.department)).size;
-    return { total, active, newThisMonth, roles, depts };
+    return { total, active, newThisMonth };
   }, [users]);
 
   // Filter application
   const filteredUsers = useMemo(() => {
     return users.filter((item) => {
-      // Role Filter
-      if (roleFilter !== "All" && item.role !== roleFilter) return false;
-      // Department Filter
-      if (deptFilter !== "All" && item.department !== deptFilter) return false;
       // Status Filter
       if (statusFilter !== "All" && item.status !== statusFilter) return false;
 
@@ -783,14 +726,12 @@ function UsersContent() {
           item.name.toLowerCase().includes(q) ||
           item.email.toLowerCase().includes(q) ||
           item.phone.includes(q) ||
-          item.id.toLowerCase().includes(q) ||
-          item.role.toLowerCase().includes(q) ||
-          item.department.toLowerCase().includes(q)
+          item.id.toLowerCase().includes(q)
         );
       }
       return true;
     });
-  }, [users, searchQuery, roleFilter, deptFilter, statusFilter]);
+  }, [users, searchQuery, statusFilter]);
 
   // Pagination
   const totalPages = Math.max(1, Math.ceil(filteredUsers.length / pageSize));
@@ -895,23 +836,9 @@ function UsersContent() {
                 <span className="text-[10px] font-bold text-[#64748B]">Users</span>
               </nav>
               <h1 className="text-[20px] font-black text-[#07104d] tracking-tight leading-none">Users</h1>
-              <p className="text-[12px] font-semibold text-[#64748B] mt-1.5">Manage system users, their roles and access permissions.</p>
+              <p className="text-[12px] font-semibold text-[#64748B] mt-1.5">Manage your telecaller accounts and their access status.</p>
             </div>
             <div className="flex items-center gap-2 flex-shrink-0 self-end md:self-center">
-              <button 
-                onClick={() => setIsImportOpen(true)}
-                className="flex items-center gap-1.5 h-10 px-4 bg-white border border-slate-200 text-slate-700 font-semibold rounded-xl hover:bg-slate-50 cursor-pointer shadow-sm text-[13px] transition-colors"
-              >
-                <Download className="w-4 h-4 text-slate-400" />
-                Import Users
-              </button>
-              <button 
-                onClick={handleExportUsers}
-                className="flex items-center gap-1.5 h-10 px-4 bg-white border border-slate-200 text-slate-700 font-semibold rounded-xl hover:bg-slate-50 cursor-pointer shadow-sm text-[13px] transition-colors"
-              >
-                <Upload className="w-4 h-4 text-slate-400" />
-                Export Users
-              </button>
               <button 
                 onClick={() => setViewMode("add")}
                 className="h-10 px-4 bg-[#613AF5] hover:bg-[#4f2de8] text-white rounded-xl text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer shadow-sm hover:shadow-md active:scale-[0.98] transition-all"
@@ -922,26 +849,26 @@ function UsersContent() {
           </div>
 
           {/* KPI METRIC ROW */}
-          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 flex-shrink-0">
-            {/* KPI 1: Total Users */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 flex-shrink-0">
+            {/* KPI 1: Total Telecallers */}
             <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md">
               <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 flex-shrink-0">
                 <Users className="w-4.5 h-4.5" />
               </div>
               <div>
                 <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.total}</span>
-                <span className="text-[12px] font-semibold text-slate-500 block">Total Users</span>
+                <span className="text-[12px] font-semibold text-slate-500 block">Total Telecallers</span>
               </div>
             </div>
 
-            {/* KPI 2: Active Users */}
+            {/* KPI 2: Active Telecallers */}
             <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md">
               <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0">
                 <UserCheck className="w-4.5 h-4.5" />
               </div>
               <div>
                 <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.active}</span>
-                <span className="text-[12px] font-semibold text-slate-500 block">Active Users</span>
+                <span className="text-[12px] font-semibold text-slate-500 block">Active Telecallers</span>
               </div>
             </div>
 
@@ -953,28 +880,6 @@ function UsersContent() {
               <div>
                 <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.newThisMonth}</span>
                 <span className="text-[12px] font-semibold text-slate-500 block">New This Month</span>
-              </div>
-            </div>
-
-            {/* KPI 4: Roles */}
-            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-blue-300 hover:shadow-md">
-              <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 flex-shrink-0">
-                <Briefcase className="w-4.5 h-4.5" />
-              </div>
-              <div>
-                <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.roles}</span>
-                <span className="text-[12px] font-semibold text-slate-500 block">Roles</span>
-              </div>
-            </div>
-
-            {/* KPI 5: Departments */}
-            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-indigo-300 hover:shadow-md">
-              <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center border border-indigo-100/60 flex-shrink-0">
-                <Layers className="w-4.5 h-4.5" />
-              </div>
-              <div>
-                <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.depts}</span>
-                <span className="text-[12px] font-semibold text-slate-500 block">Departments</span>
               </div>
             </div>
           </div>
@@ -1001,42 +906,9 @@ function UsersContent() {
             </div>
 
             <EduSelect
-              value={roleFilter}
-              onChange={(val) => setRoleFilter(val)}
-              className="w-full sm:w-40 flex-shrink-0"
-              options={[
-                { value: "All", label: "All Roles" },
-                { value: "Student", label: "Student" },
-                { value: "Telecaller", label: "Telecaller" },
-                { value: "Counsellor", label: "Counsellor" },
-                { value: "Senior Counsellor", label: "Senior Counsellor" },
-                { value: "Team Lead", label: "Team Lead" },
-                { value: "Marketing Executive", label: "Marketing Executive" },
-                { value: "Admission Manager", label: "Admission Manager" },
-                { value: "Super Admin", label: "Super Admin" },
-                { value: "Trainer", label: "Trainer" }
-              ]}
-            />
-
-            <EduSelect
-              value={deptFilter}
-              onChange={(val) => setDeptFilter(val)}
-              className="w-full sm:w-44 flex-shrink-0"
-              options={[
-                { value: "All", label: "All Departments" },
-                { value: "Admissions", label: "Admissions" },
-                { value: "MBA Programs", label: "MBA Programs" },
-                { value: "Engineering", label: "Engineering" },
-                { value: "Marketing", label: "Marketing" },
-                { value: "IT", label: "IT" },
-                { value: "BBA Programs", label: "BBA Programs" }
-              ]}
-            />
-
-            <EduSelect
               value={statusFilter}
               onChange={(val) => setStatusFilter(val)}
-              className="w-full sm:w-36 flex-shrink-0"
+              className="w-full sm:w-40 flex-shrink-0"
               options={[
                 { value: "All", label: "All Status" },
                 { value: "Active", label: "Active" },
@@ -1045,7 +917,7 @@ function UsersContent() {
             />
 
             <div className="flex-shrink-0 bg-violet-50 text-[#613AF5] border border-[#613AF5]/20 rounded-lg px-3 h-9 flex items-center justify-center font-semibold text-[12px]">
-              {filteredUsers.length} Users
+              {filteredUsers.length} Telecallers
             </div>
           </div>
 
@@ -1056,13 +928,11 @@ function UsersContent() {
                 <thead>
                   <tr className="border-b border-slate-200 text-slate-500 uppercase text-[11px] font-semibold tracking-wide bg-[#F8FAFC]">
                     <th className="py-2.5 px-4 w-10 text-center rounded-tl-2xl">#</th>
-                    <th className="py-2.5 px-3 min-w-[160px]">User</th>
-                    <th className="py-2.5 px-3 min-w-[120px]">Role</th>
-                    <th className="py-2.5 px-3 min-w-[120px]">Department</th>
-                    <th className="py-2.5 px-3 min-w-[160px]">Email</th>
-                    <th className="py-2.5 px-3 min-w-[120px]">Phone</th>
-                    <th className="py-2.5 px-3 w-[88px]">Status</th>
-                    <th className="py-2.5 px-3 min-w-[120px]">Last Login</th>
+                    <th className="py-2.5 px-3 min-w-[180px]">User</th>
+                    <th className="py-2.5 px-3 min-w-[180px]">Email</th>
+                    <th className="py-2.5 px-3 min-w-[130px]">Phone</th>
+                    <th className="py-2.5 px-3 w-[100px]">Status</th>
+                    <th className="py-2.5 px-3 min-w-[130px]">Last Login</th>
                     <th className="py-2.5 px-3 text-center w-[60px] rounded-tr-2xl">Actions</th>
                   </tr>
                 </thead>
@@ -1108,12 +978,6 @@ function UsersContent() {
                           </div>
                         </div>
                       </td>
-                      <td className="px-3 py-3">
-                        <span className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold border ${getRoleBadgeStyle(item.role)}`}>
-                          {item.role}
-                        </span>
-                      </td>
-                      <td className="px-3 py-3 font-semibold text-slate-700">{item.department}</td>
                       <td className="px-3 py-3 text-slate-500 font-medium">{item.email}</td>
                       <td className="px-3 py-3 text-slate-500 font-medium">{item.phone}</td>
                       <td className="px-3 py-3">
@@ -1148,8 +1012,8 @@ function UsersContent() {
                   ))}
                   {paginatedUsers.length === 0 && (
                     <tr>
-                      <td colSpan={9} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
-                        No system users found matching filters.
+                      <td colSpan={7} className="py-12 text-center text-slate-400 font-semibold text-[13px]">
+                        No telecallers found.
                       </td>
                     </tr>
                   )}
@@ -1246,11 +1110,11 @@ function UsersContent() {
                   <span>&gt;</span>
                   <span className="text-slate-500 font-extrabold">Add User</span>
                 </div>
-                <h1 className="text-[20px] font-bold text-slate-800 leading-none mt-1 text-left">Add User</h1>
+                <h1 className="text-[20px] font-bold text-slate-800 leading-none mt-1 text-left">Add Telecaller Account</h1>
                 <p className="text-[12px] text-slate-400 font-semibold mt-1 tracking-wide text-left">
-                  {currentStep === 4
-                    ? "Review the user configuration details before saving."
-                    : "Create a new user and configure access permissions."}
+                  {currentStep === 3
+                    ? "Review telecaller account details before final creation."
+                    : "Create a new Telecaller user account in Supabase Auth."}
                 </p>
               </div>
             </div>
@@ -1259,9 +1123,8 @@ function UsersContent() {
             <div className="flex items-center justify-between w-full mb-2 bg-white border border-slate-200/60 p-4 rounded-xl shadow-xs">
               {[
                 { num: 1, label: "Basic Info" },
-                { num: 2, label: "Role & Dept" },
-                { num: 3, label: "Permissions" },
-                { num: 4, label: "Preview" }
+                { num: 2, label: "Telecaller Credentials" },
+                { num: 3, label: "Preview" }
               ].map((s, idx, arr) => {
                 const isCompleted = currentStep > s.num;
                 const isActive = currentStep === s.num;
@@ -1312,7 +1175,7 @@ function UsersContent() {
                 <div className="space-y-6 text-left">
                   <div>
                     <h3 className="text-[16px] font-bold text-slate-800">1. Basic Information</h3>
-                    <p className="text-[12px] text-slate-500 mt-1 font-semibold">Provide user identity details, contact info, and profile photo.</p>
+                    <p className="text-[12px] text-slate-500 mt-1 font-semibold">Provide telecaller identity details, contact info, and profile photo.</p>
                   </div>
 
                   {/* PROFILE IMAGE UPLOAD */}
@@ -1446,15 +1309,17 @@ function UsersContent() {
                     </div>
 
                     <div className="flex flex-col gap-1.5">
-                      <label className="text-[13px] font-semibold text-slate-700">Status <span className="text-rose-500">*</span></label>
-                      <EduSelect
-                        value={formStatus}
-                        onChange={(val) => setFormStatus(val as any)}
-                        options={[
-                          { value: "Active", label: "Active" },
-                          { value: "Inactive", label: "Inactive" }
-                        ]}
-                      />
+                      <label className="text-[13px] font-semibold text-slate-700">Calculated Status</label>
+                      <div className="h-[42px] bg-slate-50 border border-slate-200 rounded-xl px-3.5 flex items-center justify-between">
+                        <span className="text-[13px] font-semibold text-slate-600">Auto-calculated from Date of Joining</span>
+                        <span className={`px-2.5 py-1 rounded-md text-[11px] font-bold border ${
+                          calculateStatusFromJoiningDate(formDateOfJoining) === "Active"
+                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                            : "bg-amber-50 text-amber-700 border-amber-200"
+                        }`}>
+                          {calculateStatusFromJoiningDate(formDateOfJoining)}
+                        </span>
+                      </div>
                     </div>
                   </div>
 
@@ -1513,110 +1378,29 @@ function UsersContent() {
                 </div>
               )}
 
-              {/* STEP 2: ROLE & DEPARTMENT */}
+              {/* STEP 2: TELECALLER CREDENTIALS */}
               {currentStep === 2 && (
                 <div className="space-y-6 text-left">
                   <div>
-                    <h3 className="text-[16px] font-bold text-slate-800">2. Role &amp; Department</h3>
-                    <p className="text-[12px] text-slate-500 mt-1 font-semibold">Specify role assignment, reporting flow, and set credentials.</p>
+                    <h3 className="text-[16px] font-bold text-slate-800">2. Telecaller Credentials</h3>
+                    <p className="text-[12px] text-slate-500 mt-1 font-semibold">Role is fixed as Telecaller. Set secure login credentials for Supabase Auth.</p>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                    <div className="flex flex-col gap-1.5">
-                      <label className="text-[13px] font-semibold text-slate-700">Role <span className="text-rose-500">*</span></label>
-                      <EduSelect
-                        value={formRole}
-                        onChange={(val) => {
-                          setFormRole(val as any);
-                          if (formErrors.role) setFormErrors(prev => { const copy = { ...prev }; delete copy.role; return copy; });
-                        }}
-                        options={[
-                          { value: "Telecaller", label: "Telecaller" },
-                          { value: "Counsellor", label: "Counsellor" },
-                          { value: "Senior Counsellor", label: "Senior Counsellor" },
-                          { value: "Team Lead", label: "Team Lead" },
-                          { value: "Marketing Executive", label: "Marketing Executive" },
-                          { value: "Admission Manager", label: "Admission Manager" },
-                          { value: "Super Admin", label: "Super Admin" }
-                        ]}
-                      />
+                  <div className="bg-violet-50/60 border border-violet-100 p-4 rounded-xl flex items-center justify-between">
+                    <div>
+                      <span className="text-[10px] font-extrabold uppercase tracking-wider text-violet-500 block">Assigned Account Role</span>
+                      <span className="text-[15px] font-black text-violet-900 block mt-0.5">Telecaller</span>
                     </div>
-
-                    <div className="flex flex-col gap-1.5">
-                      <label className="text-[13px] font-semibold text-slate-700">Department <span className="text-rose-500">*</span></label>
-                      <EduSelect
-                        value={formDept}
-                        onChange={(val) => {
-                          setFormDept(val as any);
-                          if (formErrors.department) setFormErrors(prev => { const copy = { ...prev }; delete copy.department; return copy; });
-                        }}
-                        options={[
-                          { value: "Admissions", label: "Admissions" },
-                          { value: "MBA Programs", label: "MBA Programs" },
-                          { value: "Engineering", label: "Engineering" },
-                          { value: "Marketing", label: "Marketing" },
-                          { value: "IT", label: "IT" },
-                          { value: "BBA Programs", label: "BBA Programs" }
-                        ]}
-                      />
-                    </div>
+                    <span className="px-3 py-1 bg-white border border-violet-200 text-violet-700 text-[12px] font-bold rounded-lg shadow-2xs">
+                      Fixed Role
+                    </span>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                    <div className="flex flex-col gap-1.5">
-                      <label className="text-[13px] font-semibold text-slate-700">Reporting Manager <span className="text-rose-500">*</span></label>
-                      <EduSelect
-                        value={formReportingTo}
-                        onChange={(val) => {
-                          setFormReportingTo(val);
-                          if (formErrors.reportingTo) setFormErrors(prev => { const copy = { ...prev }; delete copy.reportingTo; return copy; });
-                        }}
-                        placeholder="Select a reporting manager..."
-                        error={formErrors.reportingTo}
-                        options={managerOptions}
-                      />
-                    </div>
-
-                    <div className="flex flex-col gap-1.5">
-                      <label className="text-[13px] font-semibold text-slate-700">Campus Location <span className="text-rose-500">*</span></label>
-                      <EduSelect
-                        value={formCampus}
-                        onChange={(val) => {
-                          setFormCampus(val);
-                          if (formErrors.campus) setFormErrors(prev => { const copy = { ...prev }; delete copy.campus; return copy; });
-                        }}
-                        options={[
-                          { value: "Main Campus", label: "Main Campus" },
-                          { value: "South Campus", label: "South Campus" },
-                          { value: "North Campus", label: "North Campus" }
-                        ]}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                    <div className="flex flex-col gap-1.5">
-                      <label className="text-[13px] font-semibold text-slate-700">Program Access <span className="text-rose-500">*</span></label>
-                      <EduSelect
-                        value={formProgramAccess}
-                        onChange={(val) => {
-                          setFormProgramAccess(val);
-                          if (formErrors.programAccess) setFormErrors(prev => { const copy = { ...prev }; delete copy.programAccess; return copy; });
-                        }}
-                        options={[
-                          { value: "All Programs", label: "All Programs" },
-                          { value: "MBA Only", label: "MBA Only" },
-                          { value: "Engineering Only", label: "Engineering Only" }
-                        ]}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="border-t border-slate-100 pt-6 space-y-4">
-                    <h4 className="text-[14px] font-bold text-slate-800">Credentials</h4>
+                  <div className="border-t border-slate-100 pt-4 space-y-4">
+                    <h4 className="text-[14px] font-bold text-slate-800">Login Credentials</h4>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                       <div className="flex flex-col gap-1.5">
-                        <label className="text-[13px] font-semibold text-slate-700">Login Password</label>
+                        <label className="text-[13px] font-semibold text-slate-700">Login Password <span className="text-rose-500">*</span></label>
                         <input
                           type="password"
                           placeholder="Set secure password"
@@ -1639,7 +1423,7 @@ function UsersContent() {
                       </div>
 
                       <div className="flex flex-col gap-1.5">
-                        <label className="text-[13px] font-semibold text-slate-700">Confirm Password</label>
+                        <label className="text-[13px] font-semibold text-slate-700">Confirm Password <span className="text-rose-500">*</span></label>
                         <input
                           type="password"
                           placeholder="Re-enter password"
@@ -1684,97 +1468,12 @@ function UsersContent() {
                 </div>
               )}
 
-              {/* STEP 3: PERMISSIONS */}
+              {/* STEP 3: REVIEW & CONFIRM */}
               {currentStep === 3 && (
                 <div className="space-y-6 text-left">
                   <div>
-                    <h3 className="text-[16px] font-bold text-slate-800">3. Permissions</h3>
-                    <p className="text-[12px] text-slate-500 mt-1 font-semibold">Assign system access permissions and feature module authorizations.</p>
-                  </div>
-
-                  <div className="space-y-4">
-                    <label className="text-[13px] font-semibold text-slate-700 block">Access Level</label>
-                    <div className="flex flex-col sm:flex-row gap-3">
-                      {[
-                        { level: "Full Access", desc: "Unrestricted module permissions" },
-                        { level: "Custom Access", desc: "Select specific modules below" },
-                        { level: "View Only", desc: "Read-only access to assigned modules" }
-                      ].map((item) => (
-                        <label key={item.level} className="flex-1 p-4 border border-slate-200 rounded-xl flex items-start gap-2.5 cursor-pointer hover:bg-slate-50/50 transition-all">
-                          <input
-                            type="radio"
-                            name="accessLevel"
-                            checked={formAccessLevel === item.level}
-                            onChange={() => {
-                              setFormAccessLevel(item.level as any);
-                              if (item.level === "Full Access") {
-                                setFormModules([
-                                  "Leads", "Enquiries", "Applications", "Admissions", 
-                                  "Communications", "Tasks", "Documents", "Reports & Analytics", "Settings"
-                                ]);
-                              }
-                            }}
-                            className="mt-1 cursor-pointer text-[#613AF5] focus:ring-[#613AF5]"
-                          />
-                          <div>
-                            <span className="text-[13px] font-bold text-slate-800 block">{item.level}</span>
-                            <span className="text-[11px] text-slate-400 block mt-0.5 font-normal leading-normal">{item.desc}</span>
-                          </div>
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="space-y-3 pt-2">
-                    <label className="text-[13px] font-semibold text-slate-700 block">Modules Permission</label>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 p-4 bg-slate-50/50 border border-slate-200 rounded-2xl">
-                      {[
-                        "Leads", "Enquiries", "Applications", "Admissions", 
-                        "Communications", "Tasks", "Documents", "Reports & Analytics", "Settings"
-                      ].map((mod) => (
-                        <label key={mod} className="flex items-center gap-2.5 cursor-pointer p-2.5 rounded-xl hover:bg-white transition-all border border-transparent hover:border-slate-100">
-                          <input
-                            type="checkbox"
-                            checked={formModules.includes(mod)}
-                            onChange={() => toggleModuleSelection(mod)}
-                            disabled={formAccessLevel === "Full Access" || formAccessLevel === "View Only"}
-                            className="rounded border-slate-300 text-[#613AF5] focus:ring-[#613AF5] cursor-pointer disabled:opacity-50"
-                          />
-                          <span className="text-[13px] font-semibold text-slate-755">{mod}</span>
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="flex justify-end gap-3 pt-5 border-t border-slate-100 mt-6">
-                    <button
-                      type="button"
-                      onClick={() => setCurrentStep(2)}
-                      className="h-10 px-5 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold rounded-xl text-[13px] shadow-xs cursor-pointer transition-all active:scale-95 flex items-center justify-center"
-                    >
-                      Back
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (validateStep(3)) {
-                          setCurrentStep(4);
-                        }
-                      }}
-                      className="h-10 px-6 bg-[#613AF5] hover:bg-[#4f2de8] text-white font-semibold rounded-xl text-[13px] shadow-sm hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center justify-center cursor-pointer"
-                    >
-                      Next Step
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* STEP 4: REVIEW & CONFIRM */}
-              {currentStep === 4 && (
-                <div className="space-y-6 text-left">
-                  <div>
-                    <h3 className="text-[16px] font-bold text-slate-800">4. Review &amp; Confirm</h3>
-                    <p className="text-[12px] text-slate-500 mt-1 font-semibold">Review user configuration details below before final creation.</p>
+                    <h3 className="text-[16px] font-bold text-slate-800">3. Preview &amp; Review</h3>
+                    <p className="text-[12px] text-slate-500 mt-1 font-semibold">Review Telecaller account details below before final account creation.</p>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
@@ -1797,9 +1496,13 @@ function UsersContent() {
                           <span className="text-slate-800 font-bold">{formCountryCode} {formPhone}</span>
                         </div>
                         <div className="flex justify-between border-b border-slate-100 pb-1">
-                          <span className="text-slate-400">Account Status</span>
-                          <span className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold border ${formStatus === "Active" ? "bg-emerald-50 text-emerald-700 border-emerald-100" : "bg-rose-50 text-rose-700 border-rose-100"}`}>
-                            {formStatus}
+                          <span className="text-slate-400">Calculated Status</span>
+                          <span className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold border ${
+                            calculateStatusFromJoiningDate(formDateOfJoining) === "Active"
+                              ? "bg-emerald-50 text-emerald-700 border-emerald-100"
+                              : "bg-amber-50 text-amber-700 border-amber-100"
+                          }`}>
+                            {calculateStatusFromJoiningDate(formDateOfJoining)}
                           </span>
                         </div>
                         <div className="flex justify-between border-b border-slate-100 pb-1">
@@ -1821,62 +1524,23 @@ function UsersContent() {
                       </div>
                     </div>
 
-                    {/* Role & Dept Panel */}
+                    {/* Role & Credentials Panel */}
                     <div className="bg-slate-50/50 border border-slate-150 rounded-2xl p-5 space-y-3">
                       <h4 className="text-[12px] font-extrabold text-[#613AF5] uppercase tracking-wider border-b border-slate-200 pb-1.5">
-                        Role &amp; Department
+                        Role &amp; Auth Credentials
                       </h4>
                       <div className="space-y-2">
                         <div className="flex justify-between border-b border-slate-100 pb-1">
                           <span className="text-slate-400">Assigned Role</span>
-                          <span className="text-slate-800 font-bold">{formRole}</span>
+                          <span className="text-slate-800 font-bold">Telecaller</span>
                         </div>
                         <div className="flex justify-between border-b border-slate-100 pb-1">
-                          <span className="text-slate-400">Department</span>
-                          <span className="text-slate-800 font-bold">{formDept}</span>
-                        </div>
-                        <div className="flex justify-between border-b border-slate-100 pb-1">
-                          <span className="text-slate-400">Reporting To</span>
-                          <span className="text-slate-800 font-bold">{formReportingTo || "—"}</span>
-                        </div>
-                        <div className="flex justify-between border-b border-slate-100 pb-1">
-                          <span className="text-slate-400">Campus Location</span>
-                          <span className="text-slate-800 font-bold">{formCampus}</span>
-                        </div>
-                        <div className="flex justify-between border-b border-slate-100 pb-1">
-                          <span className="text-slate-400">Program Access</span>
-                          <span className="text-slate-800 font-bold">{formProgramAccess}</span>
+                          <span className="text-slate-400">Auth Email</span>
+                          <span className="text-slate-800 font-bold">{formEmail}</span>
                         </div>
                         <div className="flex justify-between">
-                          <span className="text-slate-400">Password Access</span>
-                          <span className="text-slate-800 font-bold">{formPassword ? "Configured" : "None"}</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Permissions Panel */}
-                    <div className="bg-slate-50/50 border border-slate-150 rounded-2xl p-5 col-span-full space-y-3">
-                      <h4 className="text-[12px] font-extrabold text-[#613AF5] uppercase tracking-wider border-b border-slate-200 pb-1.5">
-                        Permissions &amp; Access Control
-                      </h4>
-                      <div className="space-y-3">
-                        <div className="flex justify-between border-b border-slate-100 pb-1.5">
-                          <span className="text-slate-400">Access Level</span>
-                          <span className="text-slate-[#613AF5] font-extrabold">{formAccessLevel}</span>
-                        </div>
-                        <div>
-                          <span className="text-slate-400 block mb-2">Assigned Modules</span>
-                          <div className="flex flex-wrap gap-1.5">
-                            {formModules.length === 0 ? (
-                              <span className="text-slate-455 font-bold">No modules authorized</span>
-                            ) : (
-                              formModules.map((mod) => (
-                                <span key={mod} className="px-2.5 py-1 bg-white border border-slate-200 rounded-full text-[11px] font-semibold text-slate-700 shadow-2xs">
-                                  {mod}
-                                </span>
-                              ))
-                            )}
-                          </div>
+                          <span className="text-slate-400">Auth Password</span>
+                          <span className="text-slate-800 font-bold">{formPassword ? "••••••••" : "Configured"}</span>
                         </div>
                       </div>
                     </div>
@@ -1886,7 +1550,7 @@ function UsersContent() {
                     <button
                       type="button"
                       disabled={isSaving}
-                      onClick={() => setCurrentStep(3)}
+                      onClick={() => setCurrentStep(2)}
                       className="h-10 px-5 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold rounded-xl text-[13px] shadow-xs cursor-pointer transition-all active:scale-95 flex items-center justify-center disabled:opacity-50"
                     >
                       Back
@@ -1897,7 +1561,7 @@ function UsersContent() {
                       onClick={handleSaveUser}
                       className="h-10 px-6 bg-[#613AF5] hover:bg-[#4f2de8] text-white font-semibold rounded-xl text-[13px] shadow-sm hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center justify-center cursor-pointer disabled:opacity-50"
                     >
-                      {isSaving ? "Saving User..." : "Create User"}
+                      {isSaving ? "Creating Telecaller..." : "Create Telecaller Account"}
                     </button>
                   </div>
                 </div>
@@ -1917,7 +1581,7 @@ function UsersContent() {
             {/* Header */}
             <div className="flex justify-between items-center px-6 py-4 border-b border-slate-100 bg-[#F8FAFC]">
               <div>
-                <h3 className="text-[16px] font-bold text-slate-800">User Account Details</h3>
+                <h3 className="text-[16px] font-bold text-slate-800">Telecaller Account Details</h3>
                 <span className="text-[10px] font-extrabold text-[#613AF5] bg-[#613AF5]/10 px-2 py-0.5 rounded-full mt-1 inline-block">ID: {viewPopupItem.id}</span>
               </div>
               <button onClick={() => setViewPopupItem(null)} className="p-1.5 rounded-lg hover:bg-slate-200 text-slate-400 hover:text-slate-655 cursor-pointer transition-colors">
@@ -1941,8 +1605,8 @@ function UsersContent() {
                 <div className="min-w-0 leading-tight">
                   <span className="font-bold text-[18px] text-slate-800 block truncate">{viewPopupItem.name}</span>
                   <div className="flex flex-wrap items-center gap-2 mt-1.5">
-                    <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium border inline-block ${getRoleBadgeStyle(viewPopupItem.role)}`}>
-                      {viewPopupItem.role}
+                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold border bg-violet-50 text-violet-700 border-violet-100 inline-block">
+                      Telecaller
                     </span>
                     <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium border inline-block ${
                       viewPopupItem.status === "Active"
@@ -1979,70 +1643,6 @@ function UsersContent() {
                   </div>
                 </div>
               </div>
-
-              {/* Section 2: Organisation */}
-              <div className="space-y-3">
-                <h4 className="text-[13px] font-bold text-[#613AF5] uppercase tracking-wider border-b border-slate-100 pb-1">Organisation</h4>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="text-[11px] font-semibold text-slate-400 block">Department</label>
-                    <span className="text-[13px] font-medium text-slate-700 mt-0.5 block">{viewPopupItem.department}</span>
-                  </div>
-                  <div>
-                    <label className="text-[11px] font-semibold text-slate-400 block">Campus</label>
-                    <span className="text-[13px] font-medium text-slate-700 mt-0.5 block">{viewPopupItem.campus}</span>
-                  </div>
-                  <div className="col-span-2 sm:col-span-1">
-                    <label className="text-[11px] font-semibold text-slate-400 block">Reporting Manager</label>
-                    <span className="text-[13px] font-medium text-slate-700 mt-0.5 block break-all">
-                      {getReportingManagerName(viewPopupItem.reportingTo)}
-                    </span>
-                  </div>
-                  <div className="col-span-2 sm:col-span-1">
-                    <label className="text-[11px] font-semibold text-slate-400 block">Program Access</label>
-                    <span className="text-[13px] font-medium text-slate-700 mt-0.5 block">{viewPopupItem.programAccess}</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Section 3: System Access */}
-              <div className="space-y-3">
-                <h4 className="text-[13px] font-bold text-[#613AF5] uppercase tracking-wider border-b border-slate-100 pb-1">System Access</h4>
-                <div className="space-y-3">
-                  <div>
-                    <label className="text-[11px] font-semibold text-slate-400 block">Access Level</label>
-                    <span className="text-[13px] font-medium text-slate-700 mt-0.5 block">{viewPopupItem.accessLevel}</span>
-                  </div>
-                  {viewPopupItem.accessLevel === "Custom Access" ? (
-                    <div>
-                      <label className="text-[11px] font-semibold text-slate-400 block mb-1.5">Selected Modules</label>
-                      <div className="flex flex-wrap gap-1.5">
-                        {["Leads", "Enquiries", "Applications", "Admissions", "Communications", "Tasks", "Documents", "Reports & Analytics", "Settings"].map((mod) => (
-                          <span key={mod} className="px-2.5 py-1 bg-[#613AF5]/10 border border-[#613AF5]/20 rounded-full text-[11px] font-semibold text-[#613AF5]">
-                            {mod}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  ) : viewPopupItem.accessLevel === "Full Access" ? (
-                    <div>
-                      <label className="text-[11px] font-semibold text-slate-400 block mb-1.5">Selected Modules</label>
-                      <div className="flex flex-wrap gap-1.5">
-                        {["Leads", "Enquiries", "Applications", "Admissions", "Communications", "Tasks", "Documents", "Reports & Analytics", "Settings"].map((mod) => (
-                          <span key={mod} className="px-2.5 py-1 bg-emerald-50 border border-emerald-100 rounded-full text-[11px] font-semibold text-emerald-700">
-                            {mod}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  ) : (
-                    <div>
-                      <label className="text-[11px] font-semibold text-slate-400 block mb-1.5">Selected Modules</label>
-                      <span className="text-[13px] font-medium text-slate-500">No modules authorized (View Only mode)</span>
-                    </div>
-                  )}
-                </div>
-              </div>
             </div>
 
             {/* Footer */}
@@ -2058,14 +1658,14 @@ function UsersContent() {
         </div>
       )}
 
-      {/* Edit User Popup Modal */}
+      {/* Edit Telecaller Popup Modal */}
       {editPopupItem && (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-[150] flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200/60 w-full max-w-2xl shadow-xl flex flex-col overflow-hidden max-h-[90vh] animate-in fade-in zoom-in-95 duration-200">
+          <div className="bg-white rounded-2xl border border-slate-200/60 w-full max-w-xl shadow-xl flex flex-col overflow-hidden max-h-[90vh] animate-in fade-in zoom-in-95 duration-200">
             {/* Header */}
             <div className="flex justify-between items-center px-6 py-4 border-b border-slate-100 bg-[#F8FAFC]">
               <div>
-                <h3 className="text-[16px] font-bold text-slate-800">Edit User Details</h3>
+                <h3 className="text-[16px] font-bold text-slate-800">Edit Telecaller Details</h3>
                 <span className="text-[10px] font-extrabold text-[#613AF5] bg-[#613AF5]/10 px-2 py-0.5 rounded-full mt-1 inline-block">ID: {editPopupItem.id}</span>
               </div>
               <button onClick={() => setEditPopupItem(null)} className="p-1.5 rounded-lg hover:bg-slate-200 text-slate-400 hover:text-slate-655 cursor-pointer transition-colors">
@@ -2073,32 +1673,17 @@ function UsersContent() {
               </button>
             </div>
 
-            {/* Content */}
+            {/* Content Form */}
             <form 
               onSubmit={async (e) => {
                 e.preventDefault();
                 
-                // 1. Validation
                 const errors: Record<string, string> = {};
                 if (!editPopupItem.name || !editPopupItem.name.trim()) {
                   errors.name = "Full Name is required";
                 }
-                if (!editPopupItem.email || !editPopupItem.email.trim()) {
-                  errors.email = "Email Address is required";
-                } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(editPopupItem.email.trim())) {
-                  errors.email = "Please enter a valid email address";
-                }
                 if (!editPopupItem.phone || !editPopupItem.phone.trim()) {
                   errors.phone = "Phone number is required";
-                }
-                if (!editPopupItem.dateOfJoining) {
-                  errors.dateOfJoining = "Date of joining is required";
-                }
-                if (editPopupItem.reportingTo && editPopupItem.reportingTo.trim()) {
-                  const managerExists = users.some(u => u.id === editPopupItem.reportingTo);
-                  if (!managerExists) {
-                    errors.reportingTo = "Selected reporting manager does not exist.";
-                  }
                 }
 
                 if (editFormPassword || editFormConfirmPassword) {
@@ -2119,7 +1704,6 @@ function UsersContent() {
 
                 setIsSaving(true);
                 try {
-                  // 2. Upload Avatar if replaced
                   let finalAvatarUrl = editPopupItem.avatar;
                   if (editAvatarFile) {
                     const uploadedUrl = await handleUploadAvatar(editAvatarFile, editPopupItem.id);
@@ -2128,64 +1712,31 @@ function UsersContent() {
                     }
                   }
 
-                  // 3. Update remote postgres users table
-                  const { error: updateErr } = await supabase
-                    .from("users")
-                    .update({
-                      name: editPopupItem.name.trim(),
-                      email: editPopupItem.email.trim().toLowerCase(),
-                      phone: editPopupItem.phone.trim(),
-                      role: editPopupItem.role,
-                      department: editPopupItem.department,
-                      status: editPopupItem.status,
-                      campus: editPopupItem.campus,
-                      access_level: editPopupItem.accessLevel,
-                      program_access: editPopupItem.programAccess,
-                      date_of_joining: editPopupItem.dateOfJoining,
-                      reporting_to_id: editPopupItem.reportingTo || null,
-                      avatar: finalAvatarUrl
-                    })
-                    .eq("id", editPopupItem.id);
+                  const res = await updateTelecallerUserAction({
+                    userId: editPopupItem.id,
+                    name: editPopupItem.name.trim(),
+                    phone: editPopupItem.phone.trim(),
+                    status: editPopupItem.status === "Active" ? "Active" : "Inactive",
+                    avatarUrl: finalAvatarUrl,
+                    newPassword: editFormPassword ? editFormPassword.trim() : undefined,
+                  });
 
-                  if (updateErr) throw updateErr;
-
-                  // Sync to students table if role is Student
-                  if (editPopupItem.role === "Student") {
-                    await supabase.from("students")
-                      .update({
-                        name: editPopupItem.name.trim(),
-                        phone: editPopupItem.phone.trim(),
-                        email: editPopupItem.email.trim().toLowerCase(),
-                        status: editPopupItem.status,
-                        avatar_url: finalAvatarUrl
-                      })
-                      .eq("username", editPopupItem.id);
+                  if (!res.success) {
+                    addToast(res.message || "Failed to update Telecaller account.", "error");
+                    return;
                   }
 
-                  // Sync to telecallers table if role is Telecaller
-                  if (editPopupItem.role === "Telecaller") {
-                    await supabase.from("telecallers")
-                      .update({
-                        name: editPopupItem.name.trim(),
-                        phone: editPopupItem.phone.trim(),
-                        email: editPopupItem.email.trim().toLowerCase(),
-                        status: editPopupItem.status,
-                        avatar: finalAvatarUrl
-                      })
-                      .eq("email", editPopupItem.email);
-                  }
-
-                  addToast("User details successfully updated!", "success");
+                  addToast("Telecaller account details updated successfully!", "success");
                   await fetchUsers();
                   setEditPopupItem(null);
                 } catch (err: any) {
-                  addToast(`Error updating user: ${err.message}`, "error");
-                  console.error("Error updating user:", err);
+                  addToast(`Error updating Telecaller: ${err.message}`, "error");
+                  console.error("Error updating Telecaller:", err);
                 } finally {
                   setIsSaving(false);
                 }
               }}
-              className="p-6 overflow-y-auto space-y-6 text-left"
+              className="p-6 overflow-y-auto space-y-5 text-left"
             >
               {/* PROFILE IMAGE REPLACE */}
               <div className="flex items-center gap-4 bg-slate-50/50 p-4 rounded-xl border border-slate-100">
@@ -2237,7 +1788,7 @@ function UsersContent() {
               </div>
 
               {/* Grid Inputs */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 font-bold text-slate-500 text-[12px]">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 font-bold text-slate-500 text-[12px]">
                 <div className="flex flex-col gap-1.5">
                   <label className="text-[13px] font-semibold text-slate-700">Full Name <span className="text-rose-500">*</span></label>
                   <input
@@ -2257,21 +1808,14 @@ function UsersContent() {
                 </div>
 
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-[13px] font-semibold text-slate-700">Email Address <span className="text-rose-500">*</span></label>
+                  <label className="text-[13px] font-semibold text-slate-700">Email Address <span className="text-slate-400 font-normal">(View Only)</span></label>
                   <input
                     type="email"
                     value={editPopupItem.email ?? ""}
-                    onChange={(e) => {
-                      setEditPopupItem({ ...editPopupItem, email: e.target.value });
-                      if (formErrors.email) setFormErrors(prev => { const copy = { ...prev }; delete copy.email; return copy; });
-                    }}
-                    className={`w-full h-[42px] bg-white border rounded-xl px-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 transition-colors ${
-                      formErrors.email
-                        ? "border-rose-500 focus:ring-rose-500/20 focus:border-rose-500"
-                        : "border-slate-200 focus:ring-[#613AF5]/20 focus:border-[#613AF5]"
-                    }`}
+                    readOnly
+                    tabIndex={-1}
+                    className="w-full h-[42px] bg-slate-100 border border-slate-200 rounded-xl px-3.5 text-[14px] text-slate-500 cursor-not-allowed select-none focus:outline-none"
                   />
-                  {formErrors.email && <span className="text-rose-500 text-[10px] mt-1 font-bold">{formErrors.email}</span>}
                 </div>
 
                 <div className="flex flex-col gap-1.5">
@@ -2330,105 +1874,12 @@ function UsersContent() {
                     ]}
                   />
                 </div>
-
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-[13px] font-semibold text-slate-700">Role <span className="text-rose-500">*</span></label>
-                  <EduSelect
-                    value={editPopupItem.role}
-                    onChange={(val) => setEditPopupItem({ ...editPopupItem, role: val as any })}
-                    options={[
-                      { value: "Telecaller", label: "Telecaller" },
-                      { value: "Counsellor", label: "Counsellor" },
-                      { value: "Senior Counsellor", label: "Senior Counsellor" },
-                      { value: "Team Lead", label: "Team Lead" },
-                      { value: "Marketing Executive", label: "Marketing Executive" },
-                      { value: "Admission Manager", label: "Admission Manager" },
-                      { value: "Super Admin", label: "Super Admin" },
-                      { value: "Trainer", label: "Trainer" },
-                      { value: "Student", label: "Student" }
-                    ]}
-                  />
-                </div>
-
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-[13px] font-semibold text-slate-700">Department <span className="text-rose-500">*</span></label>
-                  <EduSelect
-                    value={editPopupItem.department}
-                    onChange={(val) => setEditPopupItem({ ...editPopupItem, department: val as any })}
-                    options={[
-                      { value: "Admissions", label: "Admissions" },
-                      { value: "MBA Programs", label: "MBA Programs" },
-                      { value: "Engineering", label: "Engineering" },
-                      { value: "Marketing", label: "Marketing" },
-                      { value: "IT", label: "IT" },
-                      { value: "BBA Programs", label: "BBA Programs" }
-                    ]}
-                  />
-                </div>
-
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-[13px] font-semibold text-slate-700">Reporting Manager <span className="text-rose-500">*</span></label>
-                  <EduSelect
-                    value={editPopupItem.reportingTo ?? ""}
-                    onChange={(val) => {
-                      setEditPopupItem({ ...editPopupItem, reportingTo: val });
-                      if (formErrors.reportingTo) setFormErrors(prev => { const copy = { ...prev }; delete copy.reportingTo; return copy; });
-                    }}
-                    placeholder="Select a reporting manager..."
-                    error={formErrors.reportingTo}
-                    options={getEditManagerOptions(editPopupItem.id)}
-                  />
-                </div>
-
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-[13px] font-semibold text-slate-700">Campus Location <span className="text-rose-500">*</span></label>
-                  <EduSelect
-                    value={editPopupItem.campus}
-                    onChange={(val) => setEditPopupItem({ ...editPopupItem, campus: val })}
-                    options={[
-                      { value: "Main Campus", label: "Main Campus" },
-                      { value: "South Campus", label: "South Campus" },
-                      { value: "North Campus", label: "North Campus" }
-                    ]}
-                  />
-                </div>
-
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-[13px] font-semibold text-slate-700">Program Access <span className="text-rose-500">*</span></label>
-                  <EduSelect
-                    value={editPopupItem.programAccess}
-                    onChange={(val) => setEditPopupItem({ ...editPopupItem, programAccess: val })}
-                    options={[
-                      { value: "All Programs", label: "All Programs" },
-                      { value: "MBA Only", label: "MBA Only" },
-                      { value: "Engineering Only", label: "Engineering Only" }
-                    ]}
-                  />
-                </div>
-
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-[13px] font-semibold text-slate-700">Date of Joining <span className="text-rose-500">*</span></label>
-                  <input
-                    type="date"
-                    value={editPopupItem.dateOfJoining ?? ""}
-                    onChange={(e) => {
-                      setEditPopupItem({ ...editPopupItem, dateOfJoining: e.target.value });
-                      if (formErrors.dateOfJoining) setFormErrors(prev => { const copy = { ...prev }; delete copy.dateOfJoining; return copy; });
-                    }}
-                    className={`w-full h-[42px] bg-white border rounded-xl px-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 transition-colors ${
-                      formErrors.dateOfJoining
-                        ? "border-rose-500 focus:ring-rose-555/20 focus:border-rose-500"
-                        : "border-slate-200 focus:ring-[#613AF5]/20 focus:border-[#613AF5]"
-                    }`}
-                  />
-                  {formErrors.dateOfJoining && <span className="text-rose-500 text-[10px] mt-1 font-bold">{formErrors.dateOfJoining}</span>}
-                </div>
               </div>
 
               {/* Password Section */}
-              <div className="border-t border-slate-100 pt-6 space-y-4 font-bold text-slate-500 text-[12px]">
+              <div className="border-t border-slate-100 pt-5 space-y-4 font-bold text-slate-500 text-[12px]">
                 <h4 className="text-[14px] font-bold text-slate-800">Change Password (Optional)</h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="flex flex-col gap-1.5">
                     <label className="text-[13px] font-semibold text-slate-700">Login Password</label>
                     <input
@@ -2473,70 +1924,8 @@ function UsersContent() {
                 </div>
               </div>
 
-              {/* Permissions Section */}
-              <div className="border-t border-slate-100 pt-6 space-y-4 text-left font-bold text-slate-500 text-[12px]">
-                <h4 className="text-[14px] font-bold text-slate-800">Permissions &amp; Access Control</h4>
-                <div className="space-y-4">
-                  <label className="text-[13px] font-semibold text-slate-700 block">Access Level</label>
-                  <div className="flex flex-col sm:flex-row gap-3">
-                    {[
-                      { level: "Full Access", desc: "Unrestricted module permissions" },
-                      { level: "Custom Access", desc: "Select specific modules below" },
-                      { level: "View Only", desc: "Read-only access to assigned modules" }
-                    ].map((item) => (
-                      <label key={item.level} className="flex-1 p-4 border border-slate-200 rounded-xl flex items-start gap-2.5 cursor-pointer hover:bg-slate-50/50 transition-all">
-                        <input
-                          type="radio"
-                          name="editAccessLevel"
-                          checked={editPopupItem.accessLevel === item.level}
-                          onChange={() => {
-                            setEditPopupItem({ ...editPopupItem, accessLevel: item.level as any });
-                            if (item.level === "Full Access") {
-                              setEditFormModules([
-                                "Leads", "Enquiries", "Applications", "Admissions", 
-                                "Communications", "Tasks", "Documents", "Reports & Analytics", "Settings"
-                              ]);
-                            }
-                          }}
-                          className="mt-1 cursor-pointer text-[#613AF5] focus:ring-[#613AF5]"
-                        />
-                        <div>
-                          <span className="text-[13px] font-bold text-slate-800 block">{item.level}</span>
-                          <span className="text-[11px] text-slate-400 block mt-0.5 font-normal leading-normal">{item.desc}</span>
-                        </div>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="space-y-3 pt-2">
-                  <label className="text-[13px] font-semibold text-slate-700 block">Modules Permission</label>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 p-4 bg-slate-50/50 border border-slate-200 rounded-2xl">
-                    {[
-                      "Leads", "Enquiries", "Applications", "Admissions", 
-                      "Communications", "Tasks", "Documents", "Reports & Analytics", "Settings"
-                    ].map((mod) => (
-                      <label key={mod} className="flex items-center gap-2.5 cursor-pointer p-2.5 rounded-xl hover:bg-white transition-all border border-transparent hover:border-slate-100">
-                        <input
-                          type="checkbox"
-                          checked={editFormModules.includes(mod)}
-                          onChange={() => {
-                            setEditFormModules(prev =>
-                              prev.includes(mod) ? prev.filter(m => m !== mod) : [...prev, mod]
-                            );
-                          }}
-                          disabled={editPopupItem.accessLevel === "Full Access" || editPopupItem.accessLevel === "View Only"}
-                          className="rounded border-slate-300 text-[#613AF5] focus:ring-[#613AF5] cursor-pointer disabled:opacity-50"
-                        />
-                        <span className="text-[13px] font-semibold text-slate-755">{mod}</span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
               {/* Action Buttons */}
-              <div className="flex justify-end gap-3 pt-5 border-t border-slate-100 -mx-6 -mb-6 mt-6 px-6 py-4 bg-[#F8FAFC]">
+              <div className="flex justify-end gap-3 pt-4 border-t border-slate-100 -mx-6 -mb-6 mt-5 px-6 py-4 bg-[#F8FAFC]">
                 <button 
                   type="button" 
                   onClick={() => setEditPopupItem(null)} 

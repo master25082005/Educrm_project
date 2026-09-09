@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import EduSelect from "@/components/ui/EduSelect";
 import { cn } from "@/lib/utils/cn";
+import { createInstituteWithOwnerAction } from "./actions";
 import {
   ChevronLeft,
   Building2,
@@ -22,6 +23,10 @@ import {
   MapPin,
   GraduationCap,
   Users,
+  Lock,
+  Eye,
+  EyeOff,
+  ShieldCheck,
 } from "lucide-react";
 
 // ─── Location data ────────────────────────────────────────────────────────────
@@ -225,19 +230,21 @@ export default function AddInstitutePage() {
   // ── Step 1 fields ──────────────────────────────────────────────────────────
   const [name,          setName]          = useState("");
   const [code,          setCode]          = useState("");
-  const [contactPerson, setContactPerson] = useState("");
+  const [contactPerson, setContactPerson] = useState(""); // Institute Owner Name
   const [plan,          setPlan]          = useState("");
   const [status,        setStatus]        = useState("");
 
   // ── Step 2 fields ──────────────────────────────────────────────────────────
-  const [email,   setEmail]   = useState("");
-  const [phone,   setPhone]   = useState("");
-  const [website, setWebsite] = useState("");
-  const [address, setAddress] = useState("");
-  const [country, setCountry] = useState("");
-  const [state,   setState]   = useState("");
-  const [city,    setCity]    = useState("");
-  const [pincode, setPincode] = useState("");
+  const [email,        setEmail]        = useState(""); // Institute Owner Email
+  const [password,     setPassword]     = useState(""); // Institute Owner Temporary Password
+  const [showPassword, setShowPassword] = useState(false);
+  const [phone,        setPhone]        = useState("");
+  const [website,      setWebsite]      = useState("");
+  const [address,      setAddress]      = useState("");
+  const [country,      setCountry]      = useState("");
+  const [state,        setState]        = useState("");
+  const [city,         setCity]         = useState("");
+  const [pincode,      setPincode]      = useState("");
 
   // ── Step 3 fields ──────────────────────────────────────────────────────────
   const [students,   setStudents]   = useState("0");
@@ -271,7 +278,7 @@ export default function AddInstitutePage() {
     const e: Record<string,string> = {};
     if (!name.trim())          e.name          = "Institute name is required.";
     if (!code.trim())          e.code          = "Institute code is required.";
-    if (!contactPerson.trim()) e.contactPerson = "Contact person is required.";
+    if (!contactPerson.trim()) e.contactPerson = "Institute Owner name is required.";
     if (!plan)                 e.plan          = "Please select a plan.";
     if (!status)               e.status        = "Please select a status.";
     setErrors(p => ({ ...p, ...e }));
@@ -280,7 +287,16 @@ export default function AddInstitutePage() {
 
   const validateStep2 = (): boolean => {
     const e: Record<string,string> = {};
-    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) e.email = "Invalid email address.";
+    if (!email.trim()) {
+      e.email = "Institute Owner login email is required.";
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      e.email = "Invalid email address.";
+    }
+    if (!password.trim()) {
+      e.password = "Temporary password is required for Institute Owner account.";
+    } else if (password.trim().length < 6) {
+      e.password = "Password must be at least 6 characters long.";
+    }
     if (website && !/^(https?:\/\/|www\.).+/.test(website))  e.website = "Enter a valid URL.";
     if (!country) e.country = "Country is required.";
     if (!state)   e.state   = "State is required.";
@@ -312,93 +328,45 @@ export default function AddInstitutePage() {
   const goPrev = () => { setStep(s => Math.max(s - 1, 1)); window.scrollTo({ top: 0, behavior: "smooth" }); };
   const goToStep = (n: number) => { if (n <= step) { setStep(n); window.scrollTo({ top: 0, behavior: "smooth" }); } };
 
-  // ── Create Institute ───────────────────────────────────────────────────────
+  // ── Create Institute & Owner Account ───────────────────────────────────────
   const handleCreate = async () => {
     setSaving(true);
     try {
-      // Uniqueness check
-      const { data: existing, error: checkErr } = await supabase
-        .from("institutes")
-        .select("id")
-        .eq("code", code.trim())
-        .maybeSingle();
-
-      if (checkErr) {
-        console.error("Supabase code uniqueness check error:", {
-          message: checkErr.message,
-          code: checkErr.code,
-          details: checkErr.details,
-          hint: checkErr.hint,
-        });
-      }
-
-      if (existing) {
-        addToast("This institute code is already in use.", "warning");
-        setErr("code", "This institute code is already in use.");
-        setStep(1);
-        setSaving(false);
-        return;
-      }
-
-      // Format location & street address into the single DB 'address' column
-      const addressLines = [
-        address.trim(),
-        [city, state].filter(Boolean).join(", "),
-        pincode.trim() ? `PIN: ${pincode.trim()}` : "",
+      const result = await createInstituteWithOwnerAction({
+        name,
+        code,
+        ownerName: contactPerson,
+        ownerEmail: email,
+        ownerPassword: password,
+        plan,
+        status,
+        phone,
+        website,
+        address,
         country,
-      ].filter(Boolean);
-      const formattedAddress = addressLines.length > 0 ? addressLines.join("\n") : null;
+        state,
+        city,
+        pincode,
+      });
 
-      // Insert ONLY valid columns in public.institutes:
-      // (id, name, code, contact_person, plan_name, email, phone, status, address, created_at)
-      const { error: ie } = await supabase.from("institutes").insert([
-        {
-          name:           name.trim(),
-          code:           code.trim(),
-          contact_person: contactPerson.trim(),
-          plan_name:      plan || "Standard",
-          status:         status || "Active",
-          email:          email.trim() || null,
-          phone:          phone.trim() || null,
-          address:        formattedAddress,
-        },
-      ]);
-
-      if (ie) {
-        console.error("Supabase insert error:", {
-          message: ie.message,
-          code:    ie.code,
-          details: ie.details,
-          hint:    ie.hint,
-        });
-        addToast(`Error: ${ie.message}`, "warning");
+      if (!result.success) {
+        addToast(result.message || "Failed to create institute.", "warning");
+        if (result.message?.includes("code")) {
+          setErr("code", result.message);
+          setStep(1);
+        } else if (result.message?.includes("email")) {
+          setErr("email", result.message);
+          setStep(2);
+        }
         setSaving(false);
         return;
       }
 
-      // Log
-      try {
-        await supabase.from("system_logs").insert([
-          {
-            timestamp: new Date().toISOString(),
-            user_name: "Super Admin",
-            module: "Institutes",
-            action: "Created",
-            action_status: "success",
-            details: `Created institute: ${name.trim()} (${code.trim()})`,
-            ip_address: "127.0.0.1",
-            log_level: "Info",
-          },
-        ]);
-      } catch (logErr: any) {
-        console.warn("System log insertion notice:", logErr);
-      }
-
-      addToast("Institute created successfully!", "success");
+      addToast(result.message || "Institute and Owner account created successfully!", "success");
       setTimeout(() => router.push("/super-admin/institutes"), 1400);
     } catch (err: any) {
       console.error("Unexpected error creating institute:", err);
-      addToast("Unexpected error occurred.", "warning");
+      addToast(err?.message || "Unexpected error occurred.", "warning");
       setSaving(false);
     }
   };
@@ -506,13 +474,14 @@ export default function AddInstitutePage() {
                   <span className="text-[10px] text-slate-400 font-medium">Unique identifier — cannot be changed after creation.</span>
                 </Field>
 
-                <Field label="Contact Person" required error={errors.contactPerson}>
+                <Field label="Institute Owner Name" required error={errors.contactPerson}>
                   <div className="relative">
                     <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
-                    <input type="text" value={contactPerson} placeholder="Enter contact person name"
+                    <input type="text" value={contactPerson} placeholder="Enter full name of Institute Owner"
                       onChange={e => { setContactPerson(e.target.value); clearErr("contactPerson"); }}
                       className={`${errors.contactPerson ? INPUT_ERR_CLS : INPUT_CLS} pl-9`} />
                   </div>
+                  <span className="text-[10px] text-slate-400 font-medium">Full name of the Institute Owner who will manage this institute.</span>
                 </Field>
 
                 <Field label="Plan" required error={errors.plan}>
@@ -545,22 +514,52 @@ export default function AddInstitutePage() {
             <div className="space-y-6 text-left">
               <div>
                 <h3 className="text-[16px] font-bold text-slate-800">2. Contact & Location</h3>
-                <p className="text-[12px] text-slate-500 mt-1 font-semibold">Provide the institute's contact details and location information.</p>
+                <p className="text-[12px] text-slate-500 mt-1 font-semibold">Provide the institute's contact details, owner login credentials, and location.</p>
+              </div>
+
+              {/* Institute Owner Credentials Subsection */}
+              <div className="bg-indigo-50/40 border border-indigo-100 rounded-2xl p-4 space-y-3">
+                <div className="flex items-center gap-2">
+                  <div className="p-1.5 rounded-lg bg-indigo-600 text-white shadow-xs">
+                    <ShieldCheck className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h4 className="text-[13px] font-bold text-indigo-950">Institute Owner Account Credentials</h4>
+                    <p className="text-[11px] text-slate-500 font-medium">This account will be created in Supabase Auth & public.users for logging in.</p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <Field label="Institute Owner Email" required error={errors.email}>
+                    <div className="relative">
+                      <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
+                      <input type="email" value={email} placeholder="owner@institute.edu"
+                        onChange={e => { setEmail(e.target.value); clearErr("email"); }}
+                        className={`${errors.email ? INPUT_ERR_CLS : INPUT_CLS} pl-9`} />
+                    </div>
+                    <span className="text-[10px] text-slate-400 font-medium">Will be used as the primary login email for Institute Owner.</span>
+                  </Field>
+
+                  <Field label="Temporary Password" required error={errors.password}>
+                    <div className="relative">
+                      <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
+                      <input type={showPassword ? "text" : "password"} value={password} placeholder="••••••••"
+                        onChange={e => { setPassword(e.target.value); clearErr("password"); }}
+                        className={`${errors.password ? INPUT_ERR_CLS : INPUT_CLS} pl-9 pr-9`} />
+                      <button type="button" onClick={() => setShowPassword(!showPassword)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer">
+                        {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                    <span className="text-[10px] text-slate-400 font-medium">Minimum 6 characters. Provide this to the Institute Owner for first sign-in.</span>
+                  </Field>
+                </div>
               </div>
 
               {/* Contact subsection */}
               <div>
-                <p className="text-[11px] font-extrabold text-slate-400 uppercase tracking-wider mb-3">Contact Information</p>
+                <p className="text-[11px] font-extrabold text-slate-400 uppercase tracking-wider mb-3">Institute Details & Location</p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                  <Field label="Email" error={errors.email}>
-                    <div className="relative">
-                      <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
-                      <input type="email" value={email} placeholder="Enter institute email"
-                        onChange={e => { setEmail(e.target.value); clearErr("email"); }}
-                        className={`${errors.email ? INPUT_ERR_CLS : INPUT_CLS} pl-9`} />
-                    </div>
-                  </Field>
-
                   <Field label="Phone">
                     <div className="relative">
                       <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
@@ -681,7 +680,7 @@ export default function AddInstitutePage() {
             <div className="space-y-6 text-left">
               <div>
                 <h3 className="text-[16px] font-bold text-slate-800">4. Review Institute</h3>
-                <p className="text-[12px] text-slate-500 mt-1 font-semibold">Review the institute information before creating.</p>
+                <p className="text-[12px] text-slate-500 mt-1 font-semibold">Review the institute & owner account information before creating.</p>
               </div>
 
               {/* Logo preview header */}
@@ -705,13 +704,26 @@ export default function AddInstitutePage() {
               )}
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                {/* Institute Owner Account Review Card */}
+                <div className="bg-indigo-50/40 border border-indigo-100 rounded-2xl p-5 space-y-3 md:col-span-2">
+                  <h4 className="text-[12px] font-extrabold text-[#613AF5] uppercase tracking-wider border-b border-indigo-100 pb-1.5 flex items-center justify-between">
+                    <span>Institute Owner Account Credentials</span>
+                    <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">Supabase Auth + Profile</span>
+                  </h4>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <ReviewRow label="Owner Name"  value={contactPerson} />
+                    <ReviewRow label="Login Email" value={email} />
+                    <ReviewRow label="Password"    value={<span className="text-slate-400 font-mono text-[11px]">•••••••• (Set upfront)</span>} />
+                  </div>
+                </div>
+
                 {/* General */}
                 <div className="bg-slate-50/50 border border-slate-150 rounded-2xl p-5 space-y-3">
                   <h4 className="text-[12px] font-extrabold text-[#613AF5] uppercase tracking-wider border-b border-slate-200 pb-1.5">General Information</h4>
                   <div className="space-y-2">
                     <ReviewRow label="Institute Name"  value={name} />
                     <ReviewRow label="Institute Code"  value={code} />
-                    <ReviewRow label="Contact Person"  value={contactPerson} />
+                    <ReviewRow label="Owner Name"      value={contactPerson} />
                     <ReviewRow label="Plan"            value={plan} />
                     <ReviewRow label="Status"          value={
                       status ? (
@@ -726,10 +738,10 @@ export default function AddInstitutePage() {
                 <div className="bg-slate-50/50 border border-slate-150 rounded-2xl p-5 space-y-3">
                   <h4 className="text-[12px] font-extrabold text-[#613AF5] uppercase tracking-wider border-b border-slate-200 pb-1.5">Contact Information</h4>
                   <div className="space-y-2">
-                    <ReviewRow label="Email"   value={email}   />
-                    <ReviewRow label="Phone"   value={phone}   />
-                    <ReviewRow label="Website" value={website} />
-                    <ReviewRow label="Address" value={address} />
+                    <ReviewRow label="Owner Email" value={email}   />
+                    <ReviewRow label="Phone"       value={phone}   />
+                    <ReviewRow label="Website"     value={website} />
+                    <ReviewRow label="Address"     value={address} />
                   </div>
                 </div>
 
