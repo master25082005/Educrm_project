@@ -5,6 +5,7 @@ import Link from "next/link";
 import * as XLSX from "xlsx";
 import { jsPDF } from "jspdf";
 import { supabase } from "@/lib/supabaseClient";
+import { getExpensesAction, saveExpenseAction, deleteExpenseAction } from "./actions";
 import {
   Search,
   Plus,
@@ -77,36 +78,23 @@ export default function ExpensesPage() {
   const [isMounted, setIsMounted] = useState(false);
   const [isSidePanelOpen, setIsSidePanelOpen] = useState(false);
   const [selectedExpense, setSelectedExpense] = useState<ExpenseRecord | null>(null);
-    const [activeTab, setActiveTab] = useState("All Expenses");
+  const [activeTab, setActiveTab] = useState("All Expenses");
   const [view, setView] = useState<"list" | "new">("list");
   const [search, setSearch] = useState("");
   const [records, setRecords] = useState<ExpenseRecord[]>([]);
   const [activeActionId, setActiveActionId] = useState<string | null>(null);
   const [viewingExpense, setViewingExpense] = useState<ExpenseRecord | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
+  const [editingExpenseId, setEditingExpenseId] = useState<string | null>(null);
   const pageSize = 8;
 
   const fetchExpenses = async () => {
     try {
-      const { data, error } = await supabase
-        .from("expenses")
-        .select("*");
-      if (error) {
-        console.warn("Could not fetch expenses from Supabase:", error.message);
+      const res = await getExpensesAction();
+      if (res.success && res.data) {
+        setRecords(res.data);
+      } else {
         setRecords([]);
-        return;
-      }
-      if (data) {
-        const mapped: ExpenseRecord[] = data.map((row: any) => ({
-          id: row.id,
-          expense: row.expense_name,
-          vendor: row.vendor,
-          category: row.category,
-          date: row.date,
-          amount: Number(row.amount),
-          status: row.status as "Approved" | "Pending" | "Rejected"
-        }));
-        setRecords(mapped);
       }
     } catch (err) {
       console.warn("Exception during fetchExpenses:", err);
@@ -286,7 +274,7 @@ export default function ExpensesPage() {
     { label: "Outflow Rate", value: outflowRate.toFixed(2) + "%", change: "", isUp: true, icon: Sparkles, color: "bg-blue-50 text-blue-600 border-blue-100" },
   ];
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
     // 1. Validation for Vendor = "Others"
@@ -301,21 +289,7 @@ export default function ExpensesPage() {
       return;
     }
 
-    const dateObj = new Date(expenseDate);
-    const options: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", year: "numeric" };
-    const formattedDate = dateObj.toLocaleDateString("en-US", options);
-
     const actualVendor = vendor === "Others" ? otherVendorName.trim() : vendor;
-
-    const newRecord: ExpenseRecord = {
-      id: `EXP2500${records.length + 503}`,
-      expense: category === "Rent" ? "Office Rent" : `${category} Payment`,
-      vendor: actualVendor,
-      category: category,
-      date: formattedDate,
-      amount: expenseAmount,
-      status: "Pending"
-    };
 
     // Format notes with cash denominations if applicable
     const notesToSubmit = paymentMode === "Cash"
@@ -325,34 +299,36 @@ export default function ExpensesPage() {
           .join(", ")}]`.trim()
       : notes;
 
-    // Save to Supabase
-    supabase.from("expenses").insert([{
-      id: newRecord.id,
-      expense_name: newRecord.expense,
-      vendor: newRecord.vendor,
-      category: newRecord.category,
-      date: newRecord.date,
-      amount: newRecord.amount,
-      status: newRecord.status,
-      payment_mode: paymentMode,
-      payment_account: paymentAccount,
-      ref_invoice_no: referenceNo,
-      bill_invoice_date: billDate,
-      due_date: dueDate,
+    const res = await saveExpenseAction({
+      id: editingExpenseId || undefined,
+      expenseName: category === "Rent" ? "Office Rent" : `${category} Payment`,
+      vendor: actualVendor,
+      category: category,
+      date: expenseDate,
+      amount: expenseAmount,
+      status: "Pending",
+      paymentMode: paymentMode,
+      paymentAccount: paymentAccount,
+      referenceNo: referenceNo,
+      billDate: billDate,
+      dueDate: dueDate,
       department: department,
-      cost_center: costCenter,
+      costCenter: costCenter,
       project: project,
       tags: tags,
       notes: notesToSubmit
-    }]).then(({ error }) => {
-      if (error) {
-        console.warn("Failed to insert into Supabase expenses table:", error.message);
-      }
     });
 
-    setRecords([newRecord, ...records]);
-    setSuccessMessage(`Expense ${newRecord.id} has been recorded successfully.`);
-    setView("list");
+    if (res.success && res.expense) {
+      const saved = res.expense;
+      setRecords(prev => [saved, ...prev.filter(r => r.id !== saved.id)]);
+      setSuccessMessage(`Expense ${saved.id} has been recorded successfully.`);
+      setView("list");
+      setEditingExpenseId(null);
+    } else {
+      console.error("Failed to save expense:", res.error);
+      return;
+    }
 
     // Clear form inputs
     setExpenseDate("2025-05-22");
@@ -387,13 +363,14 @@ export default function ExpensesPage() {
   };
 
   // Row actions
-  const handleDelete = (id: string) => {
-    supabase.from("expenses").delete().eq("id", id).then(({ error }) => {
-      if (error) {
-        console.warn("Failed to delete from Supabase expenses table:", error.message);
-      }
-    });
-    setRecords(prev => prev.filter(r => r.id !== id));
+  const handleDelete = async (id: string) => {
+    const res = await deleteExpenseAction(id);
+    if (res.success) {
+      setRecords(prev => prev.filter(r => r.id !== id));
+      setIsSidePanelOpen(false);
+    } else {
+      console.error("Failed to delete expense:", res.error);
+    }
     setActiveActionId(null);
   };
 
@@ -541,6 +518,7 @@ export default function ExpensesPage() {
   };
 
   const handleEdit = (rec: ExpenseRecord) => {
+    setEditingExpenseId(rec.id);
     setCategory(rec.category);
     setExpenseAmount(rec.amount);
     
@@ -641,6 +619,7 @@ export default function ExpensesPage() {
                   <FinanceActionButton
                     label="Add Expense"
                     onClick={() => {
+                      setEditingExpenseId(null);
                       setView("new");
                       setCurrentPage(1);
                     }}

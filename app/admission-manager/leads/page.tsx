@@ -791,6 +791,7 @@ const handleConvertToStudent = async (lead: Lead) => {
     // 2. Provision User account for Student Portal
     await supabase.from("users").upsert([
       {
+        id: crypto.randomUUID(),
         name: lead.name,
         email: studentEmail,
         phone: lead.phone || "",

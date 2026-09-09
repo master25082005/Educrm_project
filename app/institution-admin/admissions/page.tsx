@@ -186,9 +186,9 @@ export default function AdmissionsPage() {
               className="bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold focus:outline-none text-slate-700"
             >
               <option value="All">All Statuses</option>
-              <option value="Confirmed">Confirmed</option>
-              <option value="Completed">Completed</option>
-              <option value="Cancelled">Cancelled</option>
+              <option value="Pending">Pending</option>
+              <option value="Under Review">Under Review</option>
+              <option value="Approved">Approved</option>
             </select>
           </div>
         </div>
@@ -225,7 +225,7 @@ export default function AdmissionsPage() {
                       {adm.student_name || adm.name || "Student"}
                     </td>
                     <td className="py-2.5 px-4 font-medium text-slate-700">
-                      {adm.course_name || adm.course || "General"}
+                      {adm.course || adm.course_name || "General"}
                     </td>
                     <td className="py-2.5 px-4 font-medium text-slate-600">
                       {adm.batch || "Morning"}
@@ -237,7 +237,7 @@ export default function AdmissionsPage() {
                     </td>
                     <td className="py-2.5 px-4">
                       <span className="px-2 py-0.5 rounded-md font-bold text-[10px] bg-indigo-50 text-indigo-700 border border-indigo-200">
-                        {adm.status || "Confirmed"}
+                        {adm.status || "Pending"}
                       </span>
                     </td>
                     <td className="py-2.5 px-4 text-right space-x-1">
@@ -284,7 +284,7 @@ export default function AdmissionsPage() {
               </div>
               <div className="flex justify-between">
                 <span className="font-semibold text-slate-400">Course:</span>
-                <span className="font-bold">{selectedAdmission.course_name || selectedAdmission.course}</span>
+                <span className="font-bold">{selectedAdmission.course || selectedAdmission.course_name || 'N/A'}</span>
               </div>
               <div className="flex justify-between">
                 <span className="font-semibold text-slate-400">Batch:</span>
@@ -292,7 +292,7 @@ export default function AdmissionsPage() {
               </div>
               <div className="flex justify-between">
                 <span className="font-semibold text-slate-400">Status:</span>
-                <span className="font-bold text-emerald-600">{selectedAdmission.status || 'Confirmed'}</span>
+                <span className="font-bold text-emerald-600">{selectedAdmission.status || 'Pending'}</span>
               </div>
             </div>
 

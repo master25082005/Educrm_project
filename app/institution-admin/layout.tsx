@@ -29,17 +29,30 @@ export default async function InstitutionAdminLayout({
     const supabase = await createSupabaseServerClient();
     const user = await getCurrentUser(supabase);
 
-    if (user && user.status === "Active" && isInstitutionAdmin(user)) {
+    if (!user) {
+      redirect("/login");
+    }
+
+    if (user.status === "Active" && (isInstitutionAdmin(user) || user.role === "Super Admin")) {
       userProfile = {
         name: user.name || "Institute Admin",
         role: user.role || "Institute Admin",
         avatarUrl: user.avatar ?? undefined,
       };
+    } else {
+      const target = getRoleDashboard(user.role);
+      if (target && target !== "/institution-admin/dashboard") {
+        redirect(target);
+      }
     }
-  } catch (e) {
+  } catch (e: any) {
+    if (e?.digest?.startsWith?.("NEXT_REDIRECT")) {
+      throw e;
+    }
     // Graceful fallback to client-side auth guard in RoleLayout
     console.warn("[Institute Admin Layout] Server auth check fallback to client:", e);
   }
 
   return <RoleLayout userProfile={userProfile}>{children}</RoleLayout>;
 }
+

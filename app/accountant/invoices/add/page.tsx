@@ -203,10 +203,10 @@ export default function AddInvoicePage() {
           // Set first student as initial selection
           const first = res.students[0];
           setSelectedStudentId(String(first.id));
-          setStudentName(first.name);
-          setAdmissionNo(first.admissionNo);
-          setCourse(first.course);
-          setBatch(first.batch);
+          setStudentName(first.name || "Student");
+          setAdmissionNo(first.admissionNo || `STU-${first.id}`);
+          setCourse(first.course || "General");
+          setBatch(first.batch || "Morning A1");
         }
         if (res.courses && res.courses.length > 0) {
           setCourses(res.courses);
@@ -232,10 +232,10 @@ export default function AddInvoicePage() {
     setSelectedStudentId(sId);
     const stud = students.find((s) => String(s.id) === String(sId));
     if (stud) {
-      setStudentName(stud.name);
-      setAdmissionNo(stud.admissionNo);
-      setCourse(stud.course);
-      setBatch(stud.batch);
+      setStudentName(stud.name || "Student");
+      setAdmissionNo(stud.admissionNo || `STU-${stud.id}`);
+      setCourse(stud.course || "General");
+      setBatch(stud.batch || "Morning A1");
     }
   };
 
@@ -335,18 +335,31 @@ export default function AddInvoicePage() {
   const handleSave = async (statusToSet: "Draft" | "Unpaid") => {
     setErrorMessage("");
 
+    let resolvedStudentName = studentName.trim();
+    let resolvedAdmissionNo = admissionNo.trim();
+    let resolvedCourse = course.trim();
+    let resolvedBatch = batch.trim();
+
+    if (!resolvedStudentName || !resolvedAdmissionNo) {
+      const activeStudent = students.find((s) => String(s.id) === String(selectedStudentId)) || students[0];
+      if (activeStudent) {
+        resolvedStudentName = activeStudent.name || "Student";
+        resolvedAdmissionNo = activeStudent.admissionNo || `STU-${activeStudent.id}`;
+        if (!resolvedCourse) resolvedCourse = activeStudent.course || "General";
+        if (!resolvedBatch) resolvedBatch = activeStudent.batch || "Morning A1";
+      }
+    }
+
     // Form Validations
-    if (!studentName.trim() || !admissionNo.trim()) {
+    if (!resolvedStudentName || !resolvedAdmissionNo) {
       setErrorMessage("Please select a valid student.");
       return;
     }
-    if (!course.trim()) {
-      setErrorMessage("Course is required.");
-      return;
+    if (!resolvedCourse) {
+      resolvedCourse = "General";
     }
-    if (!batch.trim()) {
-      setErrorMessage("Batch is required.");
-      return;
+    if (!resolvedBatch) {
+      resolvedBatch = "Morning A1";
     }
     if (!invoiceDate) {
       setErrorMessage("Invoice date is required.");
@@ -366,10 +379,10 @@ export default function AddInvoicePage() {
     const payload: SaveInvoiceInput = {
       invoiceNumber: invoiceNumber.trim() || undefined,
       studentId: selectedStudentId || undefined,
-      studentName: studentName.trim(),
-      admissionNo: admissionNo.trim(),
-      course: course.trim(),
-      batch: batch.trim(),
+      studentName: resolvedStudentName,
+      admissionNo: resolvedAdmissionNo,
+      course: resolvedCourse,
+      batch: resolvedBatch,
       academicYear: academicYear,
       invoiceDate: invoiceDate,
       dueDate: dueDate || invoiceDate,

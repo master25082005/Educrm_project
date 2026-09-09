@@ -14,9 +14,9 @@ export default function AddAdmissionPage() {
     phone: "",
     email: "",
     course: "",
-    batch: "",
+    batch: "Morning A1",
     admissionNo: `ADM-${Math.floor(100000 + Math.random() * 900000)}`,
-    status: "Confirmed",
+    status: "Pending",
     feeAmount: "",
     amountPaid: "",
     feeStatus: "Paid"
@@ -29,8 +29,8 @@ export default function AddAdmissionPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.studentName || !formData.phone) {
-      alert("Please enter Student Name and Phone Number.");
+    if (!formData.studentName || !formData.phone || !formData.email || !formData.course) {
+      alert("Please enter Student Name, Phone Number, Email Address, and Course.");
       return;
     }
 
@@ -41,12 +41,10 @@ export default function AddAdmissionPage() {
           adm_no: formData.admissionNo,
           student_name: formData.studentName,
           phone: formData.phone,
-          email: formData.email || null,
-          course_name: formData.course || "General",
-          batch: formData.batch || "Morning",
-          status: formData.status || "Confirmed",
-          fee_amount: Number(formData.feeAmount || 0),
-          fee_paid: Number(formData.amountPaid || 0),
+          email: formData.email,
+          course: formData.course,
+          batch: formData.batch || "Morning A1",
+          status: formData.status || "Pending",
           fee_status: formData.feeStatus || "Paid"
         }
       ]);
@@ -115,12 +113,13 @@ export default function AddAdmissionPage() {
           </div>
 
           <div>
-            <label className="block font-bold text-slate-700 mb-1">Email Address</label>
+            <label className="block font-bold text-slate-700 mb-1">Email Address <span className="text-rose-500">*</span></label>
             <input
               type="email"
               name="email"
               value={formData.email}
               onChange={handleInputChange}
+              required
               placeholder="Enter student email"
               className="w-full px-3 py-2 border border-slate-200 rounded-lg font-medium focus:outline-none focus:border-indigo-500"
             />
@@ -138,24 +137,26 @@ export default function AddAdmissionPage() {
           </div>
 
           <div>
-            <label className="block font-bold text-slate-700 mb-1">Enrolled Course</label>
+            <label className="block font-bold text-slate-700 mb-1">Enrolled Course <span className="text-rose-500">*</span></label>
             <input
               type="text"
               name="course"
               value={formData.course}
               onChange={handleInputChange}
+              required
               placeholder="e.g. Full Stack Dev, B.Tech"
               className="w-full px-3 py-2 border border-slate-200 rounded-lg font-medium focus:outline-none focus:border-indigo-500"
             />
           </div>
 
           <div>
-            <label className="block font-bold text-slate-700 mb-1">Batch</label>
+            <label className="block font-bold text-slate-700 mb-1">Batch <span className="text-rose-500">*</span></label>
             <input
               type="text"
               name="batch"
               value={formData.batch}
               onChange={handleInputChange}
+              required
               placeholder="e.g. 2026-Batch A"
               className="w-full px-3 py-2 border border-slate-200 rounded-lg font-medium focus:outline-none focus:border-indigo-500"
             />
@@ -169,10 +170,9 @@ export default function AddAdmissionPage() {
               onChange={handleInputChange}
               className="w-full px-3 py-2 border border-slate-200 rounded-lg font-medium focus:outline-none bg-white"
             >
-              <option value="Confirmed">Confirmed</option>
-              <option value="In Process">In Process</option>
-              <option value="Completed">Completed</option>
-              <option value="Cancelled">Cancelled</option>
+              <option value="Pending">Pending</option>
+              <option value="Under Review">Under Review</option>
+              <option value="Approved">Approved</option>
             </select>
           </div>
 

@@ -29,18 +29,31 @@ export default async function SuperAdminLayout({
     const supabase = await createSupabaseServerClient();
     const user = await getCurrentUser(supabase);
 
+    if (!user) {
+      redirect("/login");
+    }
+
     const normRole = (user?.role || "").toLowerCase().replace(/[\s_\-]/g, "");
-    if (user && user.status === "Active" && normRole === "superadmin") {
+    if (user.status === "Active" && normRole === "superadmin") {
       userProfile = {
         name: user.name || "Super Admin",
         role: user.role || "Super Admin",
         avatarUrl: user.avatar ?? undefined,
       };
+    } else {
+      const target = getRoleDashboard(user.role);
+      if (target && target !== "/super-admin/dashboard") {
+        redirect(target);
+      }
     }
-  } catch (e) {
+  } catch (e: any) {
+    if (e?.digest?.startsWith?.("NEXT_REDIRECT")) {
+      throw e;
+    }
     // Graceful fallback to client-side auth guard in RoleLayout
     console.warn("[Super Admin Layout] Server auth check fallback to client:", e);
   }
 
   return <RoleLayout userProfile={userProfile}>{children}</RoleLayout>;
 }
+

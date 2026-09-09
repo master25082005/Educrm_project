@@ -90,7 +90,7 @@ export default function StudentsManagementPage() {
 
   const filteredStudents = students.filter((s: any) => {
     const name = (s.name || s.student_name || "").toLowerCase();
-    const rollNo = (s.roll_no || String(s.id) || "").toLowerCase();
+    const rollNo = (s.roll_no || s.username || String(s.id) || "").toLowerCase();
     const course = (s.course_name || s.course || "").toLowerCase();
 
     const matchesSearch = name.includes(searchTerm.toLowerCase()) || rollNo.includes(searchTerm.toLowerCase()) || course.includes(searchTerm.toLowerCase());
@@ -222,7 +222,7 @@ export default function StudentsManagementPage() {
                       <span>{s.name || s.student_name || "Student"}</span>
                     </td>
                     <td className="py-2.5 px-4 font-mono font-bold text-slate-600">
-                      {s.roll_no || s.student_id || `STU-${s.id}`}
+                      {s.roll_no || s.username || s.student_id || `STU-${s.id}`}
                     </td>
                     <td className="py-2.5 px-4 font-semibold text-slate-700">
                       {s.course_name || s.course || "General"}
@@ -275,7 +275,7 @@ export default function StudentsManagementPage() {
               </div>
               <div className="flex justify-between">
                 <span className="font-semibold text-slate-400">Roll No / ID:</span>
-                <span className="font-bold font-mono text-indigo-600">{selectedStudent.roll_no || selectedStudent.id}</span>
+                <span className="font-bold font-mono text-indigo-600">{selectedStudent.roll_no || selectedStudent.username || selectedStudent.id}</span>
               </div>
               <div className="flex justify-between">
                 <span className="font-semibold text-slate-400">Phone:</span>

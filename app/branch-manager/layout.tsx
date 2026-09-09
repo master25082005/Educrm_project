@@ -29,14 +29,26 @@ export default async function BranchManagerLayout({
     const supabase = await createSupabaseServerClient();
     const user = await getCurrentUser(supabase);
 
-    if (user && user.status === "Active" && isBranchManager(user)) {
+    if (!user) {
+      redirect("/login");
+    }
+
+    if (user.status === "Active" && (isBranchManager(user) || user.role === "Super Admin" || user.role === "Institute Admin")) {
       userProfile = {
         name: user.name || "Branch Manager",
         role: user.role || "Branch Manager",
         avatarUrl: user.avatar ?? undefined,
       };
+    } else {
+      const target = getRoleDashboard(user.role);
+      if (target && target !== "/branch-manager/dashboard") {
+        redirect(target);
+      }
     }
-  } catch (e) {
+  } catch (e: any) {
+    if (e?.digest?.startsWith?.("NEXT_REDIRECT")) {
+      throw e;
+    }
     // Graceful fallback to client-side auth guard in RoleLayout
     console.warn("[Branch Manager Layout] Server auth check fallback to client:", e);
   }
@@ -47,3 +59,4 @@ export default async function BranchManagerLayout({
     </div>
   );
 }
+

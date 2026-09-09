@@ -38,8 +38,8 @@ export default function AddStudentPage() {
           name: formData.name,
           email: formData.email || null,
           phone: formData.phone,
-          roll_no: formData.rollNo,
-          course_name: formData.course || "General",
+          username: formData.rollNo,
+          course: formData.course || "General",
           batch: formData.batch || "Morning",
           status: formData.status || "Active"
         }

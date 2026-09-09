@@ -923,9 +923,11 @@ export default function CashBookPage() {
               <div className="border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between px-3 sm:px-4 gap-3 sm:gap-4 py-2 bg-slate-50/10">
                 <FinanceTabs
                   tabs={["All Ledger", "Receipts Only", "Payments Only"]}
-                  activeTab={activeTab === "Receipt" ? "Receipts Only" : activeTab === "Payment" ? "Payments Only" : "All Ledger"}
+                  activeTab={typeFilter === "Receipt" ? "Receipts Only" : typeFilter === "Payment" ? "Payments Only" : "All Ledger"}
                   setActiveTab={(tab) => {
-                    setActiveTab(tab === "Receipts Only" ? "Receipt" : tab === "Payments Only" ? "Payment" : "All Ledger");
+                    const newType = tab === "Receipts Only" ? "Receipt" : tab === "Payments Only" ? "Payment" : "All";
+                    setTypeFilter(newType);
+                    setActiveTab(tab);
                     setCurrentPage(1);
                   }}
                 />

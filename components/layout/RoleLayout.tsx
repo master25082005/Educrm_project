@@ -130,6 +130,25 @@ export default function RoleLayout({
     };
   }, []);
 
+  // Client-side fallback authentication check
+  useEffect(() => {
+    async function checkClientAuth() {
+      if (typeof window !== "undefined") {
+        try {
+          const { data: { user } } = await supabase.auth.getUser();
+          if (!user) {
+            router.replace("/login");
+          }
+        } catch (e) {
+          router.replace("/login");
+        }
+      }
+    }
+    if (!userProfile) {
+      checkClientAuth();
+    }
+  }, [userProfile, router]);
+
   // Lock body scrolling when mobile sidebar is open
   useEffect(() => {
     if (mobileMenuOpen) {
@@ -138,6 +157,7 @@ export default function RoleLayout({
       document.body.style.overflow = "";
     }
     return () => {
+
       document.body.style.overflow = "";
     };
   }, [mobileMenuOpen]);
@@ -449,6 +469,7 @@ export default function RoleLayout({
             <div className="flex items-center gap-1.5 pl-1.5 flex-shrink-0 relative" ref={userDropdownRef}>
               <button
                 type="button"
+                data-testid="user-profile-menu-button"
                 onClick={() => setShowUserDropdown((prev) => !prev)}
                 className="flex items-center gap-2 focus:outline-none cursor-pointer rounded-xl p-1 hover:bg-slate-100/80 transition-colors"
               >
@@ -474,6 +495,7 @@ export default function RoleLayout({
                     <p className="text-[10px] text-slate-400 font-medium mt-0.5">{userDetails.label}</p>
                   </div>
                   <button
+                    data-testid="logout-button"
                     onClick={() => {
                       setShowUserDropdown(false);
                       handleLogout();

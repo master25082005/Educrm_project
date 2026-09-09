@@ -428,10 +428,25 @@ export default function RefundsPage() {
       return;
     }
 
-    const nextIdNum = records.length > 0 ? Math.max(...records.map(r => {
-      const parsed = parseInt(r.id.replace("RFD2500", ""));
-      return isNaN(parsed) ? 0 : parsed;
-    })) + 1 : 513;
+    let nextIdNum = 513;
+    try {
+      const { data: latestRecords } = await supabase
+        .from("refunds")
+        .select("id");
+      const currentList = latestRecords && latestRecords.length > 0 ? latestRecords : records;
+      if (currentList && currentList.length > 0) {
+        const parsedNums = currentList.map((r: any) => {
+          const match = r.id.match(/RFD2500(\d+)/);
+          return match ? parseInt(match[1]) : 0;
+        });
+        nextIdNum = Math.max(...parsedNums, 512) + 1;
+      }
+    } catch {
+      nextIdNum = Math.max(...records.map(r => {
+        const match = r.id.match(/RFD2500(\d+)/);
+        return match ? parseInt(match[1]) : 0;
+      }), 512) + 1;
+    }
     const newId = `RFD2500${nextIdNum}`;
 
     try {

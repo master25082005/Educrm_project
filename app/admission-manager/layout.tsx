@@ -29,14 +29,26 @@ export default async function AdmissionManagerLayout({
     const supabase = await createSupabaseServerClient();
     const user = await getCurrentUser(supabase);
 
-    if (user && user.status === "Active" && isAdmissionManager(user)) {
+    if (!user) {
+      redirect("/login");
+    }
+
+    if (user.status === "Active" && (isAdmissionManager(user) || user.role === "Super Admin")) {
       userProfile = {
         name: user.name || "Admission Manager",
         role: user.role || "Admission Manager",
         avatarUrl: user.avatar ?? undefined,
       };
+    } else {
+      const target = getRoleDashboard(user.role);
+      if (target && target !== "/admission-manager/dashboard") {
+        redirect(target);
+      }
     }
-  } catch (e) {
+  } catch (e: any) {
+    if (e?.digest?.startsWith?.("NEXT_REDIRECT")) {
+      throw e;
+    }
     // Graceful fallback to client-side auth guard in RoleLayout
     console.warn("[Admission Manager Layout] Server auth check fallback to client:", e);
   }

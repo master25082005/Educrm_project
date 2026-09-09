@@ -45,8 +45,8 @@ export default function AddLeadPage() {
           course: formData.course || "General",
           source: formData.source || "Website",
           status: formData.status === "New" || !formData.status ? "New Leads" : formData.status,
-          assigned_to: formData.assignedTo || "Unassigned",
-          next_followup: formData.nextFollowUp || null,
+          counsellor: formData.assignedTo || "Neha Sharma",
+          next_follow_up_date: formData.nextFollowUp || null,
           notes: formData.notes || null
         }
       ]);
