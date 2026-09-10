@@ -12,6 +12,7 @@ import {
 import { cn } from "@/lib/utils/cn";
 import { supabase } from "@/lib/supabase";
 import { getMyLeads } from "@/app/telecaller/actions";
+import TelecallerKPICard from "@/components/telecaller/TelecallerKPICard";
 
 // Inlined CSV Exporter utility
 const exportToCSV = (title: string, columns: { header: string; accessor: string }[], data: any[]) => {
@@ -289,26 +290,19 @@ export default function LeadReportsPage() {
         {/* ── 2. KPI Cards Grid ─────────────────────────────────────────── */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 flex-shrink-0">
           {[
-            { title: "Total Leads", val: stats.totalLeads.toString(), color: "text-indigo-600 bg-indigo-50", icon: Users, hoverBorder: "hover:border-indigo-500 hover:bg-indigo-50/40 hover:shadow-indigo-500/10 hover:shadow-lg" },
-            { title: "Active Funnel", val: stats.activeFunnel.toString(), color: "text-sky-600 bg-sky-50", icon: TrendingUp, hoverBorder: "hover:border-sky-500 hover:bg-sky-50/40 hover:shadow-sky-500/10 hover:shadow-lg" },
-            { title: "Converted Rate", val: stats.conversionRate, color: "text-emerald-600 bg-emerald-50", icon: CheckCircle, hoverBorder: "hover:border-emerald-500 hover:bg-emerald-50/40 hover:shadow-emerald-500/10 hover:shadow-lg" },
-            { title: "Lost / Dropped", val: stats.lostLeads.toString(), color: "text-rose-600 bg-rose-50", icon: XCircle, hoverBorder: "hover:border-rose-500 hover:bg-rose-50/40 hover:shadow-rose-500/10 hover:shadow-lg" },
+            { title: "Total Leads", val: stats.totalLeads.toString(), color: "text-indigo-600 bg-indigo-50", icon: Users, hoverBorder: "hover:border-indigo-400" },
+            { title: "Active Funnel", val: stats.activeFunnel.toString(), color: "text-sky-600 bg-sky-50", icon: TrendingUp, hoverBorder: "hover:border-sky-400" },
+            { title: "Converted Rate", val: stats.conversionRate, color: "text-emerald-600 bg-emerald-50", icon: CheckCircle, hoverBorder: "hover:border-emerald-400" },
+            { title: "Lost / Dropped", val: stats.lostLeads.toString(), color: "text-rose-600 bg-rose-50", icon: XCircle, hoverBorder: "hover:border-rose-400" },
           ].map((kpi, idx) => (
-            <div
+            <TelecallerKPICard
               key={idx}
-              className={cn(
-                "bg-white border border-slate-200/80 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5 flex items-center gap-2.5 sm:gap-3 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 cursor-pointer group",
-                kpi.hoverBorder
-              )}
-            >
-              <div className={cn("p-2 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-110", kpi.color)}>
-                <kpi.icon className="w-5 h-5" />
-              </div>
-              <div>
-                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">{kpi.title}</span>
-                <p className="text-xl font-black text-slate-900 mt-0.5 leading-tight">{kpi.val}</p>
-              </div>
-            </div>
+              title={kpi.title}
+              value={kpi.val}
+              icon={kpi.icon}
+              color={kpi.color}
+              hoverBorder={kpi.hoverBorder}
+            />
           ))}
         </div>
 

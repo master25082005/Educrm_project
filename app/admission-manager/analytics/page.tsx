@@ -15,6 +15,8 @@ import {
   ArrowUpRight,
   Download
 } from "lucide-react";
+import AdmissionManagerKPICard from "@/components/admission-manager/AdmissionManagerKPICard";
+
 import {
   ResponsiveContainer,
   LineChart,
@@ -251,23 +253,34 @@ export default function AnalyticsPage() {
           <div className="space-y-4">
             {/* Visual KPI Summaries */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              {[
-                { label: "Leads Funnel Volume", value: kpis.totalLeads, desc: "Active in selected pipeline", icon: <Users className="w-5 h-5" />, color: "border-l-blue-500" },
-                { label: "Pipeline Conversion", value: `${kpis.conversionRate}%`, desc: "Total converted prospects", icon: <Target className="w-5 h-5" />, color: "border-l-[#613AF5]" },
-                { label: "Total Call Activity", value: reportData?.callPerformance?.total || 0, desc: "Connected + Ringing attempts", icon: <FileText className="w-5 h-5" />, color: "border-l-amber-500" },
-                { label: "Overdue Follow-ups", value: reportData?.followUpPerformance?.overdue || 0, desc: "Action required immediately", icon: <Clock className="w-5 h-5" />, color: "border-l-rose-500" }
-              ].map((card, idx) => (
-                <div key={idx} className={`bg-white border border-slate-200 border-l-4 rounded-xl p-4 shadow-xs flex items-center justify-between ${card.color}`}>
-                  <div className="text-left">
-                    <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">{card.label}</span>
-                    <span className="text-[22px] font-black text-slate-800 block mt-1 leading-tight">{card.value}</span>
-                    <span className="text-[10px] text-slate-500 block mt-1">{card.desc}</span>
-                  </div>
-                  <div className="w-10 h-10 rounded-xl bg-slate-50 text-slate-500 flex items-center justify-center flex-shrink-0">
-                    {card.icon}
-                  </div>
-                </div>
-              ))}
+              <AdmissionManagerKPICard
+                title="Leads Funnel Volume"
+                value={kpis.totalLeads}
+                subtitle="Active in selected pipeline"
+                icon={Users}
+                color="blue"
+              />
+              <AdmissionManagerKPICard
+                title="Pipeline Conversion"
+                value={`${kpis.conversionRate}%`}
+                subtitle="Total converted prospects"
+                icon={Target}
+                color="purple"
+              />
+              <AdmissionManagerKPICard
+                title="Total Call Activity"
+                value={reportData?.callPerformance?.total || 0}
+                subtitle="Connected + Ringing attempts"
+                icon={FileText}
+                color="amber"
+              />
+              <AdmissionManagerKPICard
+                title="Overdue Follow-ups"
+                value={reportData?.followUpPerformance?.overdue || 0}
+                subtitle="Action required immediately"
+                icon={Clock}
+                color="rose"
+              />
             </div>
 
             {/* Row 1: Funnel Visualization & Trends */}

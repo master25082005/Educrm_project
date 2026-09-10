@@ -7,6 +7,7 @@ import Link from "next/link";
 import { supabase } from "@/lib/supabaseClient";
 import EduSelect from "@/components/ui/EduSelect";
 import { cn } from "@/lib/utils/cn";
+import AdmissionManagerKPICard from "@/components/admission-manager/AdmissionManagerKPICard";
 import {
   Search,
   Plus,
@@ -856,56 +857,41 @@ export default function InternshipPage() {
 
         {/* KPI Cards Row */}
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 flex-shrink-0">
-          {/* Active Internships */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 flex-shrink-0">
-              <Briefcase className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.active}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Active Internships</span>
-            </div>
-          </div>
-          {/* Partner Companies */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0">
-              <Building2 className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.partnerCompanies}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Partner Companies</span>
-            </div>
-          </div>
-          {/* Students Applied */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-blue-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 flex-shrink-0">
-              <Users className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.studentsApplied}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Students Applied</span>
-            </div>
-          </div>
-          {/* Students Selected */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-amber-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-500 flex items-center justify-center border border-amber-100/60 flex-shrink-0">
-              <CheckCircle className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.studentsSelected}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Students Selected</span>
-            </div>
-          </div>
-          {/* Completion Rate */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-indigo-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-650 flex items-center justify-center border border-indigo-100/60 flex-shrink-0">
-              <Percent className="w-4.5 h-4.5 font-black" />
-            </div>
-            <div className="text-left">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.completionRate}%</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Completion Rate</span>
-            </div>
-          </div>
+          <AdmissionManagerKPICard
+            title="Active Internships"
+            value={stats.active}
+            icon={Briefcase}
+            color="bg-violet-50 text-violet-600"
+            hoverBorder="hover:border-violet-400"
+          />
+          <AdmissionManagerKPICard
+            title="Partner Companies"
+            value={stats.partnerCompanies}
+            icon={Building2}
+            color="bg-emerald-50 text-emerald-600"
+            hoverBorder="hover:border-emerald-400"
+          />
+          <AdmissionManagerKPICard
+            title="Students Applied"
+            value={stats.studentsApplied}
+            icon={Users}
+            color="bg-blue-50 text-blue-600"
+            hoverBorder="hover:border-blue-400"
+          />
+          <AdmissionManagerKPICard
+            title="Students Selected"
+            value={stats.studentsSelected}
+            icon={CheckCircle}
+            color="bg-amber-50 text-amber-600"
+            hoverBorder="hover:border-amber-400"
+          />
+          <AdmissionManagerKPICard
+            title="Completion Rate"
+            value={`${stats.completionRate}%`}
+            icon={Percent}
+            color="bg-indigo-50 text-indigo-600"
+            hoverBorder="hover:border-indigo-400"
+          />
         </div>
 
         {/* Search Toolbar */}

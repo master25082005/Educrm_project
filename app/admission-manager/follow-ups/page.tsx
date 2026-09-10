@@ -8,6 +8,7 @@ import EduSelect from "@/components/ui/EduSelect";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { exportToCSV } from "@/app/components/csvUtils";
 import { jsPDF } from "jspdf";
+import AdmissionManagerKPICard from "@/components/admission-manager/AdmissionManagerKPICard";
 import {
   Search,
   Download,
@@ -726,29 +727,25 @@ export default function FollowUpsPage() {
             className="py-3 mb-2"
           />
 
-          {/* KPI Summary Row — database-driven from server actions */}
+          {/* SUMMARY CARDS — display-only KPI metrics */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 flex-shrink-0">
             {[
-              { label: "Total", value: kpis.total, color: "violet", icon: <Users className="w-4.5 h-4.5" /> },
-              { label: "Pending Today", value: kpis.pendingToday, color: "orange", icon: <Calendar className="w-4.5 h-4.5" /> },
-              { label: "Pending", value: kpis.pending, color: "amber", icon: <Clock className="w-4.5 h-4.5" /> },
-              { label: "Upcoming", value: kpis.upcoming, color: "blue", icon: <TrendingUp className="w-4.5 h-4.5" /> },
-              { label: "Completed", value: kpis.completed, color: "emerald", icon: <UserCheck className="w-4.5 h-4.5" /> },
-              { label: "Overdue", value: kpis.overdue, color: "rose", icon: <AlertCircle className="w-4.5 h-4.5" /> },
-            ].map(({ label, value, color, icon }) => (
-              <div key={label} className={`bg-white border border-slate-200/60 rounded-2xl p-3.5 flex items-center gap-3 shadow-sm transition-colors hover:border-${color}-400 min-h-[80px]`}>
-                <div className={`w-9 h-9 rounded-xl bg-${color}-50 text-${color}-600 flex items-center justify-center border border-${color}-100/60 shadow-xs flex-shrink-0`}>
-                  {icon}
-                </div>
-                <div className="space-y-0.5">
-                  {kpisLoading ? (
-                    <span className="block w-10 h-4 bg-slate-100 animate-pulse rounded" />
-                  ) : (
-                    <span className="text-[18px] font-bold text-slate-800 block leading-tight">{value.toLocaleString()}</span>
-                  )}
-                  <span className="text-[11px] font-semibold text-slate-500 block">{label}</span>
-                </div>
-              </div>
+              { label: "Total", value: kpis.total, color: "bg-violet-50 text-violet-600", hoverBorder: "hover:border-violet-400", icon: Users },
+              { label: "Pending Today", value: kpis.pendingToday, color: "bg-orange-50 text-orange-600", hoverBorder: "hover:border-orange-400", icon: Calendar },
+              { label: "Pending", value: kpis.pending, color: "bg-amber-50 text-amber-600", hoverBorder: "hover:border-amber-400", icon: Clock },
+              { label: "Upcoming", value: kpis.upcoming, color: "bg-blue-50 text-blue-600", hoverBorder: "hover:border-blue-400", icon: TrendingUp },
+              { label: "Completed", value: kpis.completed, color: "bg-emerald-50 text-emerald-600", hoverBorder: "hover:border-emerald-400", icon: UserCheck },
+              { label: "Overdue", value: kpis.overdue, color: "bg-rose-50 text-rose-600", hoverBorder: "hover:border-rose-400", icon: AlertCircle },
+            ].map(({ label, value, color, hoverBorder, icon }) => (
+              <AdmissionManagerKPICard
+                key={label}
+                title={label}
+                value={value.toLocaleString()}
+                icon={icon}
+                color={color}
+                hoverBorder={hoverBorder}
+                loading={kpisLoading}
+              />
             ))}
           </div>
 

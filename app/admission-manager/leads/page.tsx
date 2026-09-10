@@ -8,6 +8,7 @@ import { jsPDF } from "jspdf";
 import CSVImporter, { FieldDefinition } from "@/app/components/CSVImporter";
 import { exportToCSV } from "@/app/components/csvUtils";
 import { supabase } from "@/lib/supabaseClient";
+import AdmissionManagerKPICard from "@/components/admission-manager/AdmissionManagerKPICard";
 
 interface Lead {
   id: number;
@@ -2373,70 +2374,41 @@ const handleAssignCounsellor = async (leadId: number, counsellorName: string) =>
 
         {/* KPI Summary Row — display-only metric cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-5 flex-shrink-0">
-          {/* Card 1: Total Leads */}
-          <div 
-            className="bg-white border border-slate-200/60 rounded-2xl py-3.5 px-4 flex items-center justify-start gap-4 shadow-sm relative overflow-hidden min-h-[92px] transition-colors duration-200 hover:border-[#613AF5]"
-          >
-            <div className="w-11 h-11 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 shadow-xs flex-shrink-0">
-              <Users className="w-5 h-5" />
-            </div>
-            <div className="space-y-0.5">
-              <span className="text-[20px] font-bold text-slate-800 block leading-tight">{stats.total.toLocaleString()}</span>
-              <span className="text-[13px] font-semibold text-slate-500 block">Total Leads</span>
-            </div>
-          </div>
-
-          {/* Card 2: New Leads */}
-          <div 
-            className="bg-white border border-slate-200/60 rounded-2xl py-3.5 px-4 flex items-center justify-start gap-4 shadow-sm relative overflow-hidden min-h-[92px] transition-colors duration-200 hover:border-emerald-500"
-          >
-            <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 shadow-xs flex-shrink-0">
-              <UserPlus className="w-5 h-5" />
-            </div>
-            <div className="space-y-0.5">
-              <span className="text-[20px] font-bold text-slate-800 block leading-tight">{stats.newLeads.toLocaleString()}</span>
-              <span className="text-[13px] font-semibold text-slate-500 block">New Leads</span>
-            </div>
-          </div>
-
-          {/* Card 3: Contacted */}
-          <div 
-            className="bg-white border border-slate-200/60 rounded-2xl py-3.5 px-4 flex items-center justify-start gap-4 shadow-sm relative overflow-hidden min-h-[92px] transition-colors duration-200 hover:border-blue-500"
-          >
-            <div className="w-11 h-11 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 shadow-xs flex-shrink-0">
-              <Phone className="w-5 h-5" />
-            </div>
-            <div className="space-y-0.5">
-              <span className="text-[20px] font-bold text-slate-800 block leading-tight">{stats.contacted.toLocaleString()}</span>
-              <span className="text-[13px] font-semibold text-slate-500 block">Contacted</span>
-            </div>
-          </div>
-
-          {/* Card 4: In Progress */}
-          <div 
-            className="bg-white border border-slate-200/60 rounded-2xl py-3.5 px-4 flex items-center justify-start gap-4 shadow-sm relative overflow-hidden min-h-[92px] transition-colors duration-200 hover:border-amber-500"
-          >
-            <div className="w-11 h-11 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100/60 shadow-xs flex-shrink-0">
-              <Clock className="w-5 h-5" />
-            </div>
-            <div className="space-y-0.5">
-              <span className="text-[20px] font-bold text-slate-800 block leading-tight">{stats.inProgress.toLocaleString()}</span>
-              <span className="text-[13px] font-semibold text-slate-500 block">In Progress</span>
-            </div>
-          </div>
-
-          {/* Card 5: Converted */}
-          <div 
-            className="bg-white border border-slate-200/60 rounded-2xl py-3.5 px-4 flex items-center justify-start gap-4 shadow-sm relative overflow-hidden min-h-[92px] transition-colors duration-200 hover:border-rose-500"
-          >
-            <div className="w-11 h-11 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center border border-rose-100/60 shadow-xs flex-shrink-0">
-              <Target className="w-5 h-5" />
-            </div>
-            <div className="space-y-0.5">
-              <span className="text-[20px] font-bold text-slate-800 block leading-tight">{stats.converted.toLocaleString()}</span>
-              <span className="text-[13px] font-semibold text-slate-500 block">Converted</span>
-            </div>
-          </div>
+          <AdmissionManagerKPICard
+            title="Total Leads"
+            value={stats.total.toLocaleString()}
+            icon={Users}
+            color="bg-violet-50 text-violet-600"
+            hoverBorder="hover:border-violet-400"
+          />
+          <AdmissionManagerKPICard
+            title="New Leads"
+            value={stats.newLeads.toLocaleString()}
+            icon={UserPlus}
+            color="bg-emerald-50 text-emerald-600"
+            hoverBorder="hover:border-emerald-400"
+          />
+          <AdmissionManagerKPICard
+            title="Contacted"
+            value={stats.contacted.toLocaleString()}
+            icon={Phone}
+            color="bg-blue-50 text-blue-600"
+            hoverBorder="hover:border-blue-400"
+          />
+          <AdmissionManagerKPICard
+            title="In Progress"
+            value={stats.inProgress.toLocaleString()}
+            icon={Clock}
+            color="bg-amber-50 text-amber-600"
+            hoverBorder="hover:border-amber-400"
+          />
+          <AdmissionManagerKPICard
+            title="Converted"
+            value={stats.converted.toLocaleString()}
+            icon={Target}
+            color="bg-rose-50 text-rose-600"
+            hoverBorder="hover:border-rose-400"
+          />
         </div>
 
         {/* Main Content Panel - Expanded to Full Width */}

@@ -23,6 +23,7 @@ import {
   getCallQueue,
   getFollowUps,
 } from "@/app/telecaller/actions";
+import TelecallerKPICard from "@/components/telecaller/TelecallerKPICard";
 import CallModal from "@/components/telecaller/CallModal";
 
 const getSingleValue = (val: any) => {
@@ -259,12 +260,12 @@ export default function Dashboard() {
 
   const kpiData = useMemo(
     () => [
-      { id: "calls", title: "Total Calls", value: stats.totalCalls, color: "text-[#4F46E5] bg-indigo-50", icon: LuPhone, href: "/telecaller/call-queue", hoverBorder: "hover:border-[#4F46E5] hover:bg-indigo-50/40 hover:shadow-indigo-500/10 hover:shadow-lg" },
-      { id: "answered", title: "Connected Calls", value: stats.connectedCalls, color: "text-sky-600 bg-sky-50", icon: LuPhoneCall, href: "/telecaller/call-history", hoverBorder: "hover:border-sky-500 hover:bg-sky-50/40 hover:shadow-sky-500/10 hover:shadow-lg" },
-      { id: "leads", title: "New Leads", value: stats.newLeads, color: "text-amber-600 bg-amber-50", icon: LuTarget, href: "/telecaller/my-leads", hoverBorder: "hover:border-amber-500 hover:bg-amber-50/40 hover:shadow-amber-500/10 hover:shadow-lg" },
-      { id: "followups", title: "Follow Ups", value: stats.followUps, color: "text-rose-600 bg-rose-50", icon: LuClock, href: "/telecaller/follow-ups", hoverBorder: "hover:border-rose-500 hover:bg-rose-50/40 hover:shadow-rose-500/10 hover:shadow-lg" },
-      { id: "converted", title: "Conversions", value: stats.conversions, color: "text-emerald-600 bg-emerald-50", icon: LuRefreshCw, href: "/telecaller/lead-reports", hoverBorder: "hover:border-emerald-500 hover:bg-emerald-50/40 hover:shadow-emerald-500/10 hover:shadow-lg" },
-      { id: "rate", title: "Conversion Rate", value: `${stats.conversionRate}%`, color: "text-[#4F46E5] bg-indigo-50", icon: LuTrendingUp, href: "/telecaller/lead-reports", hoverBorder: "hover:border-[#4F46E5] hover:bg-indigo-50/40 hover:shadow-indigo-500/10 hover:shadow-lg" },
+      { id: "calls", title: "Total Calls", value: stats.totalCalls, color: "text-[#4F46E5] bg-indigo-50", icon: LuPhone, href: "/telecaller/call-queue", hoverBorder: "hover:border-[#4F46E5]" },
+      { id: "answered", title: "Connected Calls", value: stats.connectedCalls, color: "text-sky-600 bg-sky-50", icon: LuPhoneCall, href: "/telecaller/call-history", hoverBorder: "hover:border-sky-400" },
+      { id: "leads", title: "New Leads", value: stats.newLeads, color: "text-amber-600 bg-amber-50", icon: LuTarget, href: "/telecaller/my-leads", hoverBorder: "hover:border-amber-400" },
+      { id: "followups", title: "Follow Ups", value: stats.followUps, color: "text-rose-600 bg-rose-50", icon: LuClock, href: "/telecaller/follow-ups", hoverBorder: "hover:border-rose-400" },
+      { id: "converted", title: "Conversions", value: stats.conversions, color: "text-emerald-600 bg-emerald-50", icon: LuRefreshCw, href: "/telecaller/lead-reports", hoverBorder: "hover:border-emerald-400" },
+      { id: "rate", title: "Conversion Rate", value: `${stats.conversionRate}%`, color: "text-[#4F46E5] bg-indigo-50", icon: LuTrendingUp, href: "/telecaller/lead-reports", hoverBorder: "hover:border-[#4F46E5]" },
     ],
     [stats]
   );
@@ -325,22 +326,15 @@ export default function Dashboard() {
       {/* KPI Cards Grid */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2 sm:gap-4 shrink-0">
         {kpiData.map((kpi) => (
-          <div
+          <TelecallerKPICard
             key={kpi.id}
+            title={kpi.title}
+            value={kpi.value}
+            icon={kpi.icon}
+            color={kpi.color}
+            hoverBorder={kpi.hoverBorder}
             onClick={() => router.push(kpi.href)}
-            className={cn(
-              "bg-white border border-slate-200/80 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5 flex items-center gap-2.5 sm:gap-3 text-left cursor-pointer hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 select-none group",
-              kpi.hoverBorder
-            )}
-          >
-            <div className={cn("p-2 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-110", kpi.color)}>
-              <kpi.icon size={18} />
-            </div>
-            <div>
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">{kpi.title}</span>
-              <span className="text-xl font-black text-slate-900 mt-0.5 block leading-tight">{kpi.value}</span>
-            </div>
-          </div>
+          />
         ))}
       </div>
 

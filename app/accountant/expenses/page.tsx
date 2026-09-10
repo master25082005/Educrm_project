@@ -12,6 +12,9 @@ import {
   Eye,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  Briefcase,
+  Save,
   TrendingUp,
   CreditCard,
   DollarSign,
@@ -54,6 +57,9 @@ interface ExpenseRecord {
   date: string;
   amount: number;
   status: "Approved" | "Pending" | "Rejected";
+  payment_mode?: string;
+  payment_account?: string;
+  ref_invoice_no?: string;
 }
 
 const initialExpenses: ExpenseRecord[] = Array.from({ length: 50 }, (_, i) => {
@@ -106,17 +112,17 @@ export default function ExpensesPage() {
     fetchExpenses();
   }, []);
 
-  // Form state variables
-  const [expenseDate, setExpenseDate] = useState("2025-05-22");
+  // Form state variables - Expense Date defaults to current local date dynamically
+  const [expenseDate, setExpenseDate] = useState(() => new Date().toISOString().split("T")[0]);
   const [category, setCategory] = useState("Rent");
   const [expenseAmount, setExpenseAmount] = useState(75000);
   const [vendor, setVendor] = useState("ABC Properties");
   const [paymentMode, setPaymentMode] = useState("Bank Transfer");
   const [paymentAccount, setPaymentAccount] = useState("HDFC Bank - 50200012345678");
-  const [referenceNo, setReferenceNo] = useState("INV-2025-0522");
-  const [billDate, setBillDate] = useState("2025-05-22");
+  const [referenceNo, setReferenceNo] = useState("");
+  const [billDate, setBillDate] = useState(() => new Date().toISOString().split("T")[0]);
   const [dueDate, setDueDate] = useState("");
-  const [description, setDescription] = useState("Office rent for May 2025 (Main Branch)");
+  const [description, setDescription] = useState("");
   
   const [department, setDepartment] = useState("Administration");
   const [costCenter, setCostCenter] = useState("Head Office");
@@ -534,12 +540,18 @@ export default function ExpensesPage() {
       setOtherVendorError("");
     }
     
-    setExpenseDate("2025-05-22");
-    setPaymentMode("Bank Transfer");
-    setPaymentAccount("HDFC Bank - 50200012345678");
-    setReferenceNo("INV-2025-0522");
-    setBillDate("2025-05-22");
-    setDescription(rec.expense === "Office Rent" ? "Office rent for May 2025 (Main Branch)" : `${rec.expense} payment details`);
+    // Preserve existing expense date when editing
+    let parsedDate = rec.date;
+    const d = new Date(rec.date);
+    if (!isNaN(d.getTime())) {
+      parsedDate = d.toISOString().split("T")[0];
+    }
+    setExpenseDate(parsedDate);
+    setBillDate(parsedDate);
+    setPaymentMode(rec.payment_mode || "Bank Transfer");
+    setPaymentAccount(rec.payment_account || "HDFC Bank - 50200012345678");
+    setReferenceNo(rec.ref_invoice_no || "");
+    setDescription(rec.expense || `${rec.category} payment details`);
     setView("new");
     setActiveActionId(null);
   };
@@ -620,6 +632,25 @@ export default function ExpensesPage() {
                     label="Add Expense"
                     onClick={() => {
                       setEditingExpenseId(null);
+                      setExpenseDate(new Date().toISOString().split("T")[0]);
+                      setBillDate(new Date().toISOString().split("T")[0]);
+                      setDueDate("");
+                      setCategory("Rent");
+                      setExpenseAmount(0);
+                      setVendor("ABC Properties");
+                      setOtherVendorName("");
+                      setOtherVendorError("");
+                      setPaymentMode("Bank Transfer");
+                      setPaymentAccount("HDFC Bank - 50200012345678");
+                      setReferenceNo("");
+                      setDescription("");
+                      setDepartment("Administration");
+                      setCostCenter("Head Office");
+                      setProject("");
+                      setTags("");
+                      setNotes("");
+                      setAttachedFiles([]);
+                      setSuccessMessage("");
                       setView("new");
                       setCurrentPage(1);
                     }}
@@ -790,70 +821,100 @@ export default function ExpensesPage() {
           </div>
         </div>
       ) : (
-        <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-[1fr_290px] gap-4 items-stretch">
-          {/* Main Form Fields */}
-          <div className="space-y-4">
-            
-            {/* 1. Expense Information */}
-            <div className="bg-white border border-[#e2e8f0] rounded-xl p-3 shadow-xs space-y-2.5">
-              <h2 className="text-[11.5px] font-extrabold text-[#4f46e5] border-b border-[#f1f5f9] pb-1.5">
-                1. Expense Information
-              </h2>
+        <form onSubmit={handleSubmit} className="max-w-4xl mx-auto space-y-6 pb-8 font-sans">
+          {/* Form Header / Title */}
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-white border border-slate-100 rounded-2xl p-5 shadow-sm">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setView("list")}
+                className="p-2 border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-xl transition-all cursor-pointer"
+                title="Back to Expenses"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <div>
+                <h1 className="text-lg font-black text-slate-900 tracking-tight">
+                  {editingExpenseId ? "Edit Expense Record" : "Add New Expense Record"}
+                </h1>
+                <p className="text-xs font-medium text-slate-500 mt-0.5">
+                  Enter expense information, payment mode, department, and attach vouchers.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="px-3 py-1 rounded-full text-xs font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-100">
+                {editingExpenseId ? `ID: ${editingExpenseId}` : "New Entry"}
+              </span>
+            </div>
+          </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                {/* Expense Date */}
-                <div className="space-y-1">
-                  <label className="text-[10.5px] font-bold text-[#334155] flex items-center gap-0.5">
-                    Expense Date <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="date"
-                    value={expenseDate}
-                    onChange={(e) => setExpenseDate(e.target.value)}
-                    className="w-full bg-[#f8fafc] border border-[#e2e8f0] rounded-lg px-3.5 py-2.5 text-[12px] font-bold text-[#0f172a] focus:outline-none focus:border-[#4f46e5]"
-                  />
-                </div>
+          {/* 1. Expense Information Card */}
+          <div className="bg-white border border-slate-100 rounded-2xl p-6 shadow-sm space-y-5">
+            <h2 className="text-xs sm:text-sm font-black text-slate-900 flex items-center gap-2 pb-3 border-b border-slate-100">
+              <FileSpreadsheet className="w-4 h-4 text-indigo-600" />
+              <span>1. Expense Information</span>
+            </h2>
 
-                {/* Category */}
-                <div className="space-y-1">
-                  <label className="text-[10.5px] font-bold text-[#334155] flex items-center gap-0.5">
-                    Category <span className="text-red-500">*</span>
-                  </label>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {/* Expense Date */}
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
+                  Expense Date <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="date"
+                  value={expenseDate}
+                  onChange={(e) => setExpenseDate(e.target.value)}
+                  className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500 font-mono"
+                />
+              </div>
+
+              {/* Category */}
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
+                  Category <span className="text-rose-500">*</span>
+                </label>
+                <div className="relative">
                   <select
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
-                    className="w-full bg-[#f8fafc] border border-[#e2e8f0] rounded-lg px-3.5 py-2.5 text-[12px] font-bold text-[#0f172a] focus:outline-none focus:border-[#4f46e5] cursor-pointer"
+                    className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500 appearance-none cursor-pointer"
                   >
                     {categories.map(c => <option key={c} value={c}>{c}</option>)}
                   </select>
-                </div>
-
-                {/* Expense Amount */}
-                <div className="space-y-1">
-                  <label className="text-[10.5px] font-bold text-[#334155] flex items-center gap-0.5">
-                    Expense Amount (₹) <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="number"
-                    value={expenseAmount}
-                    onChange={(e) => setExpenseAmount(Number(e.target.value))}
-                    className="w-full bg-[#f8fafc] border border-[#e2e8f0] rounded-lg px-3.5 py-2.5 text-[12px] font-bold text-[#0f172a] focus:outline-none focus:border-[#4f46e5]"
-                  />
-                  <p className="text-[8.5px] text-[#64748b] font-medium mt-0.5">Include tax if applicable</p>
+                  <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-3 pointer-events-none" />
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                {/* Vendor */}
-                <div className="space-y-3">
-                  <div className="space-y-1">
-                    <label className="text-[10.5px] font-bold text-[#334155] flex items-center gap-0.5">
-                      Vendor <span className="text-red-500">*</span>
-                    </label>
+              {/* Expense Amount */}
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
+                  Expense Amount (₹) <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="number"
+                  value={expenseAmount || ""}
+                  onChange={(e) => setExpenseAmount(Number(e.target.value))}
+                  placeholder="0.00"
+                  className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-slate-900 focus:outline-none focus:ring-1 focus:ring-indigo-500 font-mono"
+                />
+                <p className="text-[10px] text-slate-400 font-medium">Include tax if applicable</p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {/* Vendor */}
+              <div className="space-y-3">
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
+                    Vendor <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="relative">
                     <select
                       value={vendor}
                       onChange={(e) => handleVendorChange(e.target.value)}
-                      className="w-full bg-[#f8fafc] border border-[#e2e8f0] rounded-lg px-3.5 py-2.5 text-[12px] font-bold text-[#0f172a] focus:outline-none focus:border-[#4f46e5] cursor-pointer"
+                      className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500 appearance-none cursor-pointer"
                     >
                       <option value="ABC Properties">ABC Properties</option>
                       <option value="Airtel Business">Airtel Business</option>
@@ -862,455 +923,365 @@ export default function ExpensesPage() {
                       <option value="Zoho Corporation">Zoho Corporation</option>
                       <option value="Others">Others</option>
                     </select>
-                    <button type="button" className="text-[8.5px] text-[#4f46e5] font-bold hover:underline mt-0.5 block">
-                      + Add New Vendor
-                    </button>
+                    <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-3 pointer-events-none" />
                   </div>
-
-                  {vendor === "Others" && (
-                    <div className="space-y-1 animate-in fade-in duration-200">
-                      <label className="text-[10.5px] font-bold text-[#334155] flex items-center gap-0.5">
-                        Other Vendor Name <span className="text-red-500">*</span>
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="Enter vendor name manually"
-                        value={otherVendorName}
-                        onChange={(e) => {
-                          setOtherVendorName(e.target.value);
-                          if (e.target.value.trim()) {
-                            setOtherVendorError("");
-                          }
-                        }}
-                        className={cn(
-                          "w-full bg-[#f8fafc] border rounded-lg px-3.5 py-2.5 text-[12px] font-bold text-[#0f172a] focus:outline-none",
-                          otherVendorError 
-                            ? "border-rose-350 focus:border-rose-500" 
-                            : "border-[#e2e8f0] focus:border-[#4f46e5]"
-                        )}
-                      />
-                      {otherVendorError && (
-                        <span className="text-[9px] font-bold text-rose-500 mt-0.5 block">
-                          {otherVendorError}
-                        </span>
-                      )}
-                    </div>
-                  )}
                 </div>
 
-                {/* Payment Mode */}
-                <div className="space-y-1">
-                  <label className="text-[10.5px] font-bold text-[#334155] flex items-center gap-0.5">
-                    Payment Mode <span className="text-red-500">*</span>
-                  </label>
+                {vendor === "Others" && (
+                  <div className="space-y-1.5 animate-in fade-in duration-200">
+                    <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
+                      Other Vendor Name <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Enter vendor name manually"
+                      value={otherVendorName}
+                      onChange={(e) => {
+                        setOtherVendorName(e.target.value);
+                        if (e.target.value.trim()) {
+                          setOtherVendorError("");
+                        }
+                      }}
+                      className={cn(
+                        "w-full bg-white border rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-800 focus:outline-none",
+                        otherVendorError 
+                          ? "border-rose-300 focus:ring-rose-500" 
+                          : "border-slate-200 focus:ring-indigo-500"
+                      )}
+                    />
+                    {otherVendorError && (
+                      <span className="text-[10px] font-bold text-rose-500 mt-0.5 block">
+                        {otherVendorError}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Payment Mode */}
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
+                  Payment Mode <span className="text-rose-500">*</span>
+                </label>
+                <div className="relative">
                   <select
                     value={paymentMode}
                     onChange={(e) => handlePaymentModeChange(e.target.value)}
-                    className="w-full bg-[#f8fafc] border border-[#e2e8f0] rounded-lg px-3.5 py-2.5 text-[12px] font-bold text-[#0f172a] focus:outline-none focus:border-[#4f46e5] cursor-pointer"
+                    className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500 appearance-none cursor-pointer"
                   >
                     <option value="Bank Transfer">Bank Transfer</option>
                     <option value="Cash">Cash</option>
                     <option value="UPI">UPI</option>
                     <option value="Credit Card">Credit Card</option>
                   </select>
+                  <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-3 pointer-events-none" />
                 </div>
+              </div>
 
-                {/* Payment Account */}
-                <div className="space-y-1">
-                  <label className="text-[10.5px] font-bold text-[#334155] flex items-center gap-0.5">
-                    Payment Account <span className="text-red-500">*</span>
-                  </label>
+              {/* Payment Account */}
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
+                  Payment Account <span className="text-rose-500">*</span>
+                </label>
+                <div className="relative">
                   <select
                     value={paymentAccount}
                     onChange={(e) => setPaymentAccount(e.target.value)}
-                    className="w-full bg-[#f8fafc] border border-[#e2e8f0] rounded-lg px-3.5 py-2.5 text-[12px] font-bold text-[#0f172a] focus:outline-none focus:border-[#4f46e5] cursor-pointer"
+                    className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500 appearance-none cursor-pointer"
                   >
                     <option value="HDFC Bank - 50200012345678">HDFC Bank - 50200012345678</option>
                     <option value="ICICI Bank - 00200012348912">ICICI Bank - 00200012348912</option>
                     <option value="Cash Account">Cash Account</option>
                   </select>
-                  <p className="text-[8.5px] text-[#64748b] font-medium mt-0.5">Account used for this expense</p>
+                  <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-3 pointer-events-none" />
                 </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                {/* Reference/Invoice No */}
-                <div className="space-y-1">
-                  <label className="text-[10.5px] font-bold text-[#334155]">Reference / Invoice No.</label>
-                  <input
-                    type="text"
-                    value={referenceNo}
-                    onChange={(e) => setReferenceNo(e.target.value)}
-                    className="w-full bg-[#f8fafc] border border-[#e2e8f0] rounded-lg px-3.5 py-2.5 text-[12px] font-bold text-[#0f172a] focus:outline-none focus:border-[#4f46e5]"
-                  />
-                  <p className="text-[8.5px] text-[#64748b] font-medium mt-0.5">Invoice, bill or reference number</p>
-                </div>
-
-                {/* Bill/Invoice Date */}
-                <div className="space-y-1">
-                  <label className="text-[10.5px] font-bold text-[#334155]">Bill/Invoice Date</label>
-                  <input
-                    type="date"
-                    value={billDate}
-                    onChange={(e) => setBillDate(e.target.value)}
-                    className="w-full bg-[#f8fafc] border border-[#e2e8f0] rounded-lg px-3.5 py-2.5 text-[12px] font-bold text-[#0f172a] focus:outline-none focus:border-[#4f46e5]"
-                  />
-                </div>
-
-                {/* Due Date */}
-                <div className="space-y-1">
-                  <label className="text-[10.5px] font-bold text-[#334155]">Due Date (Optional)</label>
-                  <input
-                    type="date"
-                    value={dueDate}
-                    onChange={(e) => setDueDate(e.target.value)}
-                    className="w-full bg-[#f8fafc] border border-[#e2e8f0] rounded-lg px-3.5 py-2.5 text-[12px] font-bold text-[#0f172a] focus:outline-none focus:border-[#4f46e5]"
-                  />
-                </div>
-              </div>
-
-              {/* Description */}
-              <div className="space-y-1">
-                <label className="text-[10.5px] font-bold text-[#334155] flex items-center gap-0.5">
-                  Description <span className="text-red-500">*</span>
-                </label>
-                <textarea
-                  rows={2}
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Enter details..."
-                  maxLength={500}
-                  className="w-full bg-[#f8fafc] border border-[#e2e8f0] rounded-lg px-3.5 py-2.5 text-[12px] placeholder-[#94a3b8] font-bold text-[#0f172a] focus:outline-none focus:border-[#4f46e5]"
-                />
-                <p className="text-[8px] text-right text-[#94a3b8] font-bold mt-0.5">{description.length} / 500</p>
+                <p className="text-[10px] text-slate-400 font-medium">Account used for this expense</p>
               </div>
             </div>
 
-            {/* Cash Denomination Section */}
-            {paymentMode === "Cash" && (
-              <div className="bg-white border border-[#e2e8f0] rounded-xl p-3 shadow-xs space-y-2.5 animate-in fade-in duration-300">
-                <h2 className="text-[11.5px] font-extrabold text-[#4f46e5] border-b border-[#f1f5f9] pb-1.5 flex justify-between items-center">
-                  <span>Cash Denomination</span>
-                  {cashTotalError && (
-                    <span className="text-[9.5px] font-bold text-rose-500 animate-pulse">
-                      {cashTotalError}
-                    </span>
-                  )}
-                </h2>
-                
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="border-b border-[#f1f5f9] text-[10px] font-bold text-[#64748b] uppercase tracking-wider">
-                        <th className="pb-2">Denomination</th>
-                        <th className="pb-2 text-center w-24">Quantity</th>
-                        <th className="pb-2 text-right">Calculation</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#f1f5f9] text-[11.5px] font-bold text-[#334155]">
-                      {[500, 200, 100, 50, 20, 10, 5, 1].map((denom) => {
-                        const qty = cashDenominations[denom];
-                        const amount = (qty === "" ? 0 : qty) * denom;
-                        return (
-                          <tr key={denom} className="hover:bg-slate-50/50 transition-colors">
-                            <td className="py-2 flex items-center gap-1.5 font-bold text-[#0f172a]">
-                              <span className="inline-block px-1.5 py-0.5 rounded bg-slate-100 text-[#475569] text-[10px]">₹ {denom}</span>
-                            </td>
-                            <td className="py-2 text-center w-24">
-                              <input
-                                type="text"
-                                inputMode="numeric"
-                                pattern="[0-9]*"
-                                placeholder="0"
-                                value={qty}
-                                onChange={(e) => handleDenominationChange(denom, e.target.value)}
-                                className="w-16 text-center bg-[#f8fafc] border border-[#e2e8f0] rounded-lg py-1 px-1.5 text-[11.5px] font-bold text-[#0f172a] focus:outline-none focus:border-[#4f46e5] focus:ring-1 focus:ring-[#4f46e5]/10"
-                              />
-                            </td>
-                            <td className="py-2 text-right font-semibold text-[#475569]">
-                              ₹ {denom} × {qty === "" ? 0 : qty} = <span className="font-extrabold text-[#0f172a]">₹ {amount.toLocaleString()}</span>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-
-                <div className="pt-2 border-t border-[#f1f5f9] flex justify-between items-center text-[12px] font-extrabold text-[#0f172a]">
-                  <span>Total Cash</span>
-                  <span className={cn(
-                    "text-[12px] px-2.5 py-0.5 rounded-lg font-bold",
-                    totalCashAmount === expenseAmount 
-                      ? "bg-emerald-50 text-emerald-700 border border-emerald-100" 
-                      : "bg-amber-50 text-amber-700 border border-amber-100"
-                  )}>
-                    ₹ {totalCashAmount.toLocaleString()}
-                  </span>
-                </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {/* Reference/Invoice No */}
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Reference / Invoice No.</label>
+                <input
+                  type="text"
+                  value={referenceNo}
+                  onChange={(e) => setReferenceNo(e.target.value)}
+                  placeholder="e.g. INV-2026-001"
+                  className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                />
               </div>
-            )}
 
-            {/* 2. Additional Details */}
-            <div className="bg-white border border-[#e2e8f0] rounded-xl p-3 shadow-xs space-y-2.5">
-              <h2 className="text-[11.5px] font-extrabold text-[#4f46e5] border-b border-[#f1f5f9] pb-1.5">
-                2. Additional Details (Optional)
+              {/* Bill/Invoice Date */}
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Bill/Invoice Date</label>
+                <input
+                  type="date"
+                  value={billDate}
+                  onChange={(e) => setBillDate(e.target.value)}
+                  className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500 font-mono"
+                />
+              </div>
+
+              {/* Due Date */}
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Due Date (Optional)</label>
+                <input
+                  type="date"
+                  value={dueDate}
+                  onChange={(e) => setDueDate(e.target.value)}
+                  className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500 font-mono"
+                />
+              </div>
+            </div>
+
+            {/* Description */}
+            <div className="space-y-1.5">
+              <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
+                Description <span className="text-rose-500">*</span>
+              </label>
+              <textarea
+                rows={3}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Enter detailed description of expense..."
+                maxLength={500}
+                className="w-full bg-white border border-slate-200 rounded-xl p-3 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              />
+              <p className="text-[10px] text-right text-slate-400 font-bold">{description.length} / 500</p>
+            </div>
+          </div>
+
+          {/* Cash Denomination Section */}
+          {paymentMode === "Cash" && (
+            <div className="bg-white border border-slate-100 rounded-2xl p-6 shadow-sm space-y-4 animate-in fade-in duration-300">
+              <h2 className="text-xs sm:text-sm font-black text-slate-900 flex justify-between items-center pb-3 border-b border-slate-100">
+                <span>Cash Denomination Breakdown</span>
+                {cashTotalError && (
+                  <span className="text-xs font-bold text-rose-600 animate-pulse">
+                    {cashTotalError}
+                  </span>
+                )}
               </h2>
+              
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-100 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                      <th className="pb-2">Denomination</th>
+                      <th className="pb-2 text-center w-24">Quantity</th>
+                      <th className="pb-2 text-right">Calculation</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-xs font-semibold text-slate-700">
+                    {[500, 200, 100, 50, 20, 10, 5, 1].map((denom) => {
+                      const qty = cashDenominations[denom];
+                      const amount = (qty === "" ? 0 : qty) * denom;
+                      return (
+                        <tr key={denom} className="hover:bg-slate-50/50 transition-colors">
+                          <td className="py-2.5 flex items-center gap-1.5 font-bold text-slate-900">
+                            <span className="inline-block px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-xs font-mono">₹ {denom}</span>
+                          </td>
+                          <td className="py-2.5 text-center w-24">
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              pattern="[0-9]*"
+                              placeholder="0"
+                              value={qty}
+                              onChange={(e) => handleDenominationChange(denom, e.target.value)}
+                              className="w-16 text-center bg-white border border-slate-200 rounded-lg py-1 px-1.5 text-xs font-bold text-slate-900 focus:outline-none focus:ring-1 focus:ring-indigo-500 font-mono"
+                            />
+                          </td>
+                          <td className="py-2.5 text-right font-semibold text-slate-600">
+                            ₹ {denom} × {qty === "" ? 0 : qty} = <span className="font-extrabold text-slate-900 font-mono">₹ {amount.toLocaleString()}</span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                {/* Department */}
-                <div className="space-y-1">
-                  <label className="text-[10.5px] font-bold text-[#334155]">Department</label>
+              <div className="pt-3 border-t border-slate-100 flex justify-between items-center text-xs font-black text-slate-900">
+                <span>Total Cash Breakdown</span>
+                <span className={cn(
+                  "px-3 py-1 rounded-xl text-xs font-bold font-mono",
+                  totalCashAmount === expenseAmount 
+                    ? "bg-emerald-50 text-emerald-700 border border-emerald-100" 
+                    : "bg-amber-50 text-amber-700 border border-amber-100"
+                )}>
+                  ₹ {totalCashAmount.toLocaleString()}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* 2. Additional Details Card */}
+          <div className="bg-white border border-slate-100 rounded-2xl p-6 shadow-sm space-y-5">
+            <h2 className="text-xs sm:text-sm font-black text-slate-900 flex items-center gap-2 pb-3 border-b border-slate-100">
+              <Briefcase className="w-4 h-4 text-indigo-600" />
+              <span>2. Department & Cost Center (Optional)</span>
+            </h2>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {/* Department */}
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Department</label>
+                <div className="relative">
                   <select
                     value={department}
                     onChange={(e) => setDepartment(e.target.value)}
-                    className="w-full bg-[#f8fafc] border border-[#e2e8f0] rounded-lg px-3.5 py-2.5 text-[12px] font-bold text-[#0f172a] focus:outline-none focus:border-[#4f46e5] cursor-pointer"
+                    className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500 appearance-none cursor-pointer"
                   >
                     <option value="Administration">Administration</option>
                     <option value="Finance">Finance</option>
                     <option value="HR">HR</option>
                     <option value="IT">IT</option>
                   </select>
+                  <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-3 pointer-events-none" />
                 </div>
+              </div>
 
-                {/* Cost Center */}
-                <div className="space-y-1">
-                  <label className="text-[10.5px] font-bold text-[#334155]">Cost Center</label>
+              {/* Cost Center */}
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Cost Center</label>
+                <div className="relative">
                   <select
                     value={costCenter}
                     onChange={(e) => setCostCenter(e.target.value)}
-                    className="w-full bg-[#f8fafc] border border-[#e2e8f0] rounded-lg px-3.5 py-2.5 text-[12px] font-bold text-[#0f172a] focus:outline-none focus:border-[#4f46e5] cursor-pointer"
+                    className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500 appearance-none cursor-pointer"
                   >
                     <option value="Head Office">Head Office</option>
                     <option value="Branch Office">Branch Office</option>
                   </select>
+                  <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-3 pointer-events-none" />
                 </div>
+              </div>
 
-                {/* Project */}
-                <div className="space-y-1">
-                  <label className="text-[10.5px] font-bold text-[#334155]">Project (Optional)</label>
+              {/* Project */}
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Project (Optional)</label>
+                <div className="relative">
                   <select
                     value={project}
                     onChange={(e) => setProject(e.target.value)}
-                    className="w-full bg-[#f8fafc] border border-[#e2e8f0] rounded-lg px-3.5 py-2.5 text-[12px] font-bold text-[#0f172a] focus:outline-none focus:border-[#4f46e5] cursor-pointer"
+                    className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500 appearance-none cursor-pointer"
                   >
                     <option value="">Select project</option>
                     <option value="Campus Expansion">Campus Expansion</option>
                     <option value="ERP Upgrade">ERP Upgrade</option>
                   </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {/* Tags */}
-                <div className="space-y-1">
-                  <label className="text-[10.5px] font-bold text-[#334155]">Tags</label>
-                  <input
-                    type="text"
-                    value={tags}
-                    onChange={(e) => setTags(e.target.value)}
-                    placeholder="Add tags"
-                    className="w-full bg-[#f8fafc] border border-[#e2e8f0] rounded-lg px-3.5 py-2.5 text-[12px] font-bold text-[#0f172a] focus:outline-none focus:border-[#4f46e5]"
-                  />
-                  <p className="text-[8.5px] text-[#64748b] font-medium mt-0.5">E.g. Office, Rent, May-2025</p>
-                </div>
-
-                {/* Notes */}
-                <div className="space-y-1">
-                  <label className="text-[10.5px] font-bold text-[#334155]">Notes</label>
-                  <textarea
-                    rows={1}
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    placeholder="Add any additional notes..."
-                    maxLength={300}
-                    className="w-full bg-[#f8fafc] border border-[#e2e8f0] rounded-lg px-3.5 py-2.5 text-[12px] placeholder-[#94a3b8] font-bold text-[#0f172a] focus:outline-none focus:border-[#4f46e5]"
-                  />
-                  <p className="text-[8px] text-right text-[#94a3b8] font-bold mt-0.5">{notes.length} / 300</p>
+                  <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-3 pointer-events-none" />
                 </div>
               </div>
             </div>
 
-            {/* 3. Attach Supporting Documents */}
-            <div className="bg-white border border-[#e2e8f0] rounded-xl p-2.5 shadow-xs space-y-1.5">
-              <h2 className="text-[11px] font-extrabold text-[#4f46e5] border-b border-[#f1f5f9] pb-1">
-                3. Attach Supporting Documents
-              </h2>
-              <p className="text-[9px] text-[#64748b] font-medium">Upload bills, invoices or any supporting documents.</p>
-
-              <input
-                type="file"
-                multiple
-                ref={fileInputRef}
-                onChange={handleFileChange}
-                className="hidden"
-              />
-              <div
-                onClick={() => fileInputRef.current?.click()}
-                className="border border-dashed border-[#cbd5e1] rounded-lg py-1.5 px-3 flex items-center justify-center gap-2 bg-[#f8fafc] hover:bg-[#f1f5f9] transition-all cursor-pointer"
-              >
-                <svg className="w-3.5 h-3.5 text-[#4f46e5] shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
-                </svg>
-                <p className="text-[10px] font-bold text-[#475569]">
-                  Drag & drop files here or click to <span className="text-[#4f46e5] underline">browse</span>
-                </p>
-                <span className="text-[8px] text-[#64748b] font-medium border-l border-[#e2e8f0] pl-2 ml-1">
-                  Supports: JPG, PNG, PDF (Max. 10MB)
-                </span>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Tags */}
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Tags</label>
+                <input
+                  type="text"
+                  value={tags}
+                  onChange={(e) => setTags(e.target.value)}
+                  placeholder="e.g. Office, Rent, May-2026"
+                  className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                />
               </div>
 
-              {/* Attached Files List */}
-              {attachedFiles.length > 0 && (
-                <div className="mt-2 space-y-1">
-                  {attachedFiles.map((file, idx) => (
-                    <div key={idx} className="flex items-center justify-between bg-slate-50 border border-slate-100 rounded px-2.5 py-1.5 text-[9px] font-bold text-[#0f172a]">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <svg className="w-3.5 h-3.5 text-[#4f46e5] shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                          <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                        </svg>
-                        <span className="truncate">{file.name}</span>
-                        <span className="text-[#64748b] font-medium shrink-0">({file.size})</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleRemoveFile(idx);
-                        }}
-                        className="text-red-500 hover:text-red-700 font-extrabold ml-2 cursor-pointer shrink-0"
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
+              {/* Notes */}
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">Internal Notes</label>
+                <textarea
+                  rows={2}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Add any internal remarks..."
+                  maxLength={300}
+                  className="w-full bg-white border border-slate-200 rounded-xl p-3 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                />
+              </div>
             </div>
           </div>
 
-          {/* Right Preview Area */}
-          <div className="flex flex-col gap-4 h-full">
-            
-            {/* Preview Card 1: Expense Summary */}
-            <div className="bg-white border border-[#e2e8f0] rounded-xl p-5 shadow-sm space-y-4 font-sans flex flex-col flex-1">
-              <div className="flex items-center gap-1.5 border-b border-[#f1f5f9] pb-2.5">
-                <span className="p-1.5 bg-indigo-50 text-[#4f46e5] rounded-md">
-                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                  </svg>
-                </span>
-                <h2 className="text-[12px] font-extrabold text-[#0f172a]">Expense Summary</h2>
+          {/* 3. Supporting Documents Card */}
+          <div className="bg-white border border-slate-100 rounded-2xl p-6 shadow-sm space-y-4">
+            <h2 className="text-xs sm:text-sm font-black text-slate-900 flex items-center gap-2 pb-3 border-b border-slate-100">
+              <FileText className="w-4 h-4 text-indigo-600" />
+              <span>3. Supporting Documents & Attachments</span>
+            </h2>
+
+            <input
+              type="file"
+              multiple
+              ref={fileInputRef}
+              onChange={handleFileChange}
+              className="hidden"
+            />
+            <div
+              onClick={() => fileInputRef.current?.click()}
+              className="border-2 border-dashed border-slate-200 rounded-2xl p-6 text-center bg-slate-50/50 hover:bg-slate-100/50 transition-all cursor-pointer space-y-2"
+            >
+              <div className="w-10 h-10 mx-auto rounded-full bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                <FileText className="w-5 h-5" />
               </div>
-
-              <div className="flex flex-col flex-1 justify-between text-[10.5px] font-bold">
-                <div className="flex justify-between">
-                  <span className="text-[#64748b] font-medium">Date</span>
-                  <span className="text-[#0f172a]">{expenseDate || "May 22, 2025"}</span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-[#64748b] font-medium">Category</span>
-                  <span className="bg-[#f5f3ff] text-[#4f46e5] px-2 py-0.5 rounded font-bold text-[8.5px]">
-                    {category}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-[#64748b] font-medium">Vendor</span>
-                  <span className="text-[#0f172a]">{vendor === "Others" ? (otherVendorName || "Others") : vendor}</span>
-                </div>
-                <div className="flex flex-col gap-0.5 border-b border-[#f1f5f9] pb-2.5">
-                  <span className="text-[#64748b] font-medium">Description</span>
-                  <span className="text-[#0f172a] font-semibold break-words leading-tight">{description || "No description provided"}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-[#64748b] font-medium">Amount</span>
-                  <span className="text-[#0f172a]">₹ {expenseAmount.toLocaleString()}.00</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-[#64748b] font-medium">Payment Mode</span>
-                  <span className="text-[#0f172a]">{paymentMode}</span>
-                </div>
-                {paymentMode === "Cash" && (
-                  <div className="flex justify-between">
-                    <span className="text-[#64748b] font-medium">Cash Total</span>
-                    <span className="text-[#0f172a]">₹ {totalCashAmount.toLocaleString()}.00</span>
-                  </div>
-                )}
-                <div className="flex justify-between border-b border-[#f1f5f9] pb-2.5">
-                  <span className="text-[#64748b] font-medium">Payment Account</span>
-                  <span className="text-[#0f172a] truncate max-w-[120px]">{paymentAccount}</span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-[#64748b] font-medium">Attachments</span>
-                  <span className="text-[#0f172a] font-bold">{attachedFiles.length} file{attachedFiles.length !== 1 ? "s" : ""}</span>
-                </div>
-              </div>
-
-
-            </div>
-
-            {/* Preview Card 2: Important Notes */}
-            <div className="bg-white border border-[#e2e8f0] rounded-xl p-5 shadow-sm space-y-3.5">
-              <h2 className="text-[12px] font-extrabold text-[#0f172a] border-b border-[#f1f5f9] pb-2.5">
-                Important Notes
-              </h2>
-              <ul className="space-y-3">
-                {[
-                  "Please ensure all information is correct before saving.",
-                  "Expenses will be routed for approval as per your organization's workflow.",
-                  "You can edit the expense after saving if needed."
-                ].map((note, idx) => (
-                  <li key={idx} className="flex items-start gap-1.5">
-                    <svg className="w-3.5 h-3.5 text-[#4f46e5] shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                    <span className="text-[9.5px] text-[#64748b] leading-tight font-medium">{note}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            {/* Preview Card 3: Actions */}
-            <div className="bg-white border border-[#e2e8f0] rounded-xl p-3 shadow-sm space-y-2">
-              <h2 className="text-[11.5px] font-extrabold text-[#0f172a] border-b border-[#f1f5f9] pb-1.5">
-                Actions
-              </h2>
-              <div className="space-y-1.5">
-                <button
-                  type="submit"
-                  className="w-full flex items-center justify-center gap-1.5 bg-[#4f46e5] text-white py-1.5 rounded-lg font-bold hover:bg-[#4338ca] shadow-sm shadow-[#4f46e5]/10 text-[10px]"
-                >
-                  <span>Save Expense</span>
-                </button>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setView("list");
-                    }}
-                    className="flex items-center justify-center px-2 py-1.5 border border-[#e2e8f0] rounded-lg bg-white font-bold text-[#475569] hover:bg-[#f8fafc] transition-all text-[10px]"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setView("list");
-                    }}
-                    className="flex items-center justify-center gap-1 px-2 py-1.5 border border-[#e2e8f0] rounded-lg bg-white font-bold text-[#475569] hover:bg-[#f8fafc] transition-all text-[10px]"
-                  >
-                    <svg className="w-3 h-3 text-[#64748b]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2v-9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" />
-                    </svg>
-                    <span>Save Draft</span>
-                  </button>
-                </div>
-              </div>
-              <p className="text-[8.5px] text-[#64748b] text-center font-medium">
-                You can save the expense as draft or submit for approval.
+              <p className="text-xs font-bold text-slate-700">
+                Drag & drop files here or <span className="text-indigo-600 underline">click to browse</span>
               </p>
+              <p className="text-[10px] text-slate-400 font-medium">Supports JPG, PNG, PDF (Max. 10MB per file)</p>
             </div>
 
+            {attachedFiles.length > 0 && (
+              <div className="space-y-2 pt-2">
+                {attachedFiles.map((file, idx) => (
+                  <div key={idx} className="flex items-center justify-between bg-slate-50 border border-slate-200/60 rounded-xl px-3.5 py-2 text-xs font-semibold text-slate-800">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <FileText className="w-4 h-4 text-indigo-600 flex-shrink-0" />
+                      <span className="truncate">{file.name}</span>
+                      <span className="text-slate-400 text-[10px] font-normal">({file.size})</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleRemoveFile(idx);
+                      }}
+                      className="text-rose-600 hover:text-rose-700 font-bold text-xs cursor-pointer ml-3 flex-shrink-0"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Form Action Buttons Bar */}
+          <div className="bg-white border border-slate-100 rounded-2xl p-4 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => setView("list")}
+              className="w-full sm:w-auto px-5 py-2.5 border border-slate-200 rounded-xl bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 transition-all cursor-pointer"
+            >
+              Cancel
+            </button>
+            <div className="flex items-center gap-3 w-full sm:w-auto">
+              <button
+                type="button"
+                onClick={() => setView("list")}
+                className="flex-1 sm:flex-none px-5 py-2.5 border border-slate-200 rounded-xl bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 transition-all cursor-pointer"
+              >
+                Save Draft
+              </button>
+              <button
+                type="submit"
+                className="flex-1 sm:flex-none px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-md transition-all cursor-pointer flex items-center justify-center gap-1.5"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>Save Expense</span>
+              </button>
+            </div>
           </div>
         </form>
       )}

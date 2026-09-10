@@ -11,6 +11,7 @@ import { Download } from "lucide-react";
 import EduSelect from "@/components/ui/EduSelect";
 import { createTelecallerUserAction, updateTelecallerUserAction } from "./actions";
 import { supabase } from "@/lib/supabaseClient";
+import AdmissionManagerKPICard from "@/components/admission-manager/AdmissionManagerKPICard";
 import { createClient } from "@supabase/supabase-js";
 import {
   Search,
@@ -850,38 +851,27 @@ function UsersContent() {
 
           {/* KPI METRIC ROW */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 flex-shrink-0">
-            {/* KPI 1: Total Telecallers */}
-            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md">
-              <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 flex-shrink-0">
-                <Users className="w-4.5 h-4.5" />
-              </div>
-              <div>
-                <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.total}</span>
-                <span className="text-[12px] font-semibold text-slate-500 block">Total Telecallers</span>
-              </div>
-            </div>
-
-            {/* KPI 2: Active Telecallers */}
-            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md">
-              <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0">
-                <UserCheck className="w-4.5 h-4.5" />
-              </div>
-              <div>
-                <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.active}</span>
-                <span className="text-[12px] font-semibold text-slate-500 block">Active Telecallers</span>
-              </div>
-            </div>
-
-            {/* KPI 3: New This Month */}
-            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-amber-300 hover:shadow-md">
-              <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100/60 flex-shrink-0">
-                <Calendar className="w-4.5 h-4.5" />
-              </div>
-              <div>
-                <span className="text-[22px] font-bold text-slate-800 block leading-tight">{stats.newThisMonth}</span>
-                <span className="text-[12px] font-semibold text-slate-500 block">New This Month</span>
-              </div>
-            </div>
+            <AdmissionManagerKPICard
+              title="Total Telecallers"
+              value={stats.total}
+              icon={Users}
+              color="bg-violet-50 text-violet-600"
+              hoverBorder="hover:border-violet-400"
+            />
+            <AdmissionManagerKPICard
+              title="Active Telecallers"
+              value={stats.active}
+              icon={UserCheck}
+              color="bg-emerald-50 text-emerald-600"
+              hoverBorder="hover:border-emerald-400"
+            />
+            <AdmissionManagerKPICard
+              title="New This Month"
+              value={stats.newThisMonth}
+              icon={Calendar}
+              color="bg-amber-50 text-amber-600"
+              hoverBorder="hover:border-amber-400"
+            />
           </div>
 
           {/* SEARCH AND FILTERS BAR */}

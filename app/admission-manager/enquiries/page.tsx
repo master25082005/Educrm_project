@@ -8,6 +8,7 @@ import CSVImporter, { FieldDefinition } from "@/app/components/CSVImporter";
 import { exportToCSV } from "@/app/components/csvUtils";
 import { supabase } from "@/lib/supabaseClient";
 import UniversalFilterCard, { FilterDropdown } from "@/components/ui/UniversalFilterCard";
+import AdmissionManagerKPICard from "@/components/admission-manager/AdmissionManagerKPICard";
 import DataTable from "@/components/ui/DataTable";
 import Pagination from "@/components/ui/Pagination";
 import { Download } from "lucide-react";
@@ -1084,60 +1085,41 @@ function EnquiriesContent() {
 
           {/* KPI Summary Row — display-only, border-only hover effect */}
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-5 flex-shrink-0">
-            {/* KPI 1: Total Enquiries */}
-            <div className="bg-white border border-slate-200/60 rounded-2xl py-3.5 px-4 flex items-center justify-start gap-4 shadow-sm relative overflow-hidden transition-colors duration-200 ease-out hover:border-violet-400 min-h-[92px]">
-              <div className="w-11 h-11 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 shadow-xs flex-shrink-0">
-                <Users className="w-5 h-5" />
-              </div>
-              <div className="space-y-0.5">
-                <span className="text-[20px] font-bold text-slate-800 block leading-tight">{stats.total.toLocaleString()}</span>
-                <span className="text-[13px] font-semibold text-slate-500 block">Total Enquiries</span>
-              </div>
-            </div>
-
-            {/* KPI 2: New Enquiries */}
-            <div className="bg-white border border-slate-200/60 rounded-2xl py-3.5 px-4 flex items-center justify-start gap-4 shadow-sm relative overflow-hidden transition-colors duration-200 ease-out hover:border-blue-400 min-h-[92px]">
-              <div className="w-11 h-11 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 shadow-xs flex-shrink-0">
-                <Sparkles className="w-5 h-5" />
-              </div>
-              <div className="space-y-0.5">
-                <span className="text-[20px] font-bold text-slate-800 block leading-tight">{stats.newEnqs.toLocaleString()}</span>
-                <span className="text-[13px] font-semibold text-slate-500 block">New Enquiries</span>
-              </div>
-            </div>
-
-            {/* KPI 3: In Progress */}
-            <div className="bg-white border border-slate-200/60 rounded-2xl py-3.5 px-4 flex items-center justify-start gap-4 shadow-sm relative overflow-hidden transition-colors duration-200 ease-out hover:border-amber-400 min-h-[92px]">
-              <div className="w-11 h-11 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100/60 shadow-xs flex-shrink-0">
-                <Phone className="w-5 h-5" />
-              </div>
-              <div className="space-y-0.5">
-                <span className="text-[20px] font-bold text-slate-800 block leading-tight">{stats.contacted.toLocaleString()}</span>
-                <span className="text-[13px] font-semibold text-slate-500 block">In Progress</span>
-              </div>
-            </div>
-
-            {/* KPI 4: Converted */}
-            <div className="bg-white border border-slate-200/60 rounded-2xl py-3.5 px-4 flex items-center justify-start gap-4 shadow-sm relative overflow-hidden transition-colors duration-200 ease-out hover:border-emerald-400 min-h-[92px]">
-              <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 shadow-xs flex-shrink-0">
-                <UserCheck className="w-5 h-5" />
-              </div>
-              <div className="space-y-0.5">
-                <span className="text-[20px] font-bold text-slate-800 block leading-tight">{stats.converted.toLocaleString()}</span>
-                <span className="text-[13px] font-semibold text-slate-500 block">Converted</span>
-              </div>
-            </div>
-
-            {/* KPI 5: Lost / Rejected */}
-            <div className="bg-white border border-slate-200/60 rounded-2xl py-3.5 px-4 flex items-center justify-start gap-4 shadow-sm relative overflow-hidden transition-colors duration-200 ease-out hover:border-rose-400 min-h-[92px]">
-              <div className="w-11 h-11 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center border border-rose-100/60 shadow-xs flex-shrink-0">
-                <AlertCircle className="w-5 h-5" />
-              </div>
-              <div className="space-y-0.5">
-                <span className="text-[20px] font-bold text-slate-800 block leading-tight">{stats.lost.toLocaleString()}</span>
-                <span className="text-[13px] font-semibold text-slate-500 block">Lost / Rejected</span>
-              </div>
-            </div>
+            <AdmissionManagerKPICard
+              title="Total Enquiries"
+              value={stats.total.toLocaleString()}
+              icon={Users}
+              color="bg-violet-50 text-violet-600"
+              hoverBorder="hover:border-violet-400"
+            />
+            <AdmissionManagerKPICard
+              title="New Enquiries"
+              value={stats.newEnqs.toLocaleString()}
+              icon={Sparkles}
+              color="bg-blue-50 text-blue-600"
+              hoverBorder="hover:border-blue-400"
+            />
+            <AdmissionManagerKPICard
+              title="In Progress"
+              value={stats.contacted.toLocaleString()}
+              icon={Phone}
+              color="bg-amber-50 text-amber-600"
+              hoverBorder="hover:border-amber-400"
+            />
+            <AdmissionManagerKPICard
+              title="Converted"
+              value={stats.converted.toLocaleString()}
+              icon={UserCheck}
+              color="bg-emerald-50 text-emerald-600"
+              hoverBorder="hover:border-emerald-400"
+            />
+            <AdmissionManagerKPICard
+              title="Lost / Rejected"
+              value={stats.lost.toLocaleString()}
+              icon={AlertCircle}
+              color="bg-rose-50 text-rose-600"
+              hoverBorder="hover:border-rose-400"
+            />
           </div>
 
           {/* Main Content Panel - Expanded to Full Width */}

@@ -40,6 +40,7 @@ import {
   User,
   FileBarChart,
 } from "lucide-react";
+import AdmissionManagerKPICard from "@/components/admission-manager/AdmissionManagerKPICard";
 import {
   LineChart,
   Line,
@@ -2738,41 +2739,34 @@ function DashboardPage({ defaultTab }: { defaultTab?: string }) {
         {/* ROW 1: 6 KPI Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 flex-shrink-0">
           {[
-            { title: "Total Leads", val: kpiTotals.totalLeads.toLocaleString(), bg: "bg-violet-50 text-violet-600 border-violet-100/60", icon: Users, hoverBorder: "hover:border-violet-300" },
-            { title: "New Leads", val: kpiTotals.newLeads.toLocaleString(), bg: "bg-blue-50 text-blue-600 border-blue-100/60", icon: UserPlus, hoverBorder: "hover:border-blue-300" },
-            { title: "Enquiries", val: kpiTotals.enquiries.toLocaleString(), bg: "bg-blue-50 text-blue-600 border-blue-100/60", icon: FileText, hoverBorder: "hover:border-blue-300" },
-            { title: "Applications", val: kpiTotals.applications.toLocaleString(), bg: "bg-amber-50 text-amber-600 border-amber-100/60", icon: ClipboardList, hoverBorder: "hover:border-amber-300" },
-            { title: "Admissions", val: kpiTotals.admissions.toLocaleString(), bg: "bg-emerald-50 text-emerald-700 border-emerald-100/60", icon: UserCheck, hoverBorder: "hover:border-emerald-300" },
-            { title: "Conversion Rate", val: `${kpiTotals.conversionRate}%`, bg: "bg-rose-50 text-rose-600 border-rose-100/60", icon: Target, hoverBorder: "hover:border-rose-300" },
+            { title: "Total Leads", val: kpiTotals.totalLeads.toLocaleString(), bg: "bg-violet-50 text-violet-600", icon: Users, hoverBorder: "hover:border-violet-400" },
+            { title: "New Leads", val: kpiTotals.newLeads.toLocaleString(), bg: "bg-blue-50 text-blue-600", icon: UserPlus, hoverBorder: "hover:border-blue-400" },
+            { title: "Enquiries", val: kpiTotals.enquiries.toLocaleString(), bg: "bg-blue-50 text-blue-600", icon: FileText, hoverBorder: "hover:border-blue-400" },
+            { title: "Applications", val: kpiTotals.applications.toLocaleString(), bg: "bg-amber-50 text-amber-600", icon: ClipboardList, hoverBorder: "hover:border-amber-400" },
+            { title: "Admissions", val: kpiTotals.admissions.toLocaleString(), bg: "bg-emerald-50 text-emerald-700", icon: UserCheck, hoverBorder: "hover:border-emerald-400" },
+            { title: "Conversion Rate", val: `${kpiTotals.conversionRate}%`, bg: "bg-rose-50 text-rose-600", icon: Target, hoverBorder: "hover:border-rose-400" },
           ].map((k, i) => {
-            const Icon = k.icon;
             const total = kpiTotals.totalLeads;
             const valNum = k.title === "New Leads" ? kpiTotals.newLeads
                          : k.title === "Enquiries" ? kpiTotals.enquiries
                          : k.title === "Applications" ? kpiTotals.applications
                          : kpiTotals.admissions;
-            const pctVal = total > 0 ? ((valNum / total) * 100).toFixed(1) : "0.0";
+            const pctVal = total > 0 ? `${((valNum / total) * 100).toFixed(1)}%` : undefined;
+            const badgeStr = k.title !== "Total Leads" && k.title !== "Conversion Rate" ? pctVal : undefined;
+            const badgeColorStr = k.title === "New Leads" || k.title === "Enquiries" ? "bg-blue-50 text-blue-600"
+                              : k.title === "Applications" ? "bg-amber-50 text-amber-600"
+                              : "bg-emerald-50 text-emerald-600";
             return (
-              <div key={i} className={`bg-white border border-slate-200/60 py-3 px-3.5 rounded-2xl flex items-center gap-3 shadow-sm transition-all duration-200 ${k.hoverBorder} hover:shadow-md`}>
-                <div className={`w-10 h-10 rounded-xl ${k.bg} border flex items-center justify-center flex-shrink-0`}>
-                  <Icon className="w-4.5 h-4.5" />
-                </div>
-                <div className="min-w-0 flex-1 text-left">
-                  <span className="text-[12px] font-semibold text-slate-500 block leading-none">{k.title}</span>
-                  <div className="flex items-baseline gap-1 mt-1 leading-none">
-                    <span className="text-[20px] font-bold text-slate-800 leading-none">{k.val}</span>
-                    {k.title !== "Total Leads" && k.title !== "Conversion Rate" && (
-                      <span className={`text-[9.5px] font-extrabold px-1 py-0.5 rounded-full ${
-                        k.title === "New Leads" || k.title === "Enquiries" ? "bg-blue-50 text-blue-600" :
-                        k.title === "Applications" ? "bg-amber-50 text-amber-600" :
-                        "bg-emerald-50 text-emerald-600"
-                      }`}>
-                        {pctVal}%
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
+              <AdmissionManagerKPICard
+                key={i}
+                title={k.title}
+                value={k.val}
+                icon={k.icon}
+                color={k.bg}
+                hoverBorder={k.hoverBorder}
+                badge={badgeStr}
+                badgeColor={badgeColorStr}
+              />
             );
           })}
         </div>

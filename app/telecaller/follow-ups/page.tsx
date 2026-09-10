@@ -4,7 +4,6 @@ import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import {
   Download,
-  Search,
   Users,
   CheckCircle,
   CheckCircle2,
@@ -17,6 +16,8 @@ import Link from "next/link";
 import { cn } from "@/lib/utils/cn";
 import { supabase } from "@/lib/supabase";
 import { getFollowUps, scheduleFollowUp, updateFollowUpAction, getMyLeads, convertLeadAction } from "@/app/telecaller/actions";
+
+import TelecallerKPICard from "@/components/telecaller/TelecallerKPICard";
 
 // Inlined CSV Exporter utility
 const exportToCSV = (
@@ -72,9 +73,7 @@ interface FollowUpItem {
 
 export default function FollowUpsPage() {
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState("All Follow Ups");
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState("");
   const [selectedLeadId, setSelectedLeadId] = useState<string>("");
 
   // Form states for updating follow up
@@ -473,25 +472,7 @@ export default function FollowUpsPage() {
     }
   };
 
-  const filtered = followUps.filter((log) => {
-    // Tab filter
-    if (activeTab === "Pending" && (log.status !== "Pending" || log.isConverted)) return false;
-    if (activeTab === "Upcoming" && (log.status !== "Upcoming" || log.isConverted)) return false;
-    if (activeTab === "Overdue" && (log.status !== "Overdue" || log.isConverted)) return false;
-    if (activeTab === "Completed" && !log.isConverted && log.status !== "Completed") return false;
-    if (activeTab === "All Follow Ups" && log.isConverted) return false;
-
-    // Search filter
-    if (searchQuery.trim() !== "") {
-      const query = searchQuery.toLowerCase();
-      const matchName = log.name?.toLowerCase().includes(query);
-      const matchPhone = log.phone?.includes(query);
-      const matchRemarks = log.remarks?.toLowerCase().includes(query);
-      return matchName || matchPhone || matchRemarks;
-    }
-
-    return true;
-  });
+  const filtered = followUps.filter((log) => !log.isConverted);
 
   const handleExport = () => {
     const columns = [
@@ -563,80 +544,46 @@ export default function FollowUpsPage() {
           </div>
         </div>
 
-        {/* Clean, Modern KPI Cards Grid (Border cleared) */}
+        {/* KPI Cards Grid */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 shrink-0">
           {[
             {
               title: "Total Follow Ups",
               val: totalCount,
               color: "text-[#613AF5] bg-violet-50/80",
+              hoverBorder: "hover:border-[#613AF5]",
               icon: CalendarDays,
             },
             {
               title: "Pending Today",
               val: pendingCount,
               color: "text-amber-600 bg-amber-50/80",
+              hoverBorder: "hover:border-amber-400",
               icon: Clock,
             },
             {
               title: "Completed",
               val: completedCount,
               color: "text-emerald-600 bg-emerald-50/80",
+              hoverBorder: "hover:border-emerald-400",
               icon: ThumbsUp,
             },
             {
               title: "Overdue",
               val: overdueCount,
               color: "text-rose-600 bg-rose-50/80",
+              hoverBorder: "hover:border-rose-400",
               icon: XCircle,
             },
           ].map((kpi, idx) => (
-            <div
+            <TelecallerKPICard
               key={idx}
-              className="bg-white border border-slate-100/80 p-4 rounded-2xl shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 cursor-pointer flex items-center gap-3.5"
-            >
-              <div className={cn("p-2.5 rounded-xl flex items-center justify-center shrink-0", kpi.color)}>
-                <kpi.icon className="w-5 h-5" />
-              </div>
-              <div>
-                <span className="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider block">
-                  {kpi.title}
-                </span>
-                <p className="text-xl font-black text-slate-800 mt-0.5 leading-tight">{kpi.val}</p>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {/* Search Bar Row (Clean borderless card) */}
-        <div className="p-3.5 bg-white border border-slate-100/80 rounded-2xl shadow-sm flex items-center justify-between flex-shrink-0">
-          <div className="relative w-full max-w-sm">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Search follow ups by name, phone, or remarks..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-4 py-2 bg-slate-50/70 hover:bg-slate-100/60 border border-slate-100 rounded-xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#613AF5]/10 focus:border-[#613AF5] text-slate-700 transition-all placeholder-slate-400"
+              title={kpi.title}
+              value={kpi.val}
+              icon={kpi.icon}
+              color={kpi.color}
+              hoverBorder={kpi.hoverBorder}
             />
-          </div>
-        </div>
-
-        {/* Tabs selector */}
-        <div className="flex border-b border-slate-200/60 shrink-0 overflow-x-auto whitespace-nowrap scrollbar-none gap-2">
-          {["All Follow Ups", "Pending", "Upcoming", "Completed", "Overdue"].map((tab) => (
-            <button
-              key={tab}
-              onClick={() => setActiveTab(tab)}
-              className={cn(
-                "px-4 py-2 text-xs font-bold transition-all relative border-b-2 cursor-pointer shrink-0 whitespace-nowrap",
-                activeTab === tab
-                  ? "text-[#613AF5] border-[#613AF5]"
-                  : "text-slate-400 border-transparent hover:text-slate-700"
-              )}
-            >
-              {tab}
-            </button>
           ))}
         </div>
 
@@ -717,7 +664,7 @@ export default function FollowUpsPage() {
                 ) : (
                   <tr>
                     <td colSpan={6} className="py-12 text-center text-slate-400 font-bold text-xs">
-                      No follow ups found matching filters.
+                      No follow ups found.
                     </td>
                   </tr>
                 )}

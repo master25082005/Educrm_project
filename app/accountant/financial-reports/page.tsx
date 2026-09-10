@@ -130,7 +130,11 @@ export default function FinancialReportsPage() {
   const [mounted, setMounted] = useState(false);
   const [activeRowMenu, setActiveRowMenu] = useState<string | null>(null);
 
-  // Dynamic States for Database
+  // Dynamic States for Database & Period Selection
+  const [trendPeriod, setTrendPeriod] = useState<"Monthly" | "Quarterly" | "Yearly">("Monthly");
+  const [rawCollections, setRawCollections] = useState<any[]>([]);
+  const [rawExpenses, setRawExpenses] = useState<any[]>([]);
+
   const [statCards, setStatCards] = useState<StatCard[]>([]);
   const [revenueExpense, setRevenueExpense] = useState<RevenueExpensePoint[]>([]);
   const [revenueSources, setRevenueSources] = useState<PieDatum[]>([]);
@@ -144,44 +148,133 @@ export default function FinancialReportsPage() {
     return `₹ ${(val / 100000).toFixed(2)} L`;
   };
 
+  const updateTrendChart = (
+    collections: any[],
+    expenses: any[],
+    selectedPeriod: "Monthly" | "Quarterly" | "Yearly"
+  ) => {
+    if (selectedPeriod === "Monthly") {
+      const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      const monthlyData = monthNames.map(m => ({ name: m, revenue: 0, expenses: 0 }));
+
+      collections.forEach(c => {
+        if (c.status !== "Received") return;
+        const d = new Date(c.date);
+        if (!isNaN(d.getTime())) {
+          const mIdx = d.getMonth();
+          monthlyData[mIdx].revenue += Number(c.amount) / 100000;
+        }
+      });
+
+      expenses.forEach(e => {
+        if (e.status === "Rejected" || e.status === "Cancelled") return;
+        const d = new Date(e.date);
+        if (!isNaN(d.getTime())) {
+          const mIdx = d.getMonth();
+          monthlyData[mIdx].expenses += Number(e.amount) / 100000;
+        }
+      });
+      setRevenueExpense(monthlyData);
+    } else if (selectedPeriod === "Quarterly") {
+      const quarters = ["Q1 (Jan-Mar)", "Q2 (Apr-Jun)", "Q3 (Jul-Sep)", "Q4 (Oct-Dec)"];
+      const quarterlyData = quarters.map(q => ({ name: q, revenue: 0, expenses: 0 }));
+
+      collections.forEach(c => {
+        if (c.status !== "Received") return;
+        const d = new Date(c.date);
+        if (!isNaN(d.getTime())) {
+          const qIdx = Math.floor(d.getMonth() / 3);
+          quarterlyData[qIdx].revenue += Number(c.amount) / 100000;
+        }
+      });
+
+      expenses.forEach(e => {
+        if (e.status === "Rejected" || e.status === "Cancelled") return;
+        const d = new Date(e.date);
+        if (!isNaN(d.getTime())) {
+          const qIdx = Math.floor(d.getMonth() / 3);
+          quarterlyData[qIdx].expenses += Number(e.amount) / 100000;
+        }
+      });
+      setRevenueExpense(quarterlyData);
+    } else if (selectedPeriod === "Yearly") {
+      const currentYear = new Date().getFullYear();
+      const years = [currentYear - 2, currentYear - 1, currentYear].map(String);
+      const yearlyMap = new Map<string, { revenue: number; expenses: number }>();
+      years.forEach(y => yearlyMap.set(y, { revenue: 0, expenses: 0 }));
+
+      collections.forEach(c => {
+        if (c.status !== "Received") return;
+        const d = new Date(c.date);
+        if (!isNaN(d.getTime())) {
+          const y = String(d.getFullYear());
+          if (!yearlyMap.has(y)) yearlyMap.set(y, { revenue: 0, expenses: 0 });
+          yearlyMap.get(y)!.revenue += Number(c.amount) / 100000;
+        }
+      });
+
+      expenses.forEach(e => {
+        if (e.status === "Rejected" || e.status === "Cancelled") return;
+        const d = new Date(e.date);
+        if (!isNaN(d.getTime())) {
+          const y = String(d.getFullYear());
+          if (!yearlyMap.has(y)) yearlyMap.set(y, { revenue: 0, expenses: 0 });
+          yearlyMap.get(y)!.expenses += Number(e.amount) / 100000;
+        }
+      });
+
+      const yearlyData = Array.from(yearlyMap.entries())
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([name, val]) => ({ name, revenue: val.revenue, expenses: val.expenses }));
+      setRevenueExpense(yearlyData);
+    }
+  };
+
   const fetchFinancialData = async () => {
     try {
+      // 0. Tenant isolation: Resolve logged-in accountant institute_id
+      const { data: { user: authUser } } = await supabase.auth.getUser();
+      let activeInstituteId: number | null = null;
+      if (authUser) {
+        const { data: profile } = await supabase
+          .from("users")
+          .select("institute_id")
+          .eq("id", authUser.id)
+          .maybeSingle();
+        if (profile?.institute_id) {
+          activeInstituteId = Number(profile.institute_id);
+        }
+      }
+
       // 1. Fetch collections
-      const { data: collections, error: collectionsErr } = await supabase
-        .from("fee_collections")
-        .select("amount, date, course, batch, status");
+      let collectionsQuery = supabase.from("fee_collections").select("amount, date, course, batch, status, institute_id");
+      let expensesQuery = supabase.from("expenses").select("amount, category, date, status, institute_id");
+      let refundsQuery = supabase.from("refunds").select("amount, status, date, institute_id");
+      let invoicesQuery = supabase.from("invoices").select("amount, paid, status, institute_id");
+      let bankAccountsQuery = supabase.from("bank_accounts").select("balance, institute_id");
 
-      // 2. Fetch expenses
-      const { data: expenses, error: expensesErr } = await supabase
-        .from("expenses")
-        .select("amount, category, date, status");
+      if (activeInstituteId) {
+        collectionsQuery = collectionsQuery.eq("institute_id", activeInstituteId);
+        expensesQuery = expensesQuery.eq("institute_id", activeInstituteId);
+        refundsQuery = refundsQuery.eq("institute_id", activeInstituteId);
+        invoicesQuery = invoicesQuery.eq("institute_id", activeInstituteId);
+        bankAccountsQuery = bankAccountsQuery.eq("institute_id", activeInstituteId);
+      }
 
-      // 3. Fetch refunds
-      const { data: refunds, error: refundsErr } = await supabase
-        .from("refunds")
-        .select("amount, status, date");
-
-      // 4. Fetch invoices
-      const { data: invoices, error: invoicesErr } = await supabase
-        .from("invoices")
-        .select("amount, paid, status");
-
-      // 5. Fetch bank accounts
-      const { data: bankAccounts, error: bankAccountsErr } = await supabase
-        .from("bank_accounts")
-        .select("balance");
-
-      if (collectionsErr) console.warn("Error fetching collections:", collectionsErr);
-      if (expensesErr) console.warn("Error fetching expenses:", expensesErr);
-      if (refundsErr) console.warn("Error fetching refunds:", refundsErr);
-      if (invoicesErr) console.warn("Error fetching invoices:", invoicesErr);
-      if (bankAccountsErr) console.warn("Error fetching bank accounts:", bankAccountsErr);
+      const { data: collections } = await collectionsQuery;
+      const { data: expenses } = await expensesQuery;
+      const { data: refunds } = await refundsQuery;
+      const { data: invoices } = await invoicesQuery;
+      const { data: bankAccounts } = await bankAccountsQuery;
 
       const loadedCollections = collections || [];
       const loadedExpenses = expenses || [];
       const loadedRefunds = refunds || [];
       const loadedInvoices = invoices || [];
       const loadedBankAccounts = bankAccounts || [];
+
+      setRawCollections(loadedCollections);
+      setRawExpenses(loadedExpenses);
 
       // A. Calculate stats
       const totalRevenueVal = loadedCollections
@@ -224,29 +317,8 @@ export default function FinancialReportsPage() {
         { label: "Growth (vs Last Month)", value: 0, isCurrency: false, suffix: "%" },
       ]);
 
-      // D. Monthly Revenue & Expenses in Lakhs
-      const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-      const monthlyData = monthNames.map(m => ({ name: m, revenue: 0, expenses: 0 }));
-
-      loadedCollections.forEach(c => {
-        if (c.status !== "Received") return;
-        const d = new Date(c.date);
-        if (!isNaN(d.getTime())) {
-          const mIdx = d.getMonth();
-          monthlyData[mIdx].revenue += Number(c.amount) / 100000;
-        }
-      });
-
-      loadedExpenses.forEach(e => {
-        if (e.status === "Rejected" || e.status === "Cancelled") return;
-        const d = new Date(e.date);
-        if (!isNaN(d.getTime())) {
-          const mIdx = d.getMonth();
-          monthlyData[mIdx].expenses += Number(e.amount) / 100000;
-        }
-      });
-
-      setRevenueExpense(monthlyData);
+      // D. Trend Chart Data based on trendPeriod
+      updateTrendChart(loadedCollections, loadedExpenses, trendPeriod);
 
       // E. Group revenue by course/source
       const sourceMap = new Map<string, number>();
@@ -283,6 +355,11 @@ export default function FinancialReportsPage() {
     } catch (err) {
       console.warn("Failed to load financial data:", err);
     }
+  };
+
+  const handlePeriodChange = (newPeriod: "Monthly" | "Quarterly" | "Yearly") => {
+    setTrendPeriod(newPeriod);
+    updateTrendChart(rawCollections, rawExpenses, newPeriod);
   };
 
   useEffect(() => {
@@ -364,13 +441,6 @@ export default function FinancialReportsPage() {
             Generate, analyze, and export financial reports across all financial activities.
           </p>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button className="inline-flex items-center gap-2 rounded-xl border border-indigo-100 bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition-all duration-200 hover:bg-indigo-700 hover:shadow-md">
-            <Icons.Download className="w-4 h-4" />
-            Download Report
-          </button>
-        </div>
       </div>
 
       {/* 1. KPI Cards Row */}
@@ -437,7 +507,8 @@ export default function FinancialReportsPage() {
                 <p className="text-[11px] font-medium text-slate-400 mt-1">Monthly trend across all financial activities.</p>
               </div>
               <select
-                defaultValue="Monthly"
+                value={trendPeriod}
+                onChange={(e) => handlePeriodChange(e.target.value as "Monthly" | "Quarterly" | "Yearly")}
                 className="text-[11px] font-semibold text-slate-600 bg-white border border-slate-200 rounded-lg px-3 py-1.5 outline-none cursor-pointer hover:bg-slate-50 transition-colors shadow-sm"
               >
                 <option value="Monthly">Monthly</option>

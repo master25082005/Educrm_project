@@ -22,6 +22,7 @@ import {
   ChevronDown
 } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
+import AdmissionManagerKPICard from "@/components/admission-manager/AdmissionManagerKPICard";
 
 const formatTimeTo12Hour = (time24: string): string => {
   if (!time24) return "";
@@ -485,57 +486,34 @@ export default function AdmissionManagerBatchesPage() {
 
         {/* KPI Cards */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 flex-shrink-0">
-          {/* Total Batches */}
-          <div 
-            className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md"
-          >
-            <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 flex-shrink-0">
-              <Layers className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{batches.length}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Total Batches</span>
-            </div>
-          </div>
-
-          {/* Active Batches */}
-          <div 
-            className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md"
-          >
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0">
-              <UserCheck className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{activeCount}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Active Batches</span>
-            </div>
-          </div>
-
-          {/* Upcoming Batches */}
-          <div 
-            className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-amber-300 hover:shadow-md"
-          >
-            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100/60 flex-shrink-0">
-              <Calendar className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{upcomingCount}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Upcoming Batches</span>
-            </div>
-          </div>
-
-          {/* Total Enrolled */}
-          <div 
-            className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-blue-300 hover:shadow-md"
-          >
-            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 flex-shrink-0">
-              <Users className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{totalStudents}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Total Enrolled</span>
-            </div>
-          </div>
+          <AdmissionManagerKPICard
+            title="Total Batches"
+            value={batches.length}
+            icon={Layers}
+            color="bg-violet-50 text-violet-600"
+            hoverBorder="hover:border-violet-400"
+          />
+          <AdmissionManagerKPICard
+            title="Active Batches"
+            value={activeCount}
+            icon={UserCheck}
+            color="bg-emerald-50 text-emerald-600"
+            hoverBorder="hover:border-emerald-400"
+          />
+          <AdmissionManagerKPICard
+            title="Upcoming Batches"
+            value={upcomingCount}
+            icon={Calendar}
+            color="bg-amber-50 text-amber-600"
+            hoverBorder="hover:border-amber-400"
+          />
+          <AdmissionManagerKPICard
+            title="Total Enrolled"
+            value={totalStudents}
+            icon={Users}
+            color="bg-blue-50 text-blue-600"
+            hoverBorder="hover:border-blue-400"
+          />
         </div>
 
         {/* SEARCH AND FILTERS BAR */}

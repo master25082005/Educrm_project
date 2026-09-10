@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { supabase } from "@/lib/supabase";
+import TelecallerKPICard from "@/components/telecaller/TelecallerKPICard";
 
 // Inlined CSV Exporter utility
 const exportToCSV = (title: string, columns: { header: string; accessor: string }[], data: any[]) => {
@@ -270,20 +271,20 @@ export default function PerformancePage() {
         {/* ── 2. KPI Cards Grid (Transitions directly from Page Header) ─── */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 flex-shrink-0">
           {[
-            { title: "Connected Rate", val: kpis.connectedRate, color: "text-indigo-600 bg-indigo-50", hoverBorder: "hover:border-indigo-500 hover:bg-indigo-50/40 hover:shadow-indigo-500/10 hover:shadow-lg" },
-            { title: "Avg Conversion", val: kpis.avgConversion, color: "text-emerald-600 bg-emerald-50", hoverBorder: "hover:border-emerald-500 hover:bg-emerald-50/40 hover:shadow-emerald-500/10 hover:shadow-lg" },
-            { title: "Avg Call Duration", val: kpis.avgCallDuration, color: "text-amber-600 bg-amber-50", hoverBorder: "hover:border-amber-500 hover:bg-amber-50/40 hover:shadow-amber-500/10 hover:shadow-lg" },
-            { title: "Active Telecallers", val: kpis.activeTelecallers, color: "text-sky-600 bg-sky-50", hoverBorder: "hover:border-sky-500 hover:bg-sky-50/40 hover:shadow-sky-500/10 hover:shadow-lg" },
+            { title: "Connected Rate", val: kpis.connectedRate, color: "text-indigo-600 bg-indigo-50", hoverBorder: "hover:border-indigo-400" },
+            { title: "Avg Conversion", val: kpis.avgConversion, color: "text-emerald-600 bg-emerald-50", hoverBorder: "hover:border-emerald-400" },
+            { title: "Avg Call Duration", val: kpis.avgCallDuration, color: "text-amber-600 bg-amber-50", hoverBorder: "hover:border-amber-400" },
+            { title: "Active Telecallers", val: kpis.activeTelecallers, color: "text-sky-600 bg-sky-50", hoverBorder: "hover:border-sky-400" },
           ].map((kpi, idx) => (
-            <div key={idx} className={cn("bg-white border border-slate-200/80 p-3 sm:p-4 rounded-xl sm:rounded-2xl shadow-sm/5 flex items-center gap-2.5 sm:gap-3 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 cursor-pointer group", kpi.hoverBorder)}>
-              <div className={cn("p-2 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-110", kpi.color)}>
-                <TrendingUp className="w-5 h-5" />
-              </div>
-              <div>
-                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">{kpi.title}</span>
-                <p className="text-xl font-black text-slate-900 mt-0.5 leading-tight">{loading ? "..." : kpi.val}</p>
-              </div>
-            </div>
+            <TelecallerKPICard
+              key={idx}
+              title={kpi.title}
+              value={kpi.val}
+              icon={TrendingUp}
+              color={kpi.color}
+              hoverBorder={kpi.hoverBorder}
+              loading={loading}
+            />
           ))}
         </div>
 

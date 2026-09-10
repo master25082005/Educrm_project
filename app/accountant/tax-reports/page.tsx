@@ -2,7 +2,6 @@
 
 import React, { useState, useEffect, useCallback } from "react";
 import {
-  FileDown,
   ChevronDown,
   TrendingUp,
   TrendingDown,
@@ -23,7 +22,6 @@ import { formatINR } from "@/lib/utils/formatCurrency";
 import { cn } from "@/lib/utils/cn";
 import {
   getTaxReportDataAction,
-  exportTaxReportDataAction,
   type TaxReportFilterInput,
   type TaxReportResponseDTO,
   type DatePreset,
@@ -35,7 +33,6 @@ import {
 export default function TaxReportPage() {
   const [mounted, setMounted] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
-  const [isExporting, setIsExporting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Filters State
@@ -83,40 +80,6 @@ export default function TaxReportPage() {
     loadTaxReport();
   }, [loadTaxReport]);
 
-  const handleExportCSV = async () => {
-    try {
-      setIsExporting(true);
-      const filterPayload: TaxReportFilterInput = {
-        datePreset,
-        fromDate: datePreset === "Custom" ? customFrom : undefined,
-        toDate: datePreset === "Custom" ? customTo : undefined,
-        periodTrendType,
-        taxType,
-        status,
-        searchQuery,
-      };
-
-      const res = await exportTaxReportDataAction(filterPayload);
-      if (!res.success || !res.csv) {
-        alert(res.error || "Failed to export CSV.");
-        return;
-      }
-
-      const encodedUri = encodeURI("data:text/csv;charset=utf-8," + res.csv);
-      const link = document.createElement("a");
-      link.setAttribute("href", encodedUri);
-      link.setAttribute("download", res.filename || `Tax_Report_${new Date().toISOString().split("T")[0]}.csv`);
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-    } catch (err) {
-      console.error("Export error:", err);
-      alert("An unexpected error occurred during CSV export.");
-    } finally {
-      setIsExporting(false);
-    }
-  };
-
   if (!mounted) {
     return null;
   }
@@ -133,31 +96,17 @@ export default function TaxReportPage() {
   return (
     <div className="space-y-4 max-w-[1600px] mx-auto pb-8">
       {/* Top Header & Tenant Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-xl font-black text-slate-900 tracking-tight">
-            Tax Reports & Statutory Filings
-          </h1>
-          {institution && (
-            <span className="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-100">
-              <Building2 className="w-3.5 h-3.5 text-indigo-600" />
-              <span>{institution.name}</span>
-              {institution.gstin && <span className="text-indigo-400 font-mono">({institution.gstin})</span>}
-            </span>
-          )}
-        </div>
-
-        {/* Export CSV Button */}
-        <div>
-          <button
-            onClick={handleExportCSV}
-            disabled={isExporting}
-            className="flex items-center space-x-1.5 px-3.5 py-1.5 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-bold shadow-sm transition-all cursor-pointer disabled:opacity-60"
-          >
-            <FileDown className="w-3.5 h-3.5 text-slate-500" />
-            <span>{isExporting ? "Exporting..." : "Export CSV"}</span>
-          </button>
-        </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="text-xl font-black text-slate-900 tracking-tight">
+          Tax Reports & Statutory Filings
+        </h1>
+        {institution && (
+          <span className="inline-flex items-center space-x-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-100">
+            <Building2 className="w-3.5 h-3.5 text-indigo-600" />
+            <span>{institution.name}</span>
+            {institution.gstin && <span className="text-indigo-400 font-mono">({institution.gstin})</span>}
+          </span>
+        )}
       </div>
 
       {/* Date Range & Preset Filter Bar */}

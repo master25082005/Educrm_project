@@ -95,10 +95,19 @@ async function resolveTenantInstitute(
 
   let matchedInst = null;
 
+  // Rule 1 (Primary): Match by user.institute_id
+  if ((profile as any).institute_id) {
+    matchedInst = institutes.find(
+      (inst: any) => Number(inst.id) === Number((profile as any).institute_id)
+    );
+  }
+
   // Rule A: Match by exact email
-  matchedInst = institutes.find(
-    (inst: any) => inst.email && profile.email && inst.email.toLowerCase() === profile.email.toLowerCase()
-  );
+  if (!matchedInst && profile.email) {
+    matchedInst = institutes.find(
+      (inst: any) => inst.email && inst.email.toLowerCase() === profile.email.toLowerCase()
+    );
+  }
 
   // Rule B: Match by contact person name
   if (!matchedInst && profile.name) {

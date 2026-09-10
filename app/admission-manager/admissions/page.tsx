@@ -27,6 +27,8 @@ import {
 } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
 import { cn } from "@/lib/utils/cn";
+import AdmissionManagerKPICard from "@/components/admission-manager/AdmissionManagerKPICard";
+
 
 
 // ─── Static geographic data (mirrors add/page.tsx) ────────────────────────────
@@ -955,42 +957,30 @@ export default function AdmissionsPage() {
 
         {/* KPI Cards */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 flex-shrink-0">
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 flex-shrink-0">
-              <Users className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{totalCount}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Total Students</span>
-            </div>
-          </div>
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0">
-              <UserCheck className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{activeCount}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Active Students</span>
-            </div>
-          </div>
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-rose-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center border border-rose-100/60 flex-shrink-0">
-              <X className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{inactiveCount}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Inactive Students</span>
-            </div>
-          </div>
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-blue-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 flex-shrink-0">
-              <ClipboardList className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{todaysAdmissionsCount}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Today's Admissions</span>
-            </div>
-          </div>
+          <AdmissionManagerKPICard
+            title="Total Students"
+            value={totalCount}
+            icon={Users}
+            color="violet"
+          />
+          <AdmissionManagerKPICard
+            title="Active Students"
+            value={activeCount}
+            icon={UserCheck}
+            color="emerald"
+          />
+          <AdmissionManagerKPICard
+            title="Inactive Students"
+            value={inactiveCount}
+            icon={X}
+            color="rose"
+          />
+          <AdmissionManagerKPICard
+            title="Today's Admissions"
+            value={todaysAdmissionsCount}
+            icon={ClipboardList}
+            color="blue"
+          />
         </div>
 
         {/* Search Toolbar */}

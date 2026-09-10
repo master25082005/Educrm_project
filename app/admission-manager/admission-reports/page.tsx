@@ -22,6 +22,8 @@ import {
   Phone,
   MessageSquare
 } from "lucide-react";
+import AdmissionManagerKPICard from "@/components/admission-manager/AdmissionManagerKPICard";
+
 import {
   ResponsiveContainer,
   LineChart,
@@ -381,21 +383,54 @@ export default function ReportsPage() {
           <div className="space-y-4">
             {/* KPI Cards Row */}
             <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3 flex-shrink-0">
-              {[
-                { label: "Total Leads", value: kpis.totalLeads, color: "bg-slate-50 text-slate-800 border-slate-100" },
-                { label: "New Leads", value: kpis.newLeads, color: "bg-blue-50 text-blue-800 border-blue-100" },
-                { label: "Contacted", value: kpis.contactedLeads, color: "bg-amber-50 text-amber-800 border-amber-100" },
-                { label: "Interested", value: kpis.interestedLeads, color: "bg-emerald-50 text-emerald-800 border-emerald-100" },
-                { label: "Follow Ups", value: kpis.followUpLeads, color: "bg-indigo-50 text-indigo-800 border-indigo-100" },
-                { label: "Converted", value: kpis.convertedLeads, color: "bg-purple-50 text-purple-800 border-purple-100" },
-                { label: "Not Interested", value: kpis.notInterestedLeads, color: "bg-rose-50 text-rose-800 border-rose-100" },
-                { label: "Conversion Rate", value: `${kpis.conversionRate}%`, color: "bg-violet-50 text-[#613AF5] border-[#613AF5]/20 font-black" }
-              ].map((card, idx) => (
-                <div key={idx} className={`border rounded-xl p-3 text-center shadow-xs flex flex-col justify-center min-h-[76px] ${card.color}`}>
-                  <span className="text-[18px] font-bold block leading-tight">{card.value}</span>
-                  <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider block mt-1.5 leading-none">{card.label}</span>
-                </div>
-              ))}
+              <AdmissionManagerKPICard
+                title="Total Leads"
+                value={kpis.totalLeads}
+                icon={Users}
+                color="blue"
+              />
+              <AdmissionManagerKPICard
+                title="New Leads"
+                value={kpis.newLeads}
+                icon={Users}
+                color="cyan"
+              />
+              <AdmissionManagerKPICard
+                title="Contacted"
+                value={kpis.contactedLeads}
+                icon={Phone}
+                color="amber"
+              />
+              <AdmissionManagerKPICard
+                title="Interested"
+                value={kpis.interestedLeads}
+                icon={UserCheck}
+                color="emerald"
+              />
+              <AdmissionManagerKPICard
+                title="Follow Ups"
+                value={kpis.followUpLeads}
+                icon={Clock}
+                color="indigo"
+              />
+              <AdmissionManagerKPICard
+                title="Converted"
+                value={kpis.convertedLeads}
+                icon={Target}
+                color="purple"
+              />
+              <AdmissionManagerKPICard
+                title="Not Interested"
+                value={kpis.notInterestedLeads}
+                icon={AlertCircle}
+                color="rose"
+              />
+              <AdmissionManagerKPICard
+                title="Conversion Rate"
+                value={`${kpis.conversionRate}%`}
+                icon={TrendingUp}
+                color="violet"
+              />
             </div>
 
             {/* Funnel & Conversion Chart Section */}

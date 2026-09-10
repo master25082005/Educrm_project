@@ -12,6 +12,7 @@ import { jsPDF } from "jspdf";
 import EduSelect from "@/components/ui/EduSelect";
 import TelecallerMonitoringDrawer from "@/components/admission-manager/TelecallerMonitoringDrawer";
 import { getAdmissionManagerTelecallers } from "@/app/admission-manager/actions";
+import AdmissionManagerKPICard from "@/components/admission-manager/AdmissionManagerKPICard";
 import {
   Search,
   Plus,
@@ -1070,83 +1071,54 @@ function TelecallersContent() {
 
           {/* KPI Summary Row - sourced from server actions (live, scoped by date) */}
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 flex-shrink-0">
-            {/* Total Telecallers */}
-            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md">
-              <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 flex-shrink-0">
-                <Users className="w-4.5 h-4.5" />
-              </div>
-              <div>
-                <span className="text-[22px] font-bold text-slate-800 block leading-tight">
-                  {liveDataLoading ? <span className="block w-8 h-5 bg-slate-100 animate-pulse rounded" /> : (liveData?.kpis.totalTelecallers ?? stats.total)}
-                </span>
-                <span className="text-[12px] font-semibold text-slate-500 block">Total Telecallers</span>
-              </div>
-            </div>
-
-            {/* Active Telecallers */}
-            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md">
-              <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0">
-                <UserCheck className="w-4.5 h-4.5" />
-              </div>
-              <div>
-                <span className="text-[22px] font-bold text-slate-800 block leading-tight">
-                  {liveDataLoading ? <span className="block w-8 h-5 bg-slate-100 animate-pulse rounded" /> : (liveData?.kpis.activeTelecallers ?? 0)}
-                </span>
-                <span className="text-[12px] font-semibold text-slate-500 block">Active</span>
-              </div>
-            </div>
-
-            {/* Total Assigned Leads */}
-            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-blue-300 hover:shadow-md">
-              <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 flex-shrink-0">
-                <TrendingUp className="w-4.5 h-4.5" />
-              </div>
-              <div>
-                <span className="text-[22px] font-bold text-slate-800 block leading-tight">
-                  {liveDataLoading ? <span className="block w-8 h-5 bg-slate-100 animate-pulse rounded" /> : (liveData?.kpis.totalAssignedLeads ?? stats.leads).toLocaleString()}
-                </span>
-                <span className="text-[12px] font-semibold text-slate-500 block">Assigned Leads</span>
-              </div>
-            </div>
-
-            {/* Calls Today */}
-            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-amber-300 hover:shadow-md">
-              <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100/60 flex-shrink-0">
-                <Phone className="w-4.5 h-4.5" />
-              </div>
-              <div>
-                <span className="text-[22px] font-bold text-slate-800 block leading-tight">
-                  {liveDataLoading ? <span className="block w-8 h-5 bg-slate-100 animate-pulse rounded" /> : (liveData?.kpis.callsToday ?? 0)}
-                </span>
-                <span className="text-[12px] font-semibold text-slate-500 block">Calls Today</span>
-              </div>
-            </div>
-
-            {/* Pending Follow-ups */}
-            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-rose-300 hover:shadow-md">
-              <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center border border-rose-100/60 flex-shrink-0">
-                <Clock className="w-4.5 h-4.5" />
-              </div>
-              <div>
-                <span className="text-[22px] font-bold text-slate-800 block leading-tight">
-                  {liveDataLoading ? <span className="block w-8 h-5 bg-slate-100 animate-pulse rounded" /> : (liveData?.kpis.pendingFollowUps ?? 0)}
-                </span>
-                <span className="text-[12px] font-semibold text-slate-500 block">Pending Follow-ups</span>
-              </div>
-            </div>
-
-            {/* Total Conversions */}
-            <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-indigo-300 hover:shadow-md">
-              <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center border border-indigo-100/60 flex-shrink-0">
-                <Award className="w-4.5 h-4.5" />
-              </div>
-              <div>
-                <span className="text-[22px] font-bold text-slate-800 block leading-tight">
-                  {liveDataLoading ? <span className="block w-8 h-5 bg-slate-100 animate-pulse rounded" /> : (liveData?.kpis.totalConversions ?? 0)}
-                </span>
-                <span className="text-[12px] font-semibold text-slate-500 block">Conversions</span>
-              </div>
-            </div>
+            <AdmissionManagerKPICard
+              title="Total Telecallers"
+              value={liveData?.kpis.totalTelecallers ?? stats.total}
+              icon={Users}
+              color="bg-violet-50 text-violet-600"
+              hoverBorder="hover:border-violet-400"
+              loading={liveDataLoading}
+            />
+            <AdmissionManagerKPICard
+              title="Active"
+              value={liveData?.kpis.activeTelecallers ?? 0}
+              icon={UserCheck}
+              color="bg-emerald-50 text-emerald-600"
+              hoverBorder="hover:border-emerald-400"
+              loading={liveDataLoading}
+            />
+            <AdmissionManagerKPICard
+              title="Assigned Leads"
+              value={(liveData?.kpis.totalAssignedLeads ?? stats.leads).toLocaleString()}
+              icon={TrendingUp}
+              color="bg-blue-50 text-blue-600"
+              hoverBorder="hover:border-blue-400"
+              loading={liveDataLoading}
+            />
+            <AdmissionManagerKPICard
+              title="Calls Today"
+              value={liveData?.kpis.callsToday ?? 0}
+              icon={Phone}
+              color="bg-amber-50 text-amber-600"
+              hoverBorder="hover:border-amber-400"
+              loading={liveDataLoading}
+            />
+            <AdmissionManagerKPICard
+              title="Pending Follow-ups"
+              value={liveData?.kpis.pendingFollowUps ?? 0}
+              icon={Clock}
+              color="bg-rose-50 text-rose-600"
+              hoverBorder="hover:border-rose-400"
+              loading={liveDataLoading}
+            />
+            <AdmissionManagerKPICard
+              title="Conversions"
+              value={liveData?.kpis.totalConversions ?? 0}
+              icon={Award}
+              color="bg-indigo-50 text-indigo-600"
+              hoverBorder="hover:border-indigo-400"
+              loading={liveDataLoading}
+            />
           </div>
 
           {/* SEARCH AND FILTERS BAR */}

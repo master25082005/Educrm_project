@@ -115,9 +115,6 @@ export default function Sidebar({ onLinkClick }: SidebarProps) {
         {/* Footer info */}
         <div className="flex items-center justify-between px-2 text-[10px] text-slate-400 font-bold">
           <p>© 2025 EduCRM AI</p>
-          <span className="cursor-pointer hover:text-indigo-600 transition-colors flex items-center gap-0.5">
-            <Icons.HelpCircle className="w-3 h-3" /> Help & Support
-          </span>
         </div>
       </div>
     </div>

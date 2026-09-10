@@ -345,13 +345,21 @@ export default function AddBankAccountPage() {
     if (!openingBalanceDate) newErrors.openingBalanceDate = "Opening Balance Date is required.";
 
     // 2. Specific field validations
+    if (accountNumber && !/^\d+$/.test(accountNumber.trim())) {
+      newErrors.accountNumber = "Account number must contain numeric digits (0-9) only.";
+    }
+
+    if (confirmAccountNumber && !/^\d+$/.test(confirmAccountNumber.trim())) {
+      newErrors.confirmAccountNumber = "Confirm account number must contain numeric digits (0-9) only.";
+    }
+
     if (accountNumber && confirmAccountNumber && accountNumber !== confirmAccountNumber) {
       newErrors.confirmAccountNumber = "Account numbers do not match.";
     }
 
     const cleanAccountNumber = accountNumber.replace(/\s+/g, "");
     if (cleanAccountNumber && !/^\d{9,18}$/.test(cleanAccountNumber)) {
-      newErrors.accountNumber = "Account number should contain 9 to 18 digits.";
+      newErrors.accountNumber = "Account number should contain 9 to 18 numeric digits.";
     }
 
     const ifscRegex = /^[A-Z]{4}0[A-Z0-9]{6}$/;
@@ -666,10 +674,16 @@ export default function AddBankAccountPage() {
                   <label className="block text-[11.5px] font-bold text-slate-500 uppercase tracking-wider">Account Number <span className="text-rose-500">*</span></label>
                   <input
                     type="password"
+                    inputMode="numeric"
                     name="accountNumber"
-                    placeholder="Enter account number"
+                    placeholder="Enter account number (digits only)"
                     value={accountNumber}
-                    onChange={(e) => setAccountNumber(e.target.value)}
+                    onChange={(e) => setAccountNumber(e.target.value.replace(/\D/g, ""))}
+                    onPaste={(e) => {
+                      e.preventDefault();
+                      const pasted = e.clipboardData.getData("text");
+                      setAccountNumber(pasted.replace(/\D/g, ""));
+                    }}
                     className={cn(
                       "w-full bg-white border px-3.5 py-2.5 rounded-xl text-slate-800 text-[12px] font-semibold focus:outline-none focus:ring-1 focus:ring-indigo-500 font-mono",
                       errors.accountNumber ? "border-rose-300 focus:ring-rose-500" : "border-slate-200"
@@ -683,10 +697,16 @@ export default function AddBankAccountPage() {
                   <label className="block text-[11.5px] font-bold text-slate-500 uppercase tracking-wider">Confirm Account Number <span className="text-rose-500">*</span></label>
                   <input
                     type="text"
+                    inputMode="numeric"
                     name="confirmAccountNumber"
-                    placeholder="Re-enter account number"
+                    placeholder="Re-enter account number (digits only)"
                     value={confirmAccountNumber}
-                    onChange={(e) => setConfirmAccountNumber(e.target.value)}
+                    onChange={(e) => setConfirmAccountNumber(e.target.value.replace(/\D/g, ""))}
+                    onPaste={(e) => {
+                      e.preventDefault();
+                      const pasted = e.clipboardData.getData("text");
+                      setConfirmAccountNumber(pasted.replace(/\D/g, ""));
+                    }}
                     className={cn(
                       "w-full bg-white border px-3.5 py-2.5 rounded-xl text-slate-800 text-[12px] font-semibold focus:outline-none focus:ring-1 focus:ring-indigo-500 font-mono",
                       errors.confirmAccountNumber ? "border-rose-300 focus:ring-rose-500" : "border-slate-200"
