@@ -20,6 +20,9 @@ export interface CreateInstituteInput {
   city?: string;
   pincode?: string;
   effectiveDate?: string;
+  studentCapacity?: number;
+  userCapacity?: number;
+  logoUrl?: string;
 }
 
 export interface CreateInstituteResult {
@@ -31,16 +34,6 @@ export interface CreateInstituteResult {
 
 /**
  * Server Action for Super Admin to create a new Institute and its corresponding Institute Owner account.
- *
- * Executes atomically:
- *   1. Verifies caller is an active Super Admin
- *   2. Validates institute code uniqueness in public.institutes
- *   3. Validates email uniqueness in auth.users
- *   4. Inserts row into public.institutes
- *   5. Creates Auth user in auth.users via Supabase Admin API
- *   6. Upserts public.users profile using the EXACT auth.users.id UUID
- *   7. Verifies profile read-back
- *   8. Performs rollback of previous steps if any stage fails
  */
 export async function createInstituteWithOwnerAction(
   input: CreateInstituteInput
@@ -57,12 +50,27 @@ export async function createInstituteWithOwnerAction(
     const cleanOwnerName = input.ownerName.trim();
     const cleanOwnerEmail = input.ownerEmail.trim().toLowerCase();
     const cleanPassword = input.ownerPassword?.trim();
-    const cleanPhone = input.phone?.trim() || null;
+    const cleanPhone = input.phone ? input.phone.replace(/\D/g, "") : "";
+    const cleanPincode = input.pincode ? input.pincode.replace(/\D/g, "") : "";
 
     if (!cleanName || !cleanCode || !cleanOwnerName || !cleanOwnerEmail || !cleanPassword) {
       return {
         success: false,
         message: "Missing required fields: Institute Name, Institute Code, Owner Name, Owner Email, or Temporary Password.",
+      };
+    }
+
+    if (!cleanPhone || cleanPhone.length !== 10) {
+      return {
+        success: false,
+        message: "Phone number must be exactly 10 digits.",
+      };
+    }
+
+    if (!cleanPincode || cleanPincode.length !== 6) {
+      return {
+        success: false,
+        message: "Pincode must be exactly 6 digits.",
       };
     }
 
@@ -72,6 +80,14 @@ export async function createInstituteWithOwnerAction(
         message: "Temporary password must be at least 6 characters long.",
       };
     }
+
+    const studentCap = input.studentCapacity && [50, 150, 250].includes(Number(input.studentCapacity))
+      ? Number(input.studentCapacity)
+      : 50;
+
+    const userCap = input.userCapacity && [5, 15, 20].includes(Number(input.userCapacity))
+      ? Number(input.userCapacity)
+      : 5;
 
     // 2. Check code uniqueness in public.institutes
     const { data: existingCode } = await admin
@@ -125,8 +141,11 @@ export async function createInstituteWithOwnerAction(
           country: input.country?.trim() || null,
           state: input.state?.trim() || null,
           city: input.city?.trim() || null,
-          pincode: input.pincode?.trim() || null,
+          pincode: cleanPincode,
           effective_date: effectiveDateStr,
+          student_capacity: studentCap,
+          user_capacity: userCap,
+          logo_url: input.logoUrl || null,
         },
       ])
       .select()

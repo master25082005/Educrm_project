@@ -126,17 +126,6 @@ export default function TopNav() {
           )}
         </div>
 
-        {/* Notifications Icon */}
-        <button className="relative p-2.5 rounded-xl text-slate-500 hover:text-slate-700 hover:bg-slate-50 transition-all duration-200 focus:outline-none border border-transparent hover:border-slate-100 cursor-pointer">
-          <Icons.Bell className="w-5 h-5" />
-          <span className="absolute top-1.5 right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-rose-500 text-[9px] font-bold text-white shadow-sm ring-2 ring-white">
-            3
-          </span>
-        </button>
-
-        {/* Divider */}
-        <span className="w-px h-6 bg-slate-100 mx-1 hidden sm:block" />
-
         {/* User Profile Card & Dropdown */}
         <div className="relative flex items-center gap-2 pl-1">
           <div

@@ -404,27 +404,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               <button className="relative rounded-full p-1.5 text-[#25D366] hover:bg-[#25D366]/10 transition-colors font-semibold cursor-pointer">
                 <MessageCircle className="h-4 w-4" />
               </button>
-
-              {/* Notification Icon */}
-              <button className="relative rounded-full p-1.5 text-slate-600 hover:bg-slate-50 transition-colors font-semibold cursor-pointer">
-                <Bell className="h-4 w-4" />
-                <span className="absolute top-0.5 right-0.5 flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-red-500 px-1 text-[9px] font-bold text-white shadow-xs">
-                  12
-                </span>
-              </button>
-
-              {/* Email Icon */}
-              <button className="relative rounded-full p-1.5 text-slate-600 hover:bg-slate-50 transition-colors font-semibold cursor-pointer">
-                <Mail className="h-4 w-4" />
-                <span className="absolute top-0.5 right-0.5 flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-red-500 px-1 text-[9px] font-bold text-white shadow-xs">
-                  5
-                </span>
-              </button>
-
-              {/* Calendar Icon */}
-              <button className="relative rounded-full p-1 text-slate-600 hover:bg-slate-50 transition-colors hidden sm:block font-semibold">
-                <CalendarDays className="h-3.5 w-3.5" />
-              </button>
             </div>
 
             {/* Divider */}

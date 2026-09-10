@@ -97,11 +97,18 @@ const initialCards: KpiCardProps[] = [
   }
 ];
 
+export interface DateRangeFilter {
+  startDate: Date | null;
+  endDate: Date | null;
+  preset: string;
+  label: string;
+}
+
 /**
  * StatsCards - Dashboard statistics component
  * Displays key performance indicators using the shared KpiGrid component
  */
-export default function StatsCards() {
+export default function StatsCards({ dateRange }: { dateRange?: DateRangeFilter }) {
   const [stats, setStats] = useState({
     totalInstitutes: 0,
     totalUsers: 0,
@@ -114,27 +121,32 @@ export default function StatsCards() {
   useEffect(() => {
     async function fetchStats() {
       try {
-        // Fetch Institutes count
-        const { count: instCount } = await supabase
-          .from("institutes")
-          .select("*", { count: "exact", head: true });
+        const startIso = dateRange?.startDate ? dateRange.startDate.toISOString() : null;
+        const endIso = dateRange?.endDate ? dateRange.endDate.toISOString() : null;
+
+        // Fetch Institutes count (filtered by created_at if date range selected)
+        let instQuery = supabase.from("institutes").select("*", { count: "exact", head: true });
+        if (startIso) instQuery = instQuery.gte("created_at", startIso);
+        if (endIso) instQuery = instQuery.lte("created_at", endIso);
+        const { count: instCount } = await instQuery;
         
-        // Fetch Active Subscriptions count
+        // Fetch Active Subscriptions count (Point-in-time current state)
         const { count: subCount } = await supabase
           .from("subscriptions")
           .select("*", { count: "exact", head: true })
           .eq("status", "Active");
           
-        // Fetch Support Tickets count
-        const { count: ticketCount } = await supabase
-          .from("support_tickets")
-          .select("*", { count: "exact", head: true });
+        // Fetch Support Tickets count (filtered by created_at if date range selected)
+        let ticketQuery = supabase.from("support_tickets").select("*", { count: "exact", head: true });
+        if (startIso) ticketQuery = ticketQuery.gte("created_at", startIso);
+        if (endIso) ticketQuery = ticketQuery.lte("created_at", endIso);
+        const { count: ticketCount } = await ticketQuery;
 
         // Fetch Total Revenue (sum of transaction amounts where status = 'Paid')
-        const { data: txData } = await supabase
-          .from("transactions")
-          .select("amount")
-          .eq("status", "Paid");
+        let txQuery = supabase.from("transactions").select("amount").eq("status", "Paid");
+        if (startIso) txQuery = txQuery.gte("created_at", startIso);
+        if (endIso) txQuery = txQuery.lte("created_at", endIso);
+        const { data: txData } = await txQuery;
 
         const revenueSum = txData
           ? txData.reduce((sum, tx) => sum + Number(tx.amount || 0), 0)
@@ -143,9 +155,10 @@ export default function StatsCards() {
         // Fetch Users count
         let userCount = 0;
         try {
-          const { count } = await supabase
-            .from("users")
-            .select("*", { count: "exact", head: true });
+          let userQuery = supabase.from("users").select("*", { count: "exact", head: true });
+          if (startIso) userQuery = userQuery.gte("created_at", startIso);
+          if (endIso) userQuery = userQuery.lte("created_at", endIso);
+          const { count } = await userQuery;
           if (count !== null) {
             userCount = count;
           }
@@ -156,9 +169,10 @@ export default function StatsCards() {
         // Fetch Students count
         let studentCount = 0;
         try {
-          const { count } = await supabase
-            .from("students")
-            .select("*", { count: "exact", head: true });
+          let studentQuery = supabase.from("students").select("*", { count: "exact", head: true });
+          if (startIso) studentQuery = studentQuery.gte("created_at", startIso);
+          if (endIso) studentQuery = studentQuery.lte("created_at", endIso);
+          const { count } = await studentQuery;
           if (count !== null) {
             studentCount = count;
           }
@@ -192,48 +206,49 @@ export default function StatsCards() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, []);
+  }, [dateRange]);
 
   const cards = useMemo(() => {
+    const periodSubtext = dateRange?.label ? `in ${dateRange.label.toLowerCase()}` : "total";
     return [
       {
         ...initialCards[0],
         value: stats.totalInstitutes.toString(),
-        growth: "0% vs last week",
-        positive: false
+        growth: periodSubtext,
+        positive: true
       },
       {
         ...initialCards[1],
         value: stats.totalUsers.toLocaleString("en-IN"),
-        growth: "0% vs last week",
-        positive: false
+        growth: periodSubtext,
+        positive: true
       },
       {
         ...initialCards[2],
         value: stats.totalStudents.toLocaleString("en-IN"),
-        growth: "0% vs last week",
-        positive: false
+        growth: periodSubtext,
+        positive: true
       },
       {
         ...initialCards[3],
         value: `₹ ${stats.totalRevenue.toLocaleString("en-IN")}`,
-        growth: "0% vs last week",
-        positive: false
+        growth: periodSubtext,
+        positive: true
       },
       {
         ...initialCards[4],
         value: stats.activeSubscriptions.toString(),
-        growth: "0% vs last week",
-        positive: false
+        growth: "current state",
+        positive: true
       },
       {
         ...initialCards[5],
         value: stats.supportTickets.toString(),
-        growth: "0% vs last week",
+        growth: periodSubtext,
         positive: false
       }
     ];
-  }, [stats]);
+  }, [stats, dateRange]);
 
   return <KpiGrid cards={cards} columns={6} className="kpi-grid" />;
 }

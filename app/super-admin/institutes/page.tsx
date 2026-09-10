@@ -247,7 +247,6 @@ export default function InstitutesPage() {
   const [page, setPage]                       = useState(1);
   const [showFilterPanel, setShowFilterPanel] = useState(false);
   const [statusFilter, setStatusFilter]       = useState("All");
-  const [tempStatus, setTempStatus]           = useState("All");
   const filterPanelRef                        = useRef<HTMLDivElement>(null);
   const itemsPerPage                          = 10;
 
@@ -318,9 +317,9 @@ export default function InstitutesPage() {
           owner:     item.contact_person || "—",
           plan:      item.plan_name || "Standard",
           status:    item.status,
-          students:  "0",
-          users:     "0",
-          logo_url:  null,
+          students:  item.student_capacity != null ? String(item.student_capacity) : "50",
+          users:     item.user_capacity != null ? String(item.user_capacity) : "5",
+          logo_url:  item.logo_url || null,
           createdOn: item.created_at ? new Date(item.created_at).toLocaleDateString("en-US", {
             month: "short", day: "numeric", year: "numeric",
           }) : "—",
@@ -532,11 +531,11 @@ export default function InstitutesPage() {
         <div className="relative" ref={filterPanelRef}>
           <button
             type="button"
-            onClick={() => { if (!showFilterPanel) setTempStatus(statusFilter); setShowFilterPanel(!showFilterPanel); }}
-            className={`h-9 px-3 border rounded-lg text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors ${showFilterPanel ? "bg-violet-50 text-[#613AF5] border-[#613AF5]/20" : "bg-white hover:bg-slate-50 text-[#613AF5] border-slate-200"}`}
+            onClick={() => setShowFilterPanel(!showFilterPanel)}
+            className={`h-9 px-3 border rounded-lg text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors ${showFilterPanel || statusFilter !== "All" ? "bg-violet-50 text-[#613AF5] border-[#613AF5]/20" : "bg-white hover:bg-slate-50 text-[#613AF5] border-slate-200"}`}
           >
             <Filter className="w-3.5 h-3.5 text-slate-400" />
-            Filter
+            Filter {statusFilter !== "All" ? `(${statusFilter})` : ""}
           </button>
 
           {showFilterPanel && (
@@ -544,14 +543,27 @@ export default function InstitutesPage() {
               <h4 className="text-[13px] font-bold text-slate-800 border-b border-slate-100 pb-2">Filter Institutes</h4>
               <div className="space-y-1">
                 <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Status</label>
-                <EduSelect value={tempStatus} onChange={setTempStatus} placeholder="All Statuses" options={STATUS_OPTIONS} className="w-full" />
+                <EduSelect
+                  value={statusFilter}
+                  onChange={(v) => {
+                    setStatusFilter(v);
+                    setPage(1);
+                  }}
+                  placeholder="All Statuses"
+                  options={STATUS_OPTIONS}
+                  className="w-full"
+                />
               </div>
-              <div className="flex items-center justify-between pt-3 border-t border-slate-100 gap-2">
-                <button type="button" onClick={() => { setTempStatus("All"); setStatusFilter("All"); setShowFilterPanel(false); setPage(1); }} className="px-3 py-2 text-slate-500 hover:text-rose-600 font-semibold text-[12px] hover:underline cursor-pointer transition-colors">
+              <div className="flex items-center justify-end pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStatusFilter("All");
+                    setPage(1);
+                  }}
+                  className="px-3 py-1 text-slate-500 hover:text-rose-600 font-semibold text-[12px] hover:underline cursor-pointer transition-colors"
+                >
                   Clear Filters
-                </button>
-                <button type="button" onClick={() => { setStatusFilter(tempStatus); setShowFilterPanel(false); setPage(1); }} className="bg-[#613AF5] hover:bg-[#4f2de8] text-white font-bold text-[12px] px-3.5 py-2 rounded-xl shadow-sm transition-colors cursor-pointer">
-                  Apply Filters
                 </button>
               </div>
             </div>

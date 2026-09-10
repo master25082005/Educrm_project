@@ -75,7 +75,6 @@ export function RecentInstituteRegistrations() {
     <div className="crm-card p-4 flex flex-col gap-3 h-full">
       <div className="flex items-center justify-between gap-2 border-b border-[var(--color-border)] pb-2">
         <h3 className="compact-card-title font-semibold text-[12px] text-[var(--color-text)]">Recent Institute Registrations</h3>
-        <Link href="/super-admin/institutes" className="text-[10px] font-semibold text-[var(--color-primary)] hover:underline">View All</Link>
       </div>
       <div className="w-full overflow-hidden">
         <table className="w-full table-fixed border-separate border-spacing-0 text-left text-[10px]">
@@ -170,7 +169,6 @@ export function RecentTransactions() {
     <div className="crm-card p-4 flex flex-col gap-3 h-full">
       <div className="flex items-center justify-between gap-2 border-b border-[var(--color-border)] pb-2">
         <h3 className="compact-card-title font-semibold text-[12px] text-[var(--color-text)]">Recent Transactions</h3>
-        <Link href="/super-admin/transactions" className="text-[10px] font-semibold text-[var(--color-primary)] hover:underline">View All</Link>
       </div>
       <div className="w-full overflow-hidden">
         <table className="w-full table-fixed border-separate border-spacing-0 text-left text-[10px]">
@@ -286,9 +284,6 @@ export function TopPerformingInstitutes() {
       {/* Card Header */}
       <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-100">
         <h3 className="text-[13px] font-bold text-slate-800 tracking-tight">Top Performing Institutes</h3>
-        <Link href="/super-admin/institutes" className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-700 transition-colors">
-          View All →
-        </Link>
       </div>
       {/* Responsive table wrapper */}
       <div className="overflow-x-auto">

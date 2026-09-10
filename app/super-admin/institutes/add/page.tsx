@@ -129,6 +129,18 @@ const PLAN_OPTIONS = [
   { value: "Enterprise", label: "Enterprise" },
 ];
 
+const STUDENT_CAPACITY_OPTIONS = [
+  { value: "50",  label: "50" },
+  { value: "150", label: "150" },
+  { value: "250", label: "250" },
+];
+
+const USER_CAPACITY_OPTIONS = [
+  { value: "5",  label: "5" },
+  { value: "15", label: "15" },
+  { value: "20", label: "20" },
+];
+
 // ─── Shared input class (matching Add Admission page) ─────────────────────────
 const INPUT_CLS =
   "w-full h-[42px] bg-white border rounded-xl px-3.5 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 transition-colors border-slate-200 focus:ring-[#613AF5]/20 focus:border-[#613AF5]";
@@ -242,8 +254,8 @@ export default function AddInstitutePage() {
   const [pincode,      setPincode]      = useState("");
 
   // ── Step 3 fields ──────────────────────────────────────────────────────────
-  const [students,   setStudents]   = useState("0");
-  const [usersCount, setUsersCount] = useState("0");
+  const [students,   setStudents]   = useState("50");
+  const [usersCount, setUsersCount] = useState("5");
   const [logoFile,   setLogoFile]   = useState<File | null>(null);
   const [logoPreview,setLogoPreview]= useState<string | null>(null);
 
@@ -291,21 +303,33 @@ export default function AddInstitutePage() {
     } else if (password.trim().length < 6) {
       e.password = "Password must be at least 6 characters long.";
     }
+
+    const cleanPhone = phone.replace(/\D/g, "");
+    if (!cleanPhone) {
+      e.phone = "Phone number is required.";
+    } else if (cleanPhone.length !== 10) {
+      e.phone = "Phone number must be exactly 10 digits.";
+    }
+
+    const cleanPincode = pincode.replace(/\D/g, "");
+    if (!cleanPincode) {
+      e.pincode = "Pincode is required.";
+    } else if (cleanPincode.length !== 6) {
+      e.pincode = "Pincode must be exactly 6 digits.";
+    }
+
     if (website && !/^(https?:\/\/|www\.).+/.test(website))  e.website = "Enter a valid URL.";
     if (!country) e.country = "Country is required.";
     if (!state)   e.state   = "State is required.";
     if (!city)    e.city    = "City is required.";
-    if (!pincode.trim()) e.pincode = "Pincode is required.";
     setErrors(p => ({ ...p, ...e }));
     return Object.keys(e).length === 0;
   };
 
   const validateStep3 = (): boolean => {
     const e: Record<string,string> = {};
-    const s = parseInt(students, 10);
-    const u = parseInt(usersCount, 10);
-    if (isNaN(s) || s < 0) e.students   = "Must be a non-negative integer.";
-    if (isNaN(u) || u < 0) e.usersCount = "Must be a non-negative integer.";
+    if (!students)   e.students   = "Please select student capacity.";
+    if (!usersCount) e.usersCount = "Please select user capacity.";
     setErrors(p => ({ ...p, ...e }));
     return Object.keys(e).length === 0;
   };
@@ -326,6 +350,24 @@ export default function AddInstitutePage() {
   const handleCreate = async () => {
     setSaving(true);
     try {
+      let uploadedLogoUrl: string | undefined = undefined;
+      if (logoFile) {
+        const ext = logoFile.name.split(".").pop() || "png";
+        const fileName = `logo_${Date.now()}_${Math.random().toString(36).substring(2, 7)}.${ext}`;
+        const { data: uploadData, error: uploadErr } = await supabase.storage
+          .from("institute-logos")
+          .upload(fileName, logoFile, { upsert: true, contentType: logoFile.type });
+
+        if (uploadErr) {
+          console.warn("Logo upload notice:", uploadErr.message);
+        } else if (uploadData) {
+          const { data: publicUrlData } = supabase.storage
+            .from("institute-logos")
+            .getPublicUrl(uploadData.path);
+          uploadedLogoUrl = publicUrlData.publicUrl;
+        }
+      }
+
       const result = await createInstituteWithOwnerAction({
         name,
         code,
@@ -340,6 +382,9 @@ export default function AddInstitutePage() {
         state,
         city,
         pincode,
+        studentCapacity: parseInt(students, 10) || 50,
+        userCapacity: parseInt(usersCount, 10) || 5,
+        logoUrl: uploadedLogoUrl,
       });
 
       if (!result.success) {
@@ -547,13 +592,31 @@ export default function AddInstitutePage() {
               <div>
                 <p className="text-[11px] font-extrabold text-slate-400 uppercase tracking-wider mb-3">Institute Details & Location</p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                  <Field label="Phone">
+                  <Field label="Phone" required error={errors.phone}>
                     <div className="relative">
                       <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
-                      <input type="text" value={phone} placeholder="Enter phone number"
-                        onChange={e => setPhone(e.target.value)}
-                        className={`${INPUT_CLS} pl-9`} />
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={10}
+                        value={phone}
+                        placeholder="Enter 10-digit phone number"
+                        onChange={e => {
+                          const digits = e.target.value.replace(/\D/g, "").slice(0, 10);
+                          setPhone(digits);
+                          clearErr("phone");
+                        }}
+                        onPaste={e => {
+                          e.preventDefault();
+                          const pasted = e.clipboardData.getData("text");
+                          const digits = pasted.replace(/\D/g, "").slice(0, 10);
+                          setPhone(digits);
+                          clearErr("phone");
+                        }}
+                        className={`${errors.phone ? INPUT_ERR_CLS : INPUT_CLS} pl-9`}
+                      />
                     </div>
+                    <span className="text-[10px] text-slate-400 font-medium">Must be exactly 10 numeric digits.</span>
                   </Field>
 
                   <Field label="Website" error={errors.website}>
@@ -603,9 +666,27 @@ export default function AddInstitutePage() {
                   </Field>
 
                   <Field label="Pincode" required error={errors.pincode}>
-                    <input type="text" value={pincode} placeholder="Enter pincode" maxLength={10}
-                      onChange={e => { setPincode(e.target.value.replace(/\D/g,"")); clearErr("pincode"); }}
-                      className={errors.pincode ? INPUT_ERR_CLS : INPUT_CLS} />
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={pincode}
+                      placeholder="Enter 6-digit pincode"
+                      onChange={e => {
+                        const digits = e.target.value.replace(/\D/g, "").slice(0, 6);
+                        setPincode(digits);
+                        clearErr("pincode");
+                      }}
+                      onPaste={e => {
+                        e.preventDefault();
+                        const pasted = e.clipboardData.getData("text");
+                        const digits = pasted.replace(/\D/g, "").slice(0, 6);
+                        setPincode(digits);
+                        clearErr("pincode");
+                      }}
+                      className={errors.pincode ? INPUT_ERR_CLS : INPUT_CLS}
+                    />
+                    <span className="text-[10px] text-slate-400 font-medium">Must be exactly 6 numeric digits.</span>
                   </Field>
                 </div>
               </div>
@@ -630,22 +711,26 @@ export default function AddInstitutePage() {
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                <Field label="Students" error={errors.students}>
-                  <div className="relative">
-                    <GraduationCap className="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
-                    <input type="number" min="0" step="1" value={students} placeholder="0"
-                      onChange={e => { setStudents(e.target.value); clearErr("students"); }}
-                      className={`${errors.students ? INPUT_ERR_CLS : INPUT_CLS} pl-9`} />
-                  </div>
+                <Field label="Students" required error={errors.students}>
+                  <EduSelect
+                    value={students}
+                    onChange={v => { setStudents(v); clearErr("students"); }}
+                    placeholder="Select student capacity"
+                    options={STUDENT_CAPACITY_OPTIONS}
+                    icon={<GraduationCap className="w-3.5 h-3.5" />}
+                    error={errors.students}
+                  />
                 </Field>
 
-                <Field label="Users" error={errors.usersCount}>
-                  <div className="relative">
-                    <Users className="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
-                    <input type="number" min="0" step="1" value={usersCount} placeholder="0"
-                      onChange={e => { setUsersCount(e.target.value); clearErr("usersCount"); }}
-                      className={`${errors.usersCount ? INPUT_ERR_CLS : INPUT_CLS} pl-9`} />
-                  </div>
+                <Field label="Users" required error={errors.usersCount}>
+                  <EduSelect
+                    value={usersCount}
+                    onChange={v => { setUsersCount(v); clearErr("usersCount"); }}
+                    placeholder="Select user capacity"
+                    options={USER_CAPACITY_OPTIONS}
+                    icon={<Users className="w-3.5 h-3.5" />}
+                    error={errors.usersCount}
+                  />
                 </Field>
               </div>
 
