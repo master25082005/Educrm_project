@@ -45,6 +45,7 @@ export interface DetailedBranchItem {
 import { formatINR } from "@/lib/utils/formatCurrency";
 import { cn } from "@/lib/utils/cn";
 import { supabase } from "@/lib/supabase";
+import KPICard from "@/components/dashboard/KPICard";
 
 export default function BranchesPage() {
   const [mounted, setMounted] = useState(false);
@@ -113,6 +114,8 @@ export default function BranchesPage() {
   const [pageSize, setPageSize] = useState(10);
 
   // Modals state
+  const [isViewModalOpen, setIsViewModalOpen] = useState(false);
+  const [currentViewingBranch, setCurrentViewingBranch] = useState<DetailedBranchItem | null>(null);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [currentEditingBranch, setCurrentEditingBranch] = useState<DetailedBranchItem | null>(null);
@@ -384,71 +387,42 @@ export default function BranchesPage() {
 
         {/* 6 KPI Cards Row */}
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 flex-shrink-0">
-          {/* Card 1: Total Branches */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 flex-shrink-0">
-              <Building className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{totalBranches}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Total Branches</span>
-            </div>
-          </div>
-
-          {/* Card 2: Total Students */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-blue-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 flex-shrink-0">
-              <Users className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{totalStudents.toLocaleString()}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Total Students</span>
-            </div>
-          </div>
-
-          {/* Card 3: Total Admissions */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0">
-              <Target className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{totalAdmissions.toLocaleString()}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Total Admissions</span>
-            </div>
-          </div>
-
-          {/* Card 4: Total Revenue */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center border border-indigo-100/60 flex-shrink-0">
-              <IndianRupee className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{formatINR(totalRevenueSum)}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Total Revenue</span>
-            </div>
-          </div>
-
-          {/* Card 5: Avg. Collection */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-orange-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center border border-orange-100/60 flex-shrink-0">
-              <BarChart3 className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">78%</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Avg. Collection</span>
-            </div>
-          </div>
-
-          {/* Card 6: Total Courses */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-pink-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-pink-50 text-pink-600 flex items-center justify-center border border-pink-100/60 flex-shrink-0">
-              <BookOpen className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">24</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Total Courses</span>
-            </div>
-          </div>
+          <KPICard
+            label="Total Branches"
+            value={totalBranches}
+            icon={Building}
+            variant="purple"
+          />
+          <KPICard
+            label="Total Students"
+            value={totalStudents.toLocaleString()}
+            icon={Users}
+            variant="blue"
+          />
+          <KPICard
+            label="Total Admissions"
+            value={totalAdmissions.toLocaleString()}
+            icon={Target}
+            variant="emerald"
+          />
+          <KPICard
+            label="Total Revenue"
+            value={formatINR(totalRevenueSum)}
+            icon={IndianRupee}
+            variant="indigo"
+          />
+          <KPICard
+            label="Avg. Collection"
+            value="78%"
+            icon={BarChart3}
+            variant="orange"
+          />
+          <KPICard
+            label="Total Courses"
+            value="24"
+            icon={BookOpen}
+            variant="pink"
+          />
         </div>
 
         {/* Search Toolbar */}
@@ -510,12 +484,9 @@ export default function BranchesPage() {
                               className="w-9 h-9 rounded-lg object-cover border border-slate-200 shadow-sm shrink-0"
                             />
                             <div className="flex flex-col min-w-0">
-                              <Link
-                                href={`/institution-owner/branches/${branch.id}`}
-                                className="text-[13px] font-extrabold text-slate-800 hover:text-[#613AF5] truncate transition-colors leading-none"
-                              >
+                              <span className="text-[13px] font-extrabold text-slate-800 truncate leading-none">
                                 {branch.name}
-                              </Link>
+                              </span>
                               <span className="text-[11px] font-semibold text-slate-400 mt-1 leading-none">
                                 Head: {branch.headName}
                               </span>
@@ -606,6 +577,121 @@ export default function BranchesPage() {
         </div>
 
       </div>
+
+      {/* ================= VIEW BRANCH DETAILS MODAL ================= */}
+      {isViewModalOpen && currentViewingBranch && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-xl overflow-hidden animate-in fade-in zoom-in-95 duration-200 flex flex-col max-h-[90vh]">
+            {/* Modal Header */}
+            <div className="flex items-center justify-between p-4 border-b border-slate-100 bg-slate-50/60 flex-shrink-0">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-violet-50 border border-violet-100 flex items-center justify-center text-violet-600 font-bold shrink-0 shadow-xs">
+                  <Building2 className="w-5 h-5" />
+                </div>
+                <div className="text-left">
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-[16px] font-bold text-slate-800">{currentViewingBranch.name}</h3>
+                    <span className="text-[10px] font-extrabold text-violet-700 bg-violet-50 border border-violet-100 px-2 py-0.5 rounded-full uppercase">
+                      {currentViewingBranch.code}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 font-medium mt-0.5">Branch details and performance metrics</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setIsViewModalOpen(false)}
+                className="w-8 h-8 rounded-lg hover:bg-slate-200/60 text-slate-400 hover:text-slate-600 transition-colors flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4.5 h-4.5" />
+              </button>
+            </div>
+
+            {/* Modal Content */}
+            <div className="p-5 overflow-y-auto space-y-5 text-left">
+              {/* Core Information Section */}
+              <div className="bg-slate-50/50 rounded-xl border border-slate-100 p-4 space-y-3">
+                <h4 className="text-[11px] font-extrabold text-violet-600 uppercase tracking-wider">Branch Profile</h4>
+                <div className="grid grid-cols-2 gap-x-6 gap-y-3 text-[13px]">
+                  <div>
+                    <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide block">Branch Name</span>
+                    <span className="font-bold text-slate-800 mt-0.5 block">{currentViewingBranch.name}</span>
+                  </div>
+                  <div>
+                    <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide block">Branch Code</span>
+                    <span className="font-bold text-slate-800 mt-0.5 block font-mono">{currentViewingBranch.code}</span>
+                  </div>
+                  <div>
+                    <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide block">Branch Head</span>
+                    <span className="font-bold text-slate-800 mt-0.5 block">{currentViewingBranch.headName}</span>
+                  </div>
+                  <div>
+                    <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide block">Location / City</span>
+                    <span className="font-bold text-slate-800 mt-0.5 block flex items-center gap-1">
+                      <MapPin className="w-3.5 h-3.5 text-slate-400" />
+                      {currentViewingBranch.location}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide block">Region</span>
+                    <span className="font-bold text-slate-800 mt-0.5 block">{currentViewingBranch.region}</span>
+                  </div>
+                  <div>
+                    <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide block">Status</span>
+                    <span className={cn(
+                      "inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold border mt-0.5",
+                      currentViewingBranch.status === "Active"
+                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                        : "bg-rose-50 text-rose-700 border-rose-200"
+                    )}>
+                      {currentViewingBranch.status}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Performance & Metrics Section */}
+              <div className="bg-slate-50/50 rounded-xl border border-slate-100 p-4 space-y-3">
+                <h4 className="text-[11px] font-extrabold text-indigo-600 uppercase tracking-wider">Metrics & Performance</h4>
+                <div className="grid grid-cols-3 gap-3">
+                  <div className="bg-white p-3 rounded-xl border border-slate-200/70 shadow-2xs">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase block">Students</span>
+                    <span className="text-[18px] font-black text-slate-800 mt-0.5 block">{currentViewingBranch.students.toLocaleString()}</span>
+                  </div>
+                  <div className="bg-white p-3 rounded-xl border border-slate-200/70 shadow-2xs">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase block">Admissions</span>
+                    <span className="text-[18px] font-black text-slate-800 mt-0.5 block">{currentViewingBranch.admissions.toLocaleString()}</span>
+                  </div>
+                  <div className="bg-white p-3 rounded-xl border border-slate-200/70 shadow-2xs">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase block">Revenue</span>
+                    <span className="text-[16px] font-black text-emerald-600 mt-0.5 block">{formatINR(currentViewingBranch.revenue)}</span>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3 pt-1">
+                  <div className="bg-white p-3 rounded-xl border border-slate-200/70 shadow-2xs">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase block">Staff Count</span>
+                    <span className="text-[16px] font-bold text-slate-700 mt-0.5 block">{currentViewingBranch.staff} Members</span>
+                  </div>
+                  <div className="bg-white p-3 rounded-xl border border-slate-200/70 shadow-2xs">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase block">Courses Offered</span>
+                    <span className="text-[16px] font-bold text-slate-700 mt-0.5 block">{currentViewingBranch.coursesCount} Programs</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-100 flex items-center justify-end flex-shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsViewModalOpen(false)}
+                className="px-5 h-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-[12px] font-bold text-slate-700 transition-all cursor-pointer shadow-2xs"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ================= EDIT BRANCH MODAL ================= */}
       {isEditModalOpen && (
@@ -843,16 +929,17 @@ export default function BranchesPage() {
               if (!branch) return null;
               return (
                 <>
-                  <Link
-                    href={`/institution-owner/branches/${branch.id}`}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+                  <button
                     onClick={() => {
+                      setCurrentViewingBranch(branch);
+                      setIsViewModalOpen(true);
                       setActiveDropdownId(null);
                       setDropdownCoords(null);
                     }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors text-left"
                   >
                     <Eye className="w-4 h-4 text-slate-400" /><span>View</span>
-                  </Link>
+                  </button>
                   <button
                     onClick={() => {
                       handleOpenEditModal(branch);

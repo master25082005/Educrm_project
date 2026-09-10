@@ -151,6 +151,7 @@ export async function createStudentAdmissionAction(
         campus: "Main Campus",
         created_by_id: amUser.id,
         reporting_to_id: amUser.id,
+        institute_id: amUser.institute_id || null,
       },
       { onConflict: "id" }
     );

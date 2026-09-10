@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { supabase } from "@/lib/supabase";
+import KPICard from "@/components/dashboard/KPICard";
 
 export interface StaffItem {
   id: number | string;
@@ -528,72 +529,40 @@ export default function TrainerPage() {
 
         {/* 5 KPI Cards Row */}
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 flex-shrink-0">
-          {/* Card 1: Total Trainers */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 flex-shrink-0">
-              <Users className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{totalCount}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Total Trainers</span>
-            </div>
-          </div>
-
-          {/* Card 2: Active Trainers */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0">
-              <UserCheck className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{activeCount}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Active Trainers</span>
-              <span className="text-[9.5px] text-emerald-600 font-bold block mt-0.5">
-                ▲ {activePct}% <span className="text-slate-400 font-semibold">of Total</span>
-              </span>
-            </div>
-          </div>
-
-          {/* Card 3: Teaching Trainers */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-blue-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 flex-shrink-0">
-              <GraduationCap className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{teachingCount}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Teaching Trainers</span>
-              <span className="text-[9.5px] text-blue-600 font-bold block mt-0.5">
-                ▲ {teachingPct}% <span className="text-slate-400 font-semibold">of Total</span>
-              </span>
-            </div>
-          </div>
-
-          {/* Card 4: Non-Teaching Trainers */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-orange-50 text-orange-500 flex items-center justify-center border border-orange-100/60 flex-shrink-0">
-              <Shield className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{nonTeachingCount}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Non-Teaching Trainers</span>
-              <span className="text-[9.5px] text-orange-500 font-bold block mt-0.5">
-                ▲ {nonTeachingPct}% <span className="text-slate-400 font-semibold">of Total</span>
-              </span>
-            </div>
-          </div>
-
-          {/* Card 5: On Leave */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-orange-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-500 flex items-center justify-center border border-rose-100/60 flex-shrink-0">
-              <Calendar className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{leaveCount}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">On Leave</span>
-              <span className="text-[9.5px] text-rose-500 font-bold block mt-0.5">
-                ▼ {leavePct}% <span className="text-slate-400 font-semibold">of Total</span>
-              </span>
-            </div>
-          </div>
+          <KPICard
+            label="Total Trainers"
+            value={totalCount}
+            icon={Users}
+            variant="purple"
+          />
+          <KPICard
+            label="Active Trainers"
+            value={activeCount}
+            subtext={`▲ ${activePct}% of Total`}
+            icon={UserCheck}
+            variant="emerald"
+          />
+          <KPICard
+            label="Teaching Trainers"
+            value={teachingCount}
+            subtext={`▲ ${teachingPct}% of Total`}
+            icon={GraduationCap}
+            variant="blue"
+          />
+          <KPICard
+            label="Non-Teaching Trainers"
+            value={nonTeachingCount}
+            subtext={`▲ ${nonTeachingPct}% of Total`}
+            icon={Shield}
+            variant="orange"
+          />
+          <KPICard
+            label="On Leave"
+            value={leaveCount}
+            subtext={`▼ ${leavePct}% of Total`}
+            icon={Calendar}
+            variant="rose"
+          />
         </div>
 
         {/* Search Toolbar */}

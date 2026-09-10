@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { supabase } from "@/lib/supabase";
+import KPICard from "@/components/dashboard/KPICard";
 
 export interface UserItem {
   id: string;
@@ -574,51 +575,36 @@ export default function UsersRolesPage() {
 
         {/* KPI Cards */}
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 flex-shrink-0">
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md text-left">
-            <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 flex-shrink-0">
-              <Users className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{totalUsersCount}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Total Users</span>
-            </div>
-          </div>
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md text-left">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0">
-              <UserCheck className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{activeUsersCount}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Active Users</span>
-            </div>
-          </div>
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-amber-300 hover:shadow-md text-left">
-            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100/60 flex-shrink-0">
-              <Plus className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{newUsersCount}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">New Users (Month)</span>
-            </div>
-          </div>
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-blue-300 hover:shadow-md text-left">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 flex-shrink-0">
-              <Shield className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{totalRolesCount}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Total Roles</span>
-            </div>
-          </div>
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-purple-300 hover:shadow-md text-left">
-            <div className="w-10 h-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center border border-purple-100/60 flex-shrink-0">
-              <Lock className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{adminUsersCount}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Administrators</span>
-            </div>
-          </div>
+          <KPICard
+            label="Total Users"
+            value={totalUsersCount}
+            icon={Users}
+            variant="purple"
+          />
+          <KPICard
+            label="Active Users"
+            value={activeUsersCount}
+            icon={UserCheck}
+            variant="emerald"
+          />
+          <KPICard
+            label="New Users (Month)"
+            value={newUsersCount}
+            icon={Plus}
+            variant="amber"
+          />
+          <KPICard
+            label="Total Roles"
+            value={totalRolesCount}
+            icon={Shield}
+            variant="blue"
+          />
+          <KPICard
+            label="Administrators"
+            value={adminUsersCount}
+            icon={Lock}
+            variant="purple"
+          />
         </div>
 
         {/* Filter Card */}

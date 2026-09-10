@@ -34,18 +34,28 @@ export default function AddFeeCollectionPage() {
       setSubmitting(true);
       const { error } = await supabase.from("fee_collections").insert([
         {
-          receipt_no: formData.receiptNo,
-          student_name: formData.studentName,
-          course_name: formData.course || "General",
+          receipt: formData.receiptNo || `RCPT-${Math.floor(100000 + Math.random() * 900000)}`,
+          name: formData.studentName,
+          student_id: `STU-${Math.floor(1000 + Math.random() * 9000)}`,
+          course: formData.course || "General",
+          batch: "2024-2026",
+          invoice: `INV-${Math.floor(100000 + Math.random() * 900000)}`,
+          mode: formData.paymentMode || "Bank Transfer",
           amount: Number(formData.amount),
-          payment_mode: formData.paymentMode,
-          status: formData.status || "Collected"
+          date: new Date().toISOString().split("T")[0],
+          time: new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }),
+          status: formData.status || "Received"
         }
       ]);
 
       if (error) {
-        console.error("Error creating fee collection record:", error);
-        alert("Failed to save fee payment: " + error.message);
+        console.error("Error creating fee collection record:", {
+          message: error?.message,
+          code: error?.code,
+          details: error?.details,
+          hint: error?.hint,
+        });
+        alert("Failed to save fee payment: " + (error?.message || "Unknown error"));
       } else {
         router.push("/institution-admin/fee-collection");
       }

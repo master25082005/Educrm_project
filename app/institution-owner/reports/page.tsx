@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { supabase } from "@/lib/supabase";
+import KPICard from "@/components/dashboard/KPICard";
 import { jsPDF } from "jspdf";
 
 export interface BranchProfitLossItem {
@@ -451,85 +452,48 @@ export default function ReportsPage() {
 
         {/* 6 KPI Cards Row */}
         <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3 shrink-0 w-full select-none text-left">
-          {/* Card 1: Total Students */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-blue-300 hover:shadow-md h-[74px]">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 flex-shrink-0">
-              <GraduationCap className="w-4.5 h-4.5" />
-            </div>
-            <div className="min-w-0 leading-tight">
-              <span className="text-[12px] font-bold text-slate-400 block truncate">Total Students</span>
-              <span className="text-[16px] font-black text-slate-800 block mt-0.5 leading-none">{totalStudentsCount.toLocaleString()}</span>
-              <span className="text-[10.5px] text-slate-400 font-medium font-sans block mt-1 leading-none">Registered</span>
-            </div>
-          </div>
-
-          {/* Card 2: Total Admissions */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md h-[74px]">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0">
-              <ClipboardCheck className="w-4.5 h-4.5" />
-            </div>
-            <div className="min-w-0 leading-tight">
-              <span className="text-[12px] font-bold text-slate-400 block truncate">Total Admissions</span>
-              <span className="text-[16px] font-black text-slate-800 block mt-0.5 leading-none">{totalAdmissionsCount.toLocaleString()}</span>
-              <span className="text-[10.5px] text-slate-400 font-medium font-sans block mt-1 leading-none">Total applications</span>
-            </div>
-          </div>
-
-          {/* Card 3: Total Fee Collected */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-amber-300 hover:shadow-md h-[74px]">
-            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100/60 flex-shrink-0">
-              <Wallet className="w-4.5 h-4.5" />
-            </div>
-            <div className="min-w-0 leading-tight">
-              <span className="text-[12px] font-bold text-slate-400 block truncate">Fee Collected</span>
-              <span className="text-[16px] font-black text-slate-800 block mt-0.5 leading-none">
-                {totalFeeCollected >= 100000 ? `₹${(totalFeeCollected / 100000).toFixed(2)}L` : `₹${totalFeeCollected.toLocaleString()}`}
-              </span>
-              <span className="text-[10.5px] text-slate-400 font-medium font-sans block mt-1 leading-none">In selected period</span>
-            </div>
-          </div>
-
-          {/* Card 4: Total Expenses */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-rose-300 hover:shadow-md h-[74px]">
-            <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center border border-rose-100/60 flex-shrink-0">
-              <BarChart2 className="w-4.5 h-4.5" />
-            </div>
-            <div className="min-w-0 leading-tight">
-              <span className="text-[12px] font-bold text-slate-400 block truncate">Total Expenses</span>
-              <span className="text-[16px] font-black text-slate-800 block mt-0.5 leading-none">
-                {totalExpensesAmount >= 100000 ? `₹${(totalExpensesAmount / 100000).toFixed(2)}L` : `₹${totalExpensesAmount.toLocaleString()}`}
-              </span>
-              <span className="text-[10.5px] text-slate-400 font-medium font-sans block mt-1 leading-none">In selected period</span>
-            </div>
-          </div>
-
-          {/* Card 5: Net Income */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md h-[74px]">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0">
-              <TrendingUp className="w-4.5 h-4.5" />
-            </div>
-            <div className="min-w-0 leading-tight">
-              <span className="text-[12px] font-bold text-slate-400 block truncate">Net Income</span>
-              <span className="text-[16px] font-black text-slate-800 block mt-0.5 leading-none">
-                {Math.abs(netIncome) >= 100000 ? `₹${(netIncome / 100000).toFixed(2)}L` : `₹${netIncome.toLocaleString()}`}
-              </span>
-              <span className="text-[10.5px] text-slate-400 font-medium font-sans block mt-1 leading-none">Revenue - Expenses</span>
-            </div>
-          </div>
-
-          {/* Card 6: Outstanding Amount */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-orange-300 hover:shadow-md h-[74px]">
-            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100/60 flex-shrink-0">
-              <Info className="w-4.5 h-4.5" />
-            </div>
-            <div className="min-w-0 leading-tight">
-              <span className="text-[12px] font-bold text-slate-400 block truncate">Outstanding</span>
-              <span className="text-[16px] font-black text-slate-800 block mt-0.5 leading-none">
-                {totalOutstanding >= 100000 ? `₹${(totalOutstanding / 100000).toFixed(2)}L` : `₹${totalOutstanding.toLocaleString()}`}
-              </span>
-              <span className="text-[10.5px] text-slate-400 font-medium font-sans block mt-1 leading-none">Pending dues</span>
-            </div>
-          </div>
+          <KPICard
+            label="Total Students"
+            value={totalStudentsCount.toLocaleString()}
+            subtext="Registered"
+            icon={GraduationCap}
+            variant="blue"
+          />
+          <KPICard
+            label="Total Admissions"
+            value={totalAdmissionsCount.toLocaleString()}
+            subtext="Total applications"
+            icon={ClipboardCheck}
+            variant="emerald"
+          />
+          <KPICard
+            label="Fee Collected"
+            value={totalFeeCollected >= 100000 ? `₹${(totalFeeCollected / 100000).toFixed(2)}L` : `₹${totalFeeCollected.toLocaleString()}`}
+            subtext="In selected period"
+            icon={Wallet}
+            variant="amber"
+          />
+          <KPICard
+            label="Total Expenses"
+            value={totalExpensesAmount >= 100000 ? `₹${(totalExpensesAmount / 100000).toFixed(2)}L` : `₹${totalExpensesAmount.toLocaleString()}`}
+            subtext="In selected period"
+            icon={BarChart2}
+            variant="rose"
+          />
+          <KPICard
+            label="Net Income"
+            value={Math.abs(netIncome) >= 100000 ? `₹${(netIncome / 100000).toFixed(2)}L` : `₹${netIncome.toLocaleString()}`}
+            subtext="Revenue - Expenses"
+            icon={TrendingUp}
+            variant="emerald"
+          />
+          <KPICard
+            label="Outstanding"
+            value={totalOutstanding >= 100000 ? `₹${(totalOutstanding / 100000).toFixed(2)}L` : `₹${totalOutstanding.toLocaleString()}`}
+            subtext="Pending dues"
+            icon={Info}
+            variant="orange"
+          />
         </div>
 
         {/* Stacked Tables (Recent Reports first, Branchwise Profit & Loss second) */}

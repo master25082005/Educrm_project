@@ -178,30 +178,96 @@ export default function CollectFeePage() {
     }
 
     try {
-      const { error } = await supabase.from("fee_collections").insert([
-        {
-          student_name: selectedStudent.name,
-          student_code: selectedStudent.admissionNo,
-          course: selectedStudent.course,
-          batch: selectedStudent.batch,
-          amount: parseFloat(amountReceived),
-          payment_mode: paymentMode,
-          status: "Received",
-          payment_date: paymentDate,
-          remarks: remarks
+      // 1. Fetch authenticated user profile to include institute_id if set
+      const { data: { user } } = await supabase.auth.getUser();
+
+      console.log('[Fee Collection] auth user:', {
+        id: user?.id,
+        email: user?.email
+      });
+
+      let userProfile: any = null;
+      let userInstituteId: number | null = null;
+
+      if (user) {
+        const { data: profile } = await supabase
+          .from("users")
+          .select("id, email, role, status, institute_id")
+          .eq("id", user.id)
+          .maybeSingle();
+
+        userProfile = profile;
+
+        console.log('[Fee Collection] profile:', {
+          id: userProfile?.id,
+          email: userProfile?.email,
+          role: userProfile?.role,
+          status: userProfile?.status,
+          institute_id: userProfile?.institute_id
+        });
+
+        if (profile?.institute_id) {
+          userInstituteId = Number(profile.institute_id);
+        } else if (profile?.email) {
+          const { data: inst } = await supabase
+            .from("institutes")
+            .select("id")
+            .eq("email", profile.email)
+            .maybeSingle();
+          if (inst?.id) {
+            userInstituteId = Number(inst.id);
+          }
         }
-      ]);
+      }
+
+      // 2. Format receipt, date, time and invoice
+      const receiptId = referenceNo.trim() ? referenceNo.trim() : `RCPT-${Math.floor(100000 + Math.random() * 900000)}`;
+      const invoiceId = selectedStudent.invoiceNo && selectedStudent.invoiceNo !== "-" ? selectedStudent.invoiceNo : `INV-${Math.floor(100000 + Math.random() * 900000)}`;
+      const currentTime = new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+
+      // 3. Construct payload using EXACT public.fee_collections database columns
+      const insertPayload: Record<string, any> = {
+        receipt: receiptId,
+        name: selectedStudent.name,
+        student_id: selectedStudent.admissionNo || selectedStudent.id,
+        course: selectedStudent.course || "General",
+        batch: selectedStudent.batch || "2024-2026",
+        invoice: invoiceId,
+        mode: paymentMode,
+        amount: parseFloat(amountReceived),
+        date: paymentDate,
+        time: currentTime,
+        status: "Received"
+      };
+
+      if (userInstituteId !== null) {
+        insertPayload.institute_id = userInstituteId;
+      }
+
+      console.log('[Fee Collection] insert context:', {
+        receipt: insertPayload.receipt,
+        institute_id: insertPayload.institute_id,
+        role: userProfile?.role,
+        status: userProfile?.status
+      });
+
+      const { error } = await supabase.from("fee_collections").insert([insertPayload]);
 
       if (error) {
-        console.error("Error inserting fee collection:", error);
-        alert("Failed to collect fee: " + error.message);
+        console.error("Error inserting fee collection:", {
+          message: error?.message,
+          code: error?.code,
+          details: error?.details,
+          hint: error?.hint,
+        });
+        alert("Failed to collect fee: " + (error?.message || "Unknown error"));
         return;
       }
 
       router.push("/institution-owner/fee-collection");
-    } catch (err) {
-      console.error(err);
-      alert("Unexpected error occurred while collecting fee.");
+    } catch (err: any) {
+      console.error("Collect fee exception:", err);
+      alert("Unexpected error occurred while collecting fee: " + (err?.message || err));
     }
   };
 

@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { supabase } from "@/lib/supabase";
+import KPICard from "@/components/dashboard/KPICard";
 
 export interface CourseItem {
   id: number;
@@ -394,62 +395,37 @@ export default function CoursesPage() {
 
         {/* 5 KPI Cards Row */}
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 flex-shrink-0">
-          {/* Card 1: Total Courses */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 flex-shrink-0">
-              <BookOpen className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{totalCount}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Total Courses</span>
-            </div>
-          </div>
-
-          {/* Card 2: Active Courses */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0">
-              <GraduationCap className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{activeCount}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">
-                Active Courses <span className="text-emerald-600 font-bold ml-1">▲ {activePercent}%</span>
-              </span>
-            </div>
-          </div>
-
-          {/* Card 3: Total Enrollments */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-blue-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 flex-shrink-0">
-              <Users className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{totalEnrollments.toLocaleString()}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Total Enrollments</span>
-            </div>
-          </div>
-
-          {/* Card 4: Total Revenue */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center border border-indigo-100/60 flex-shrink-0">
-              <DollarSign className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">₹{(totalRevenue / 10000000).toFixed(2)}Cr</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Total Revenue</span>
-            </div>
-          </div>
-
-          {/* Card 5: Avg. Course Fee */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-orange-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center border border-orange-100/60 flex-shrink-0">
-              <DollarSign className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">₹{avgFee.toLocaleString()}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Avg. Course Fee</span>
-            </div>
-          </div>
+          <KPICard
+            label="Total Courses"
+            value={totalCount}
+            icon={BookOpen}
+            variant="purple"
+          />
+          <KPICard
+            label="Active Courses"
+            value={activeCount}
+            subtext={`▲ ${activePercent}% active`}
+            icon={GraduationCap}
+            variant="emerald"
+          />
+          <KPICard
+            label="Total Enrollments"
+            value={totalEnrollments.toLocaleString()}
+            icon={Users}
+            variant="blue"
+          />
+          <KPICard
+            label="Total Revenue"
+            value={`₹${(totalRevenue / 10000000).toFixed(2)}Cr`}
+            icon={DollarSign}
+            variant="indigo"
+          />
+          <KPICard
+            label="Avg. Course Fee"
+            value={`₹${avgFee.toLocaleString()}`}
+            icon={DollarSign}
+            variant="orange"
+          />
         </div>
 
         {/* Search Toolbar */}

@@ -11,7 +11,7 @@ export interface CreateInstituteInput {
   ownerEmail: string;
   ownerPassword?: string;
   plan: string;
-  status: string;
+  status?: string;
   phone?: string;
   website?: string;
   address?: string;
@@ -19,6 +19,7 @@ export interface CreateInstituteInput {
   state?: string;
   city?: string;
   pincode?: string;
+  effectiveDate?: string;
 }
 
 export interface CreateInstituteResult {
@@ -102,16 +103,12 @@ export async function createInstituteWithOwnerAction(
       };
     }
 
-    // Format address
-    const addressLines = [
-      input.address?.trim(),
-      [input.city, input.state].filter(Boolean).join(", "),
-      input.pincode?.trim() ? `PIN: ${input.pincode.trim()}` : "",
-      input.country,
-    ].filter(Boolean);
-    const formattedAddress = addressLines.length > 0 ? addressLines.join("\n") : null;
+    // Automatic status determination based on activation / effective date
+    const todayStr = new Date().toISOString().split("T")[0];
+    const effectiveDateStr = input.effectiveDate?.trim() || todayStr;
+    const computedStatus = effectiveDateStr <= todayStr ? "Active" : "Inactive";
 
-    // Step A: Insert into public.institutes
+    // Step A: Insert into public.institutes with dedicated structured columns
     const { data: instData, error: instErr } = await admin
       .from("institutes")
       .insert([
@@ -120,10 +117,16 @@ export async function createInstituteWithOwnerAction(
           code: cleanCode,
           contact_person: cleanOwnerName,
           plan_name: input.plan || "Standard",
-          status: input.status || "Active",
+          status: computedStatus,
           email: cleanOwnerEmail,
           phone: cleanPhone,
-          address: formattedAddress,
+          address: input.address?.trim() || null,
+          website: input.website?.trim() || null,
+          country: input.country?.trim() || null,
+          state: input.state?.trim() || null,
+          city: input.city?.trim() || null,
+          pincode: input.pincode?.trim() || null,
+          effective_date: effectiveDateStr,
         },
       ])
       .select()
@@ -170,6 +173,7 @@ export async function createInstituteWithOwnerAction(
         phone: cleanPhone,
         role: "Institute Owner", // Canonical DB role value
         status: "Active",
+        institute_id: createdInstituteId,
       },
       { onConflict: "id" }
     );

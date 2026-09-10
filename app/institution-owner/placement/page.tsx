@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { supabase } from "@/lib/supabase";
+import KPICard from "@/components/dashboard/KPICard";
 
 export interface PlacementDriveItem {
   id: number;
@@ -273,60 +274,42 @@ export default function PlacementPage() {
 
         {/* KPI Cards */}
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 flex-shrink-0 text-left">
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 flex-shrink-0">
-              <Briefcase className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{totalDrives}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Total Drives</span>
-            </div>
-          </div>
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0">
-              <ClipboardCheck className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{activeCount}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Active Drives</span>
-            </div>
-          </div>
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-blue-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 flex-shrink-0">
-              <Building className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{companiesCount}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Companies</span>
-            </div>
-          </div>
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-amber-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100/60 flex-shrink-0">
-              <Users className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{totalEligible.toLocaleString()}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Eligible Students</span>
-            </div>
-          </div>
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-pink-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-pink-50 text-pink-600 flex items-center justify-center border border-pink-100/60 flex-shrink-0">
-              <UserCheck className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{totalPlaced}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Students Placed</span>
-            </div>
-          </div>
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-indigo-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center border border-indigo-100/60 flex-shrink-0">
-              <Percent className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{placementRate}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Placement Rate</span>
-            </div>
-          </div>
+          <KPICard
+            label="Total Drives"
+            value={totalDrives}
+            icon={Briefcase}
+            variant="purple"
+          />
+          <KPICard
+            label="Active Drives"
+            value={activeCount}
+            icon={ClipboardCheck}
+            variant="emerald"
+          />
+          <KPICard
+            label="Companies"
+            value={companiesCount}
+            icon={Building}
+            variant="blue"
+          />
+          <KPICard
+            label="Eligible Students"
+            value={totalEligible.toLocaleString()}
+            icon={Users}
+            variant="amber"
+          />
+          <KPICard
+            label="Students Placed"
+            value={totalPlaced}
+            icon={UserCheck}
+            variant="pink"
+          />
+          <KPICard
+            label="Placement Rate"
+            value={placementRate}
+            icon={Percent}
+            variant="indigo"
+          />
         </div>
 
         {/* Filter Card */}

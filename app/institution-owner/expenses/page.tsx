@@ -35,6 +35,7 @@ import {
   ResponsiveContainer
 } from "recharts";
 import { supabase } from "@/lib/supabase";
+import KPICard from "@/components/dashboard/KPICard";
 
 export interface ExpenseItem {
   id: string;
@@ -284,61 +285,37 @@ export default function ExpensesPage() {
         </div>
 
         {/* 5 KPI Cards Row */}
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 flex-shrink-0 w-full text-left">
-          {/* Card 1: Total Expenses */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-indigo-300 hover:shadow-md min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center border border-indigo-100/60 flex-shrink-0">
-              <Wallet className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left min-w-0">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">₹{totalExpenses.toLocaleString()}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block truncate">Total Expenses</span>
-            </div>
-          </div>
-
-          {/* Card 2: Approved Amount */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0">
-              <CheckCircle className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left min-w-0">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">₹{approvedAmount.toLocaleString()}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block truncate">Approved Amount</span>
-            </div>
-          </div>
-
-          {/* Card 3: Pending Approval */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-amber-300 hover:shadow-md min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100/60 flex-shrink-0">
-              <Clock className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left min-w-0">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">₹{pendingApprovalAmount.toLocaleString()}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block truncate">Pending Approval</span>
-            </div>
-          </div>
-
-          {/* Card 4: Overdue Amount */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-rose-300 hover:shadow-md min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center border border-rose-100/60 flex-shrink-0">
-              <Info className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left min-w-0">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">₹{overdueAmount.toLocaleString()}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block truncate">Overdue Amount</span>
-            </div>
-          </div>
-
-          {/* Card 5: This Month */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-blue-300 hover:shadow-md min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 flex-shrink-0">
-              <FileCheck className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left min-w-0">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">₹{thisMonthAmount.toLocaleString()}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block truncate">This Month</span>
-            </div>
-          </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 flex-shrink-0 w-full text-left">
+          <KPICard
+            label="Total Expenses"
+            value={`₹${totalExpenses.toLocaleString()}`}
+            icon={Wallet}
+            variant="purple"
+          />
+          <KPICard
+            label="Approved Amount"
+            value={`₹${approvedAmount.toLocaleString()}`}
+            icon={CheckCircle}
+            variant="emerald"
+          />
+          <KPICard
+            label="Pending Approval"
+            value={`₹${pendingApprovalAmount.toLocaleString()}`}
+            icon={Clock}
+            variant="amber"
+          />
+          <KPICard
+            label="Overdue Amount"
+            value={`₹${overdueAmount.toLocaleString()}`}
+            icon={Info}
+            variant="rose"
+          />
+          <KPICard
+            label="This Month"
+            value={`₹${thisMonthAmount.toLocaleString()}`}
+            icon={FileCheck}
+            variant="blue"
+          />
         </div>
 
         {/* Analytics Cards Grid */}

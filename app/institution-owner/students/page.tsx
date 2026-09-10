@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { supabase } from "@/lib/supabase";
+import KPICard from "@/components/dashboard/KPICard";
 
 export default function StudentsPage() {
   const [students, setStudents] = useState<any[]>([]);
@@ -169,7 +170,15 @@ export default function StudentsPage() {
   const fetchStudents = async () => {
     try {
       setLoading(true);
-      const { data, error } = await supabase.from("students").select("*").order("id", { ascending: false });
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return;
+      const { data: profile } = await supabase.from("users").select("institute_id").eq("id", user.id).maybeSingle();
+      const userInstituteId = profile?.institute_id;
+      if (!userInstituteId) {
+        setStudents([]);
+        return;
+      }
+      const { data, error } = await supabase.from("students").select("*").eq("institute_id", userInstituteId).order("id", { ascending: false });
       if (data && data.length > 0) {
         const mapped = data.map((item: any) => ({
           id: item.id,
@@ -574,60 +583,36 @@ export default function StudentsPage() {
 
         {/* 5 KPI Cards Row */}
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 flex-shrink-0">
-          {/* Card 1: Total Students */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md text-left">
-            <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 flex-shrink-0">
-              <GraduationCap className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{totalStudentsCount.toLocaleString()}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Total Students</span>
-            </div>
-          </div>
-
-          {/* Card 2: Active Students */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md text-left">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0">
-              <UserCheck className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{activeStudentsCount.toLocaleString()}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Active Students</span>
-            </div>
-          </div>
-
-          {/* Card 3: New This Month */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-blue-300 hover:shadow-md text-left">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 flex-shrink-0">
-              <UserPlus className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{newThisMonthCount.toLocaleString()}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">New This Month</span>
-            </div>
-          </div>
-
-          {/* Card 4: Total Enrolled */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md text-left">
-            <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-650 flex items-center justify-center border border-indigo-100/60 flex-shrink-0">
-              <Layers className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{totalEnrolledCount.toLocaleString()}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Total Enrolled</span>
-            </div>
-          </div>
-
-          {/* Card 5: Placed / Completed */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-orange-300 hover:shadow-md text-left">
-            <div className="w-10 h-10 rounded-xl bg-pink-50 text-pink-600 flex items-center justify-center border border-pink-100/60 flex-shrink-0">
-              <ClipboardCheck className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{placedCompletedCount.toLocaleString()}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Placed / Completed</span>
-            </div>
-          </div>
+          <KPICard
+            label="Total Students"
+            value={totalStudentsCount.toLocaleString()}
+            icon={GraduationCap}
+            variant="purple"
+          />
+          <KPICard
+            label="Active Students"
+            value={activeStudentsCount.toLocaleString()}
+            icon={UserCheck}
+            variant="emerald"
+          />
+          <KPICard
+            label="New This Month"
+            value={newThisMonthCount.toLocaleString()}
+            icon={UserPlus}
+            variant="blue"
+          />
+          <KPICard
+            label="Total Enrolled"
+            value={totalEnrolledCount.toLocaleString()}
+            icon={Layers}
+            variant="indigo"
+          />
+          <KPICard
+            label="Placed / Completed"
+            value={placedCompletedCount.toLocaleString()}
+            icon={ClipboardCheck}
+            variant="pink"
+          />
         </div>
 
         {/* Search & Filter Toolbar */}

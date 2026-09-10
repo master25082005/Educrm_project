@@ -26,6 +26,7 @@ import {
 import { cn } from "@/lib/utils/cn";
 import { formatINR } from "@/lib/utils/formatCurrency";
 import { supabase } from "@/lib/supabase";
+import KPICard from "@/components/dashboard/KPICard";
 
 export interface BatchItem {
   id: number;
@@ -88,10 +89,18 @@ export default function BatchesPage() {
   const fetchBatches = async () => {
     try {
       setLoading(true);
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return;
+      const { data: profile } = await supabase.from("users").select("institute_id").eq("id", user.id).maybeSingle();
+      const userInstituteId = profile?.institute_id;
+      if (!userInstituteId) {
+        setBatches([]);
+        return;
+      }
       
       const [batchesRes, feeRes] = await Promise.all([
-        supabase.from("batches").select("*").order("id", { ascending: false }),
-        supabase.from("fee_collections").select("*")
+        supabase.from("batches").select("*").eq("institute_id", userInstituteId).order("id", { ascending: false }),
+        supabase.from("fee_collections").select("*").eq("institute_id", userInstituteId)
       ]);
 
       if (batchesRes.data && batchesRes.data.length > 0) {
@@ -455,60 +464,36 @@ export default function BatchesPage() {
 
         {/* 5 KPI Cards Row */}
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 flex-shrink-0">
-          {/* Card 1: Total Batches */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 flex-shrink-0">
-              <Layers className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{totalCount}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Total Batches</span>
-            </div>
-          </div>
-
-          {/* Card 2: Active Batches */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0">
-              <Layers className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{activeCount}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Active Batches</span>
-            </div>
-          </div>
-
-          {/* Card 3: Total Students */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-blue-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 flex-shrink-0">
-              <Users className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{totalStudents.toLocaleString()}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Total Students</span>
-            </div>
-          </div>
-
-          {/* Card 4: Total Revenue */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-650 flex items-center justify-center border border-indigo-100/60 flex-shrink-0">
-              <TrendingUp className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{formatINR(totalRevenueVal)}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Total Revenue</span>
-            </div>
-          </div>
-
-          {/* Card 5: Upcoming Batches */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-orange-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center border border-orange-100/60 flex-shrink-0">
-              <Calendar className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{upcomingCount}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Upcoming Batches</span>
-            </div>
-          </div>
+          <KPICard
+            label="Total Batches"
+            value={totalCount}
+            icon={Layers}
+            variant="purple"
+          />
+          <KPICard
+            label="Active Batches"
+            value={activeCount}
+            icon={Layers}
+            variant="emerald"
+          />
+          <KPICard
+            label="Total Students"
+            value={totalStudents.toLocaleString()}
+            icon={Users}
+            variant="blue"
+          />
+          <KPICard
+            label="Total Revenue"
+            value={formatINR(totalRevenueVal)}
+            icon={TrendingUp}
+            variant="indigo"
+          />
+          <KPICard
+            label="Upcoming Batches"
+            value={upcomingCount}
+            icon={Calendar}
+            variant="orange"
+          />
         </div>
 
         {/* Search Toolbar */}

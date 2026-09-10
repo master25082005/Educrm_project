@@ -144,17 +144,35 @@ export default function CreateInstituteAdminPage() {
     if (!validate()) return;
 
     try {
-      const { error } = await supabase.from("users").insert([
-        {
-          name: fullName,
-          email: email,
-          phone: mobileNumber,
-          role: "Institute Admin",
-          department: "Administration",
-          branch: selectedBranches.join(", "),
-          status: status ? "Active" : "Inactive"
+      // 1. Fetch authenticated user profile to obtain creator's institute_id
+      const { data: { user } } = await supabase.auth.getUser();
+      let userInstituteId: number | null = null;
+      if (user) {
+        const { data: profile } = await supabase
+          .from("users")
+          .select("institute_id")
+          .eq("id", user.id)
+          .maybeSingle();
+        if (profile?.institute_id) {
+          userInstituteId = profile.institute_id;
         }
-      ]);
+      }
+
+      const insertPayload: Record<string, any> = {
+        name: fullName,
+        email: email,
+        phone: mobileNumber,
+        role: "Institute Admin",
+        department: "Administration",
+        branch: selectedBranches.join(", "),
+        status: status ? "Active" : "Inactive"
+      };
+
+      if (userInstituteId) {
+        insertPayload.institute_id = userInstituteId;
+      }
+
+      const { error } = await supabase.from("users").insert([insertPayload]);
 
       if (error) {
         console.error("Error creating admin user:", error);

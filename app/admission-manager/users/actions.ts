@@ -135,6 +135,7 @@ export async function createTelecallerUserAction(
         avatar: input.avatarUrl || null,
         created_by_id: amUser.id,
         reporting_to_id: amUser.id,
+        institute_id: amUser.institute_id || null,
       },
       { onConflict: "id" }
     );

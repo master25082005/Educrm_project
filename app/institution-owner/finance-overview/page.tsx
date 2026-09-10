@@ -27,6 +27,7 @@ import {
   ResponsiveContainer
 } from "recharts";
 import { supabase } from "@/lib/supabase";
+import KPICard from "@/components/dashboard/KPICard";
 
 export interface FeeCollectionRecord {
   id: number | string;
@@ -520,89 +521,48 @@ export default function FinanceOverviewPage() {
 
       {/* Metrics cards row (6 cards) */}
       <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3 w-full text-left">
-        {/* Card 1: Total Revenue */}
-        <div className="bg-white border border-slate-200/60 rounded-2xl p-3 shadow-sm flex items-center gap-2.5 hover:shadow-md transition-all duration-200 min-w-0 min-h-[72px] h-auto">
-          <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold text-[16px] shrink-0">
-            ₹
-          </div>
-          <div className="flex flex-col min-w-0 leading-tight">
-            <span className="text-[12px] font-bold text-slate-400 truncate">Total Revenue</span>
-            <span className="text-[14px] font-black text-slate-800 leading-none mt-0.5">₹{totalRevenue.toLocaleString()}</span>
-            <span className="text-[10px] text-slate-400 font-medium mt-0.5 leading-none">
-              In selected period
-            </span>
-          </div>
-        </div>
-
-        {/* Card 2: Total Collections */}
-        <div className="bg-white border border-slate-200/60 rounded-2xl p-3 shadow-sm flex items-center gap-2.5 hover:shadow-md transition-all duration-200 min-w-0 min-h-[72px] h-auto">
-          <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-            <Wallet className="w-4.5 h-4.5 stroke-[2.5]" />
-          </div>
-          <div className="flex flex-col min-w-0 leading-tight">
-            <span className="text-[12px] font-bold text-slate-400 truncate">Total Collections</span>
-            <span className="text-[14px] font-black text-slate-800 leading-none mt-0.5">₹{totalCollections.toLocaleString()}</span>
-            <span className="text-[10px] text-slate-400 font-medium mt-0.5 leading-none">
-              In selected period
-            </span>
-          </div>
-        </div>
-
-        {/* Card 3: Total Expenses */}
-        <div className="bg-white border border-slate-200/60 rounded-2xl p-3 shadow-sm flex items-center gap-2.5 hover:shadow-md transition-all duration-200 min-w-0 min-h-[72px] h-auto">
-          <div className="w-9 h-9 rounded-xl bg-red-50 text-red-500 flex items-center justify-center shrink-0">
-            <TrendingDown className="w-4.5 h-4.5 text-red-500 stroke-[2.5]" />
-          </div>
-          <div className="flex flex-col min-w-0 leading-tight">
-            <span className="text-[12px] font-bold text-slate-400 truncate">Total Expenses</span>
-            <span className="text-[14px] font-black text-slate-800 leading-none mt-0.5">₹{totalExpenses.toLocaleString()}</span>
-            <span className="text-[10px] text-slate-400 font-medium mt-0.5 leading-none">
-              In selected period
-            </span>
-          </div>
-        </div>
-
-        {/* Card 4: Net Income */}
-        <div className="bg-white border border-slate-200/60 rounded-2xl p-3 shadow-sm flex items-center gap-2.5 hover:shadow-md transition-all duration-200 min-w-0 min-h-[72px] h-auto">
-          <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-            <TrendingUp className="w-4.5 h-4.5 stroke-[2.5]" />
-          </div>
-          <div className="flex flex-col min-w-0 leading-tight">
-            <span className="text-[12px] font-bold text-slate-400 truncate">Net Income</span>
-            <span className="text-[14px] font-black text-slate-800 leading-none mt-0.5">₹{netIncome.toLocaleString()}</span>
-            <span className="text-[10px] text-slate-400 font-medium mt-0.5 leading-none">
-              Revenue - Expenses
-            </span>
-          </div>
-        </div>
-
-        {/* Card 5: Outstanding Amount */}
-        <div className="bg-white border border-slate-200/60 rounded-2xl p-3 shadow-sm flex items-center gap-2.5 hover:shadow-md transition-all duration-200 min-w-0 min-h-[72px] h-auto">
-          <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
-            <Users className="w-4.5 h-4.5 stroke-[2.5]" />
-          </div>
-          <div className="flex flex-col min-w-0 leading-tight">
-            <span className="text-[12px] font-bold text-slate-400 truncate">Outstanding Amount</span>
-            <span className="text-[14px] font-black text-slate-800 leading-none mt-0.5">₹{totalOutstanding.toLocaleString()}</span>
-            <span className="text-[10px] text-slate-400 font-medium mt-0.5 leading-none">
-              Pending dues
-            </span>
-          </div>
-        </div>
-
-        {/* Card 6: Collection Rate */}
-        <div className="bg-white border border-slate-200/60 rounded-2xl p-3 shadow-sm flex items-center gap-2.5 hover:shadow-md transition-all duration-200 min-w-0 min-h-[72px] h-auto">
-          <div className="w-9 h-9 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0">
-            <Building className="w-4.5 h-4.5 stroke-[2.5]" />
-          </div>
-          <div className="flex flex-col min-w-0 leading-tight">
-            <span className="text-[12px] font-bold text-slate-400 truncate">Collection Rate</span>
-            <span className="text-[14px] font-black text-slate-800 leading-none mt-0.5">{collectionRate}%</span>
-            <span className="text-[10px] text-slate-400 font-medium mt-0.5 leading-none">
-              Overall rate
-            </span>
-          </div>
-        </div>
+        <KPICard
+          label="Total Revenue"
+          value={`₹${totalRevenue.toLocaleString()}`}
+          subtext="In selected period"
+          icon="IndianRupee"
+          variant="blue"
+        />
+        <KPICard
+          label="Total Collections"
+          value={`₹${totalCollections.toLocaleString()}`}
+          subtext="In selected period"
+          icon={Wallet}
+          variant="emerald"
+        />
+        <KPICard
+          label="Total Expenses"
+          value={`₹${totalExpenses.toLocaleString()}`}
+          subtext="In selected period"
+          icon={TrendingDown}
+          variant="rose"
+        />
+        <KPICard
+          label="Net Income"
+          value={`₹${netIncome.toLocaleString()}`}
+          subtext="Revenue - Expenses"
+          icon={TrendingUp}
+          variant="emerald"
+        />
+        <KPICard
+          label="Outstanding Amount"
+          value={`₹${totalOutstanding.toLocaleString()}`}
+          subtext="Pending dues"
+          icon={Users}
+          variant="amber"
+        />
+        <KPICard
+          label="Collection Rate"
+          value={`${collectionRate}%`}
+          subtext="Overall rate"
+          icon={Building}
+          variant="purple"
+        />
       </div>
 
       {/* First Content Row */}

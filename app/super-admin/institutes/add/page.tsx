@@ -128,10 +128,6 @@ const PLAN_OPTIONS = [
   { value: "Premium",    label: "Premium" },
   { value: "Enterprise", label: "Enterprise" },
 ];
-const STATUS_OPTIONS = [
-  { value: "Active",   label: "Active" },
-  { value: "Inactive", label: "Inactive" },
-];
 
 // ─── Shared input class (matching Add Admission page) ─────────────────────────
 const INPUT_CLS =
@@ -232,7 +228,6 @@ export default function AddInstitutePage() {
   const [code,          setCode]          = useState("");
   const [contactPerson, setContactPerson] = useState(""); // Institute Owner Name
   const [plan,          setPlan]          = useState("");
-  const [status,        setStatus]        = useState("");
 
   // ── Step 2 fields ──────────────────────────────────────────────────────────
   const [email,        setEmail]        = useState(""); // Institute Owner Email
@@ -280,7 +275,6 @@ export default function AddInstitutePage() {
     if (!code.trim())          e.code          = "Institute code is required.";
     if (!contactPerson.trim()) e.contactPerson = "Institute Owner name is required.";
     if (!plan)                 e.plan          = "Please select a plan.";
-    if (!status)               e.status        = "Please select a status.";
     setErrors(p => ({ ...p, ...e }));
     return Object.keys(e).length === 0;
   };
@@ -339,7 +333,6 @@ export default function AddInstitutePage() {
         ownerEmail: email,
         ownerPassword: password,
         plan,
-        status,
         phone,
         website,
         address,
@@ -372,7 +365,7 @@ export default function AddInstitutePage() {
   };
 
   // ── Step 1 silent check (for progress bar completed state) ─────────────────
-  const step1Done = !!name.trim() && !!code.trim() && !!contactPerson.trim() && !!plan && !!status;
+  const step1Done = !!name.trim() && !!code.trim() && !!contactPerson.trim() && !!plan;
   const step2Done = !!country && !!state && !!city && !!pincode.trim();
   const step3Done = true;
 
@@ -489,12 +482,6 @@ export default function AddInstitutePage() {
                     placeholder="Select plan" options={PLAN_OPTIONS}
                     icon={<CreditCard className="w-3.5 h-3.5" />}
                     error={errors.plan} />
-                </Field>
-
-                <Field label="Status" required error={errors.status}>
-                  <EduSelect value={status} onChange={v => { setStatus(v); clearErr("status"); }}
-                    placeholder="Select status" options={STATUS_OPTIONS}
-                    error={errors.status} />
                 </Field>
               </div>
 
@@ -725,11 +712,7 @@ export default function AddInstitutePage() {
                     <ReviewRow label="Institute Code"  value={code} />
                     <ReviewRow label="Owner Name"      value={contactPerson} />
                     <ReviewRow label="Plan"            value={plan} />
-                    <ReviewRow label="Status"          value={
-                      status ? (
-                        <span className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold border ${status === "Active" ? "bg-emerald-50 text-emerald-700 border-emerald-100" : "bg-red-50 text-red-700 border-red-100"}`}>{status}</span>
-                      ) : null
-                    } />
+                    <ReviewRow label="Status"          value={<span className="px-2 py-0.5 rounded-[4px] text-[10px] font-bold border bg-emerald-50 text-emerald-700 border-emerald-100">Auto-Active</span>} />
                     <ReviewRow label="Created On"      value={<span className="text-slate-400 font-normal italic">Automatically generated</span>} />
                   </div>
                 </div>

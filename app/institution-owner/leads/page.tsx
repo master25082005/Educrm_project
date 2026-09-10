@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { supabase } from "@/lib/supabase";
+import KPICard from "@/components/dashboard/KPICard";
 
 export interface LeadItem {
   id: number;
@@ -80,7 +81,15 @@ export default function LeadsPage() {
   const fetchLeads = async () => {
     try {
       setLoading(true);
-      const { data, error } = await supabase.from("leads").select("*").order("id", { ascending: false });
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return;
+      const { data: profile } = await supabase.from("users").select("institute_id").eq("id", user.id).maybeSingle();
+      const userInstituteId = profile?.institute_id;
+      if (!userInstituteId) {
+        setLeads([]);
+        return;
+      }
+      const { data, error } = await supabase.from("leads").select("*").eq("institute_id", userInstituteId).order("id", { ascending: false });
       if (error) {
         console.error("Supabase error fetching leads:", error);
         setLeads([]);
@@ -394,71 +403,41 @@ export default function LeadsPage() {
 
         {/* 5 KPI Cards Row */}
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 flex-shrink-0">
-          {/* Card 1: Total Leads */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 flex-shrink-0">
-              <Users className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{totalCount.toLocaleString()}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Total Leads</span>
-              <span className="text-[9.5px] text-slate-400 font-bold block mt-0.5">All time</span>
-            </div>
-          </div>
-
-          {/* Card 2: New Leads */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-blue-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 flex-shrink-0">
-              <Sparkles className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{newCount}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">New Leads</span>
-              <span className="text-[9.5px] text-blue-600 font-bold block mt-0.5">This Month</span>
-            </div>
-          </div>
-
-          {/* Card 3: Contacted */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0">
-              <Phone className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{contactedCount}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Contacted</span>
-              <span className="text-[9.5px] text-emerald-600 font-bold block mt-0.5">
-                {(totalCount ? (contactedCount / totalCount) * 100 : 0).toFixed(1)}% of total
-              </span>
-            </div>
-          </div>
-
-          {/* Card 4: In Progress */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100/60 flex-shrink-0">
-              <Clock className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{inProgressCount}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">In Progress</span>
-              <span className="text-[9.5px] text-amber-600 font-bold block mt-0.5">
-                {(totalCount ? (inProgressCount / totalCount) * 100 : 0).toFixed(1)}% of total
-              </span>
-            </div>
-          </div>
-
-          {/* Card 5: Converted */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-orange-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center border border-rose-100/60 flex-shrink-0">
-              <CheckCircle className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{convertedCount}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Converted</span>
-              <span className="text-[9.5px] text-rose-600 font-bold block mt-0.5">
-                {(totalCount ? (convertedCount / totalCount) * 100 : 0).toFixed(1)}% of total
-              </span>
-            </div>
-          </div>
+          <KPICard
+            label="Total Leads"
+            value={totalCount.toLocaleString()}
+            subtext="All time"
+            icon={Users}
+            variant="purple"
+          />
+          <KPICard
+            label="New Leads"
+            value={newCount}
+            subtext="This Month"
+            icon={Sparkles}
+            variant="blue"
+          />
+          <KPICard
+            label="Contacted"
+            value={contactedCount}
+            subtext={`${(totalCount ? (contactedCount / totalCount) * 100 : 0).toFixed(1)}% of total`}
+            icon={Phone}
+            variant="emerald"
+          />
+          <KPICard
+            label="In Progress"
+            value={inProgressCount}
+            subtext={`${(totalCount ? (inProgressCount / totalCount) * 100 : 0).toFixed(1)}% of total`}
+            icon={Clock}
+            variant="amber"
+          />
+          <KPICard
+            label="Converted"
+            value={convertedCount}
+            subtext={`${(totalCount ? (convertedCount / totalCount) * 100 : 0).toFixed(1)}% of total`}
+            icon={CheckCircle}
+            variant="rose"
+          />
         </div>
 
         {/* Search Toolbar */}

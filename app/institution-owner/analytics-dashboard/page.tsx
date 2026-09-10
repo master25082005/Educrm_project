@@ -31,6 +31,7 @@ import {
   Legend,
   ResponsiveContainer
 } from "recharts";
+import KPICard from "@/components/dashboard/KPICard";
 import { supabase } from "@/lib/supabase";
 
 // Recharts point value label component
@@ -334,107 +335,48 @@ export default function AnalyticsDashboardPage() {
 
         {/* Row 1: KPI Metrics Cards (6 Columns) */}
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2.5 shrink-0 w-full select-none text-left">
-          {/* Card 1: Total Students */}
-          <div className="bg-white rounded-xl border border-slate-100 shadow-3xs p-3 hover:shadow-2xs transition-all duration-200 hover:border-[#613AF5]/60 min-w-0 overflow-hidden flex flex-col justify-between h-[80px]">
-            <div className="flex justify-between items-start gap-1">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="w-8 h-8 rounded-lg bg-indigo-50 text-[#613AF5] flex items-center justify-center shrink-0">
-                  <Building className="w-4 h-4" />
-                </span>
-                <div className="flex flex-col min-w-0 text-left">
-                  <span className="text-[9.5px] text-slate-450 font-bold uppercase tracking-wider truncate" title="Total Students">Total Students</span>
-                  <span className="text-[14px] font-black text-slate-800 leading-none mt-0.5">{totalStudentsCount.toLocaleString()}</span>
-                </div>
-              </div>
-            </div>
-            <span className="text-[10px] text-slate-400 font-medium font-sans block mt-1 leading-none">Real-time count</span>
-          </div>
-
-          {/* Card 2: Total Expenses */}
-          <div className="bg-white rounded-xl border border-slate-100 shadow-3xs p-3 hover:shadow-2xs transition-all duration-200 hover:border-rose-500/60 min-w-0 overflow-hidden flex flex-col justify-between h-[80px]">
-            <div className="flex justify-between items-start gap-1">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
-                  <IndianRupee className="w-4 h-4" />
-                </span>
-                <div className="flex flex-col min-w-0 text-left">
-                  <span className="text-[9.5px] text-slate-450 font-bold uppercase tracking-wider truncate" title="Total Expenses">Total Expenses</span>
-                  <span className="text-[14px] font-black text-slate-800 leading-none mt-0.5 font-mono">
-                    {totalExpensesAmount >= 100000 ? `₹${(totalExpensesAmount / 100000).toFixed(2)}L` : `₹${totalExpensesAmount.toLocaleString()}`}
-                  </span>
-                </div>
-              </div>
-            </div>
-            <span className="text-[10px] text-slate-400 font-medium font-sans block mt-1 leading-none">Total recorded</span>
-          </div>
-
-          {/* Card 3: Admissions */}
-          <div className="bg-white rounded-xl border border-slate-100 shadow-3xs p-3 hover:shadow-2xs transition-all duration-200 hover:border-blue-500/60 min-w-0 overflow-hidden flex flex-col justify-between h-[80px]">
-            <div className="flex justify-between items-start gap-1">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
-                  <Users className="w-4 h-4" />
-                </span>
-                <div className="flex flex-col min-w-0 text-left">
-                  <span className="text-[9.5px] text-slate-450 font-bold uppercase tracking-wider truncate" title="Admissions">Admissions</span>
-                  <span className="text-[14px] font-black text-slate-800 leading-none mt-0.5">{totalAdmissionsCount.toLocaleString()}</span>
-                </div>
-              </div>
-            </div>
-            <span className="text-[10px] text-slate-400 font-medium font-sans block mt-1 leading-none">Total admissions</span>
-          </div>
-
-          {/* Card 4: Fee Collections */}
-          <div className="bg-white rounded-xl border border-slate-100 shadow-3xs p-3 hover:shadow-2xs transition-all duration-200 hover:border-[#4F83FF]/60 min-w-0 overflow-hidden flex flex-col justify-between h-[80px]">
-            <div className="flex justify-between items-start gap-1">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="w-8 h-8 rounded-lg bg-indigo-50 text-[#4F83FF] flex items-center justify-center shrink-0">
-                  <BarChart3 className="w-4 h-4" />
-                </span>
-                <div className="flex flex-col min-w-0 text-left">
-                  <span className="text-[9.5px] text-slate-450 font-bold uppercase tracking-wider truncate" title="Fee Collections">Fee Collections</span>
-                  <span className="text-[14px] font-black text-slate-800 leading-none mt-0.5 font-mono">
-                    {totalFeeCollections >= 100000 ? `₹${(totalFeeCollections / 100000).toFixed(2)}L` : `₹${totalFeeCollections.toLocaleString()}`}
-                  </span>
-                </div>
-              </div>
-            </div>
-            <span className="text-[10px] text-slate-400 font-medium font-sans block mt-1 leading-none">Total collected</span>
-          </div>
-
-          {/* Card 5: Net Income */}
-          <div className="bg-white rounded-xl border border-slate-100 shadow-3xs p-3 hover:shadow-2xs transition-all duration-200 hover:border-emerald-500/60 min-w-0 overflow-hidden flex flex-col justify-between h-[80px]">
-            <div className="flex justify-between items-start gap-1">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-                  <Target className="w-4 h-4" />
-                </span>
-                <div className="flex flex-col min-w-0 text-left">
-                  <span className="text-[9.5px] text-slate-450 font-bold uppercase tracking-wider truncate" title="Net Income">Net Income</span>
-                  <span className="text-[14px] font-black text-slate-800 leading-none mt-0.5 font-mono">
-                    {Math.abs(netIncome) >= 100000 ? `₹${(netIncome / 100000).toFixed(2)}L` : `₹${netIncome.toLocaleString()}`}
-                  </span>
-                </div>
-              </div>
-            </div>
-            <span className="text-[10px] text-slate-400 font-medium font-sans block mt-1 leading-none">Revenue - Expenses</span>
-          </div>
-
-          {/* Card 6: Conversion Rate */}
-          <div className="bg-white rounded-xl border border-slate-100 shadow-3xs p-3 hover:shadow-2xs transition-all duration-200 hover:border-teal-500/60 min-w-0 overflow-hidden flex flex-col justify-between h-[80px]">
-            <div className="flex justify-between items-start gap-1">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="w-8 h-8 rounded-lg bg-teal-50 text-teal-600 flex items-center justify-center shrink-0">
-                  <BookOpen className="w-4 h-4" />
-                </span>
-                <div className="flex flex-col min-w-0 text-left">
-                  <span className="text-[9.5px] text-slate-450 font-bold uppercase tracking-wider truncate" title="Conversion Rate">Conversion Rate</span>
-                  <span className="text-[14px] font-black text-slate-800 leading-none mt-0.5">{conversionRate}</span>
-                </div>
-              </div>
-            </div>
-            <span className="text-[10px] text-slate-400 font-medium font-sans block mt-1 leading-none">Admissions / Leads</span>
-          </div>
+          <KPICard
+            label="Total Students"
+            value={totalStudentsCount.toLocaleString()}
+            subtext="Real-time count"
+            icon={Building}
+            variant="purple"
+          />
+          <KPICard
+            label="Total Expenses"
+            value={totalExpensesAmount >= 100000 ? `₹${(totalExpensesAmount / 100000).toFixed(2)}L` : `₹${totalExpensesAmount.toLocaleString()}`}
+            subtext="Total recorded"
+            icon={IndianRupee}
+            variant="rose"
+          />
+          <KPICard
+            label="Admissions"
+            value={totalAdmissionsCount.toLocaleString()}
+            subtext="Total admissions"
+            icon={Users}
+            variant="blue"
+          />
+          <KPICard
+            label="Fee Collections"
+            value={totalFeeCollections >= 100000 ? `₹${(totalFeeCollections / 100000).toFixed(2)}L` : `₹${totalFeeCollections.toLocaleString()}`}
+            subtext="Total collected"
+            icon={BarChart3}
+            variant="indigo"
+          />
+          <KPICard
+            label="Net Income"
+            value={Math.abs(netIncome) >= 100000 ? `₹${(netIncome / 100000).toFixed(2)}L` : `₹${netIncome.toLocaleString()}`}
+            subtext="Revenue - Expenses"
+            icon={Target}
+            variant="emerald"
+          />
+          <KPICard
+            label="Conversion Rate"
+            value={conversionRate}
+            subtext="Admissions / Leads"
+            icon={BookOpen}
+            variant="teal"
+          />
         </div>
 
         {/* Shuffled Charts Grid (Unified 3 Columns) */}

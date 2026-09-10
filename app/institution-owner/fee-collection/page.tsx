@@ -23,7 +23,9 @@ import {
   FileCheck,
   RefreshCw,
   Loader2,
-  AlertCircle
+  AlertCircle,
+  Eye,
+  X
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import {
@@ -39,6 +41,7 @@ import {
   Tooltip
 } from "recharts";
 import { supabase } from "@/lib/supabase";
+import KPICard from "@/components/dashboard/KPICard";
 
 export interface TransactionItem {
   id?: number | string;
@@ -94,6 +97,9 @@ export default function FeeCollectionPage() {
   const filterOptions = ["Today", "Yesterday", "This Week", "This Month", "This Year", "All Time", "Custom Range"];
   const [filterDropdownOpen, setFilterDropdownOpen] = useState(false);
 
+  const [isViewModalOpen, setIsViewModalOpen] = useState(false);
+  const [selectedViewTransaction, setSelectedViewTransaction] = useState<TransactionItem | null>(null);
+
   useEffect(() => {
     setCurrentPage(1);
   }, [selectedStatusTab, searchQuery, selectedBranch, selectedCourse, selectedBatch, selectedPaymentMode, selectedFilter]);
@@ -103,155 +109,59 @@ export default function FeeCollectionPage() {
       setLoading(true);
       setErrorMessage(null);
 
-      const [feeRes, stdRes, invRes] = await Promise.all([
-        supabase.from("fee_collections").select("*").order("created_at", { ascending: false }),
-        supabase.from("students").select("*").order("id", { ascending: false }),
-        supabase.from("invoices").select("*").order("created_at", { ascending: false })
-      ]);
+      // Query real fee_collections table from Supabase
+      let { data, error } = await supabase
+        .from("fee_collections")
+        .select("*")
+        .order("created_at", { ascending: false });
 
-      if (feeRes.error) {
-        console.error("Fee collections query failed:", {
-          message: feeRes.error?.message,
-          code: feeRes.error?.code,
-          details: feeRes.error?.details,
-          hint: feeRes.error?.hint,
+      // Fallback ordering if created_at column is missing
+      if (error && (error.code === "42703" || error.message?.includes("created_at"))) {
+        const retry = await supabase
+          .from("fee_collections")
+          .select("*")
+          .order("receipt", { ascending: false });
+        data = retry.data;
+        error = retry.error;
+      }
+
+      if (error) {
+        console.error("Fee collections database query failed:", {
+          message: error.message,
+          code: error.code,
+          details: error.details,
+          hint: error.hint
         });
-      }
-      if (stdRes.error) {
-        console.error("Students query failed:", {
-          message: stdRes.error?.message,
-          code: stdRes.error?.code,
-          details: stdRes.error?.details,
-          hint: stdRes.error?.hint,
-        });
-      }
-      if (invRes.error) {
-        console.error("Invoices query failed:", {
-          message: invRes.error?.message,
-          code: invRes.error?.code,
-          details: invRes.error?.details,
-          hint: invRes.error?.hint,
-        });
+        setErrorMessage(error.message || "Failed to load fee collections from database.");
+        setTransactions([]);
+        return;
       }
 
-      if (feeRes.error && stdRes.error && invRes.error) {
-        setErrorMessage(feeRes.error.message || stdRes.error.message || invRes.error.message || "Failed to load fee collections.");
+      if (!data || data.length === 0) {
+        setTransactions([]);
+        return;
       }
 
-      const mappedTransactions: TransactionItem[] = [];
-      const today = new Date();
-
-      // 1. Process direct fee_collections rows if present
-      if (feeRes.data && feeRes.data.length > 0) {
-        feeRes.data.forEach((item: any, idx: number) => {
-          const dStr = item.payment_date || item.created_at;
-          const rawDate = parseDate(dStr) || new Date();
-          mappedTransactions.push({
-            id: item.id || `fee-${idx}`,
-            receiptNo: item.receipt_no || item.receiptNo || `RCPT-${item.id || idx + 1}`,
-            studentName: item.student_name || item.studentName || item.name || "-",
-            stuCode: item.student_code || item.student_id || item.stuCode || "-",
-            courseBatch: item.course_batch || `${item.course || "-"} / ${item.batch || "-"}`,
-            invoiceNo: item.invoice_no || item.invoiceNo || "-",
-            paymentMode: item.payment_mode || item.paymentMode || "Bank Transfer",
-            amount: Number(item.amount || item.amount_paid || 0),
-            paymentDate: rawDate.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }),
-            status: item.status || "Received",
-            branch: item.branch || "Main Campus",
-            course: item.course || "-",
-            batch: item.batch || "-",
-            rawDate
-          });
-        });
-      }
-
-      // 2. Process invoices
-      if (invRes.data && invRes.data.length > 0) {
-        invRes.data.forEach((inv: any) => {
-          const dStr = inv.date || inv.created_at;
-          const rawDate = parseDate(dStr) || new Date();
-          const dueDate = parseDate(inv.due_date);
-          const paid = Number(inv.paid || 0);
-          const total = Number(inv.amount || 0);
-
-          let status = "Pending";
-          if (paid >= total && total > 0) status = "Received";
-          else if (dueDate && dueDate < today && inv.status !== "Paid") status = "Overdue";
-
-          mappedTransactions.push({
-            id: `inv-${inv.id}`,
-            receiptNo: inv.reference_no || `RCPT-${inv.id}`,
-            studentName: inv.name || "-",
-            stuCode: inv.roll || "-",
-            courseBatch: `${inv.course || "-"} / ${inv.batch || "-"}`,
-            invoiceNo: inv.id,
-            paymentMode: inv.payment_terms === "Due on Receipt" ? "Bank Transfer" : "Net Banking",
-            amount: total,
-            paymentDate: rawDate.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }),
-            status,
-            branch: "Main Campus",
-            course: inv.course || "-",
-            batch: inv.batch || "-",
-            rawDate
-          });
-        });
-      }
-
-      // 3. Process student fee records
-      if (stdRes.data && stdRes.data.length > 0) {
-        stdRes.data.forEach((std: any) => {
-          const dStr = std.admission_date || std.created_at;
-          const rawDate = parseDate(dStr) || new Date();
-          const fp = (std.fees_progress || "").toLowerCase();
-
-          let paid = 0;
-          let totalFee = 120000;
-          if (fp.includes("50%")) paid = 60000;
-          else if (fp.includes("fully paid") || fp.includes("paid")) paid = 120000;
-          else if (std.amount_paid) paid = Number(std.amount_paid);
-
-          // Add Received Transaction if paid > 0
-          if (paid > 0) {
-            mappedTransactions.push({
-              id: `stu-paid-${std.id}`,
-              receiptNo: `RCPT-2026-${std.id}`,
-              studentName: std.name || "-",
-              stuCode: std.username || `STU-${std.id}`,
-              courseBatch: `${std.course || "-"} / ${std.batch || "-"}`,
-              invoiceNo: `INV-2026-${std.id}`,
-              paymentMode: std.referral_source === "Website" ? "UPI" : "Bank Transfer",
-              amount: paid,
-              paymentDate: rawDate.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }),
-              status: "Received",
-              branch: "Main Campus",
-              course: std.course || "-",
-              batch: std.batch || "-",
-              rawDate
-            });
-          }
-
-          // Add Pending Transaction if unpaid balance exists
-          const pending = totalFee - paid;
-          if (pending > 0) {
-            mappedTransactions.push({
-              id: `stu-pending-${std.id}`,
-              receiptNo: `DUE-2026-${std.id}`,
-              studentName: std.name || "-",
-              stuCode: std.username || `STU-${std.id}`,
-              courseBatch: `${std.course || "-"} / ${std.batch || "-"}`,
-              invoiceNo: `INV-DUE-${std.id}`,
-              paymentMode: "Bank Transfer",
-              amount: pending,
-              paymentDate: rawDate.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }),
-              status: "Pending",
-              branch: "Main Campus",
-              course: std.course || "-",
-              batch: std.batch || "-",
-              rawDate
-            });
-          }
-        });
-      }
+      const mappedTransactions: TransactionItem[] = data.map((item: any, idx: number) => {
+        const dStr = item.date || item.payment_date || item.created_at;
+        const rawDate = parseDate(dStr) || new Date();
+        return {
+          id: item.receipt || item.id || `fee-${idx}`,
+          receiptNo: item.receipt || item.receipt_no || item.receiptNo || `RCPT-${idx + 1}`,
+          studentName: item.name || item.student_name || item.studentName || "-",
+          stuCode: item.student_id || item.student_code || item.stuCode || "-",
+          courseBatch: item.course_batch || `${item.course || "-"} / ${item.batch || "-"}`,
+          invoiceNo: item.invoice || item.invoice_no || item.invoiceNo || "-",
+          paymentMode: item.mode || item.payment_mode || item.paymentMode || "Bank Transfer",
+          amount: Number(item.amount || item.amount_paid || 0),
+          paymentDate: dStr && typeof dStr === "string" ? dStr : rawDate.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }),
+          status: item.status || "Received",
+          branch: item.branch || "Main Campus",
+          course: item.course || "-",
+          batch: item.batch || "-",
+          rawDate
+        };
+      });
 
       setTransactions(mappedTransactions);
     } catch (err: any) {
@@ -268,10 +178,8 @@ export default function FeeCollectionPage() {
     fetchTransactions();
 
     const channel = supabase
-      .channel("realtime-fee-collections-owner-combined")
+      .channel("realtime-fee-collections-owner-single")
       .on("postgres_changes", { event: "*", schema: "public", table: "fee_collections" }, () => fetchTransactions())
-      .on("postgres_changes", { event: "*", schema: "public", table: "students" }, () => fetchTransactions())
-      .on("postgres_changes", { event: "*", schema: "public", table: "invoices" }, () => fetchTransactions())
       .subscribe();
 
     return () => {
@@ -394,19 +302,25 @@ export default function FeeCollectionPage() {
 
   const collectedAmount = useMemo(() => {
     return filteredTransactions
-      .filter((t) => t.status === "Received")
+      .filter((t) => {
+        const s = (t.status || "").toLowerCase();
+        return s === "received" || s === "paid" || s === "collected";
+      })
       .reduce((sum, item) => sum + item.amount, 0);
   }, [filteredTransactions]);
 
   const pendingAmount = useMemo(() => {
     return filteredTransactions
-      .filter((t) => t.status === "Pending")
+      .filter((t) => {
+        const s = (t.status || "").toLowerCase();
+        return s === "pending" || s === "due";
+      })
       .reduce((sum, item) => sum + item.amount, 0);
   }, [filteredTransactions]);
 
   const overdueAmount = useMemo(() => {
     return filteredTransactions
-      .filter((t) => t.status === "Overdue")
+      .filter((t) => (t.status || "").toLowerCase() === "overdue")
       .reduce((sum, item) => sum + item.amount, 0);
   }, [filteredTransactions]);
 
@@ -417,7 +331,8 @@ export default function FeeCollectionPage() {
     const modeSums: Record<string, number> = {};
     const targetList = filteredTransactions.length > 0 ? filteredTransactions : transactions;
     targetList.forEach((t) => {
-      if (t.status === "Received" && t.amount > 0 && t.paymentMode && t.paymentMode !== "-") {
+      const s = (t.status || "").toLowerCase();
+      if ((s === "received" || s === "paid" || s === "collected") && t.amount > 0 && t.paymentMode && t.paymentMode !== "-") {
         modeSums[t.paymentMode] = (modeSums[t.paymentMode] || 0) + t.amount;
       }
     });
@@ -464,7 +379,8 @@ export default function FeeCollectionPage() {
     }
 
     transactions.forEach((t) => {
-      if (t.status === "Received" && t.rawDate) {
+      const s = (t.status || "").toLowerCase();
+      if ((s === "received" || s === "paid" || s === "collected") && t.rawDate) {
         const label = t.rawDate.toLocaleDateString("en-US", { month: "short", year: "numeric" });
         if (monthsMap[label] !== undefined) {
           monthsMap[label] += t.amount;
@@ -585,60 +501,36 @@ export default function FeeCollectionPage() {
 
         {/* 5 KPI Cards Row */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 flex-shrink-0 w-full text-left">
-          {/* Card 1: Total Collections */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center border border-indigo-100/60 flex-shrink-0">
-              <Wallet className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left min-w-0">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">₹{totalCollections.toLocaleString()}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block truncate">Total Collections</span>
-            </div>
-          </div>
-
-          {/* Card 2: Collected Amount */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0">
-              <FileCheck className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left min-w-0">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">₹{collectedAmount.toLocaleString()}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block truncate">Collected Amount</span>
-            </div>
-          </div>
-
-          {/* Card 3: Pending Amount */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-amber-300 hover:shadow-md min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100/60 flex-shrink-0">
-              <Info className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left min-w-0">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">₹{pendingAmount.toLocaleString()}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block truncate">Pending Amount</span>
-            </div>
-          </div>
-
-          {/* Card 4: Overdue Amount */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-rose-300 hover:shadow-md min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center border border-rose-100/60 flex-shrink-0">
-              <Clock className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left min-w-0">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">₹{overdueAmount.toLocaleString()}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block truncate">Overdue Amount</span>
-            </div>
-          </div>
-
-          {/* Card 5: Transactions */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-blue-300 hover:shadow-md min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 flex-shrink-0">
-              <Users className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left min-w-0">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{transactionCount}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block truncate">Transactions</span>
-            </div>
-          </div>
+          <KPICard
+            label="Total Collections"
+            value={`₹${totalCollections.toLocaleString()}`}
+            icon={Wallet}
+            variant="purple"
+          />
+          <KPICard
+            label="Collected Amount"
+            value={`₹${collectedAmount.toLocaleString()}`}
+            icon={FileCheck}
+            variant="emerald"
+          />
+          <KPICard
+            label="Pending Amount"
+            value={`₹${pendingAmount.toLocaleString()}`}
+            icon={Info}
+            variant="amber"
+          />
+          <KPICard
+            label="Overdue Amount"
+            value={`₹${overdueAmount.toLocaleString()}`}
+            icon={Clock}
+            variant="rose"
+          />
+          <KPICard
+            label="Transactions"
+            value={transactionCount}
+            icon={Users}
+            variant="blue"
+          />
         </div>
 
         {/* Analytics Cards Grid */}
@@ -863,12 +755,23 @@ export default function FeeCollectionPage() {
                             <>
                               <div className="fixed inset-0 z-20 cursor-default" onClick={() => setActiveDropdownId(null)} />
                               <div className="absolute right-0 top-full mt-1 w-32 bg-white border border-slate-200 rounded-xl shadow-lg z-30 py-1 text-left text-xs font-semibold animate-in fade-in zoom-in-95 duration-150">
+                               <button
+                                  onClick={() => {
+                                    setSelectedViewTransaction(t);
+                                    setIsViewModalOpen(true);
+                                    setActiveDropdownId(null);
+                                  }}
+                                  className="w-full text-left px-3 py-1.5 hover:bg-slate-50 text-slate-700 flex items-center gap-1.5 font-semibold"
+                                >
+                                  <Eye className="w-3.5 h-3.5 text-slate-400" />
+                                  <span>View</span>
+                                </button>
                                 <button
                                   onClick={() => {
                                     handleRefund(t.receiptNo, t.studentName);
                                     setActiveDropdownId(null);
                                   }}
-                                  className="w-full text-left px-3 py-1.5 hover:bg-slate-50 text-slate-700 flex items-center gap-1.5"
+                                  className="w-full text-left px-3 py-1.5 hover:bg-slate-50 text-slate-700 flex items-center gap-1.5 font-semibold"
                                 >
                                   <RefreshCw className="w-3.5 h-3.5 text-slate-400" />
                                   <span>Refund</span>
@@ -878,7 +781,7 @@ export default function FeeCollectionPage() {
                                     if (t.id) handleDelete(t.id, t.receiptNo, t.studentName);
                                     setActiveDropdownId(null);
                                   }}
-                                  className="w-full text-left px-3 py-1.5 hover:bg-rose-50 text-rose-600 flex items-center gap-1.5"
+                                  className="w-full text-left px-3 py-1.5 hover:bg-rose-50 text-rose-600 flex items-center gap-1.5 font-semibold"
                                 >
                                   <Trash2 className="w-3.5 h-3.5 text-rose-500" />
                                   <span>Delete</span>
@@ -936,6 +839,106 @@ export default function FeeCollectionPage() {
         </div>
 
       </div>
+
+      {/* ================= VIEW FEE COLLECTION DETAILS MODAL ================= */}
+      {isViewModalOpen && selectedViewTransaction && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden animate-in fade-in zoom-in-95 duration-200 flex flex-col max-h-[90vh]">
+            {/* Modal Header */}
+            <div className="flex items-center justify-between p-4 border-b border-slate-100 bg-slate-50/60 flex-shrink-0">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 font-bold shrink-0 shadow-xs">
+                  <CreditCard className="w-5 h-5" />
+                </div>
+                <div className="text-left">
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-[16px] font-bold text-slate-800">Fee Transaction Details</h3>
+                    <span className="text-[10px] font-extrabold text-indigo-700 bg-indigo-50 border border-indigo-100 px-2 py-0.5 rounded-full font-mono">
+                      {selectedViewTransaction.receiptNo}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 font-medium mt-0.5">Read-only transaction receipt overview</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setIsViewModalOpen(false)}
+                className="w-8 h-8 rounded-lg hover:bg-slate-200/60 text-slate-400 hover:text-slate-600 transition-colors flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4.5 h-4.5" />
+              </button>
+            </div>
+
+            {/* Modal Content */}
+            <div className="p-5 overflow-y-auto space-y-4 text-left">
+              {/* Profile Card */}
+              <div className="bg-slate-50/60 rounded-xl border border-slate-100 p-4 space-y-3">
+                <div className="flex justify-between items-start">
+                  <div>
+                    <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide block">Student Name</span>
+                    <span className="text-[15px] font-bold text-slate-800 mt-0.5 block">{selectedViewTransaction.studentName}</span>
+                    <span className="text-[11px] font-mono text-slate-500 block mt-0.5">{selectedViewTransaction.stuCode}</span>
+                  </div>
+                  <span
+                    className={cn(
+                      "px-2.5 py-0.5 rounded-full text-[10px] font-bold border uppercase tracking-wide",
+                      ((selectedViewTransaction.status || "").toLowerCase() === "received" || (selectedViewTransaction.status || "").toLowerCase() === "paid") && "bg-emerald-50 text-emerald-700 border-emerald-200",
+                      (selectedViewTransaction.status || "").toLowerCase() === "pending" && "bg-amber-50 text-amber-700 border-amber-200",
+                      (selectedViewTransaction.status || "").toLowerCase() === "overdue" && "bg-rose-50 text-rose-700 border-rose-200"
+                    )}
+                  >
+                    {selectedViewTransaction.status}
+                  </span>
+                </div>
+              </div>
+
+              {/* Transaction Fields Grid */}
+              <div className="bg-slate-50/40 rounded-xl border border-slate-100 p-4 space-y-3">
+                <h4 className="text-[11px] font-extrabold text-indigo-600 uppercase tracking-wider">Payment Breakdown</h4>
+                <div className="grid grid-cols-2 gap-x-6 gap-y-3.5 text-[13px]">
+                  <div>
+                    <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide block">Receipt No</span>
+                    <span className="font-mono font-bold text-indigo-600 mt-0.5 block">{selectedViewTransaction.receiptNo}</span>
+                  </div>
+                  <div>
+                    <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide block">Invoice No</span>
+                    <span className="font-mono font-bold text-slate-700 mt-0.5 block">{selectedViewTransaction.invoiceNo}</span>
+                  </div>
+                  <div>
+                    <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide block">Course / Batch</span>
+                    <span className="font-semibold text-slate-800 mt-0.5 block">{selectedViewTransaction.courseBatch}</span>
+                  </div>
+                  <div>
+                    <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide block">Payment Mode</span>
+                    <span className="font-semibold text-slate-800 mt-0.5 block flex items-center gap-1.5">
+                      {getModeIcon(selectedViewTransaction.paymentMode)}
+                      {selectedViewTransaction.paymentMode}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide block">Amount Paid</span>
+                    <span className="font-mono font-black text-[#10B981] text-[16px] mt-0.5 block">₹{selectedViewTransaction.amount.toLocaleString()}</span>
+                  </div>
+                  <div>
+                    <span className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide block">Payment Date</span>
+                    <span className="font-mono font-bold text-slate-700 mt-0.5 block">{selectedViewTransaction.paymentDate}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-100 flex items-center justify-end flex-shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsViewModalOpen(false)}
+                className="px-5 h-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-[12px] font-bold text-slate-700 transition-all cursor-pointer shadow-2xs"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

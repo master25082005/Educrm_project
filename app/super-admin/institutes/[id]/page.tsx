@@ -326,7 +326,12 @@ export default function EditInstitutePage() {
         setStatus(data.status ?? "Active");
         setEmail(data.email ?? "");
         setPhone(data.phone ?? "");
+        setWebsite(data.website ?? "");
         setAddress(data.address ?? "");
+        setCountry(data.country ?? "");
+        setState(data.state ?? "");
+        setCity(data.city ?? "");
+        setPincode(data.pincode ?? "");
       } catch (err) {
         console.error("Error loading institute:", err);
         setNotFound(true);
@@ -384,17 +389,6 @@ export default function EditInstitutePage() {
   const handleSave = async () => {
     setSaving(true);
     try {
-      const addressLines = [
-        address.trim(),
-        [city, state].filter(Boolean).join(", "),
-        pincode.trim() ? `PIN: ${pincode.trim()}` : "",
-        country,
-      ].filter(Boolean);
-      const formattedAddress = addressLines.length > 0 ? addressLines.join("\n") : null;
-
-      // Update ONLY valid columns in public.institutes:
-      // name, contact_person, plan_name, status, email, phone, address
-      // NOTE: code and created_at are NEVER updated
       const { error: ue2 } = await supabase.from("institutes").update({
         name:           name.trim(),
         contact_person: contactPerson.trim(),
@@ -402,7 +396,12 @@ export default function EditInstitutePage() {
         status:         status || "Active",
         email:          email.trim() || null,
         phone:          phone.trim() || null,
-        address:        formattedAddress,
+        address:        address.trim() || null,
+        website:        website.trim() || null,
+        country:        country || null,
+        state:          state || null,
+        city:           city || null,
+        pincode:        pincode.trim() || null,
       }).eq("id", id);
 
       if (ue2) {

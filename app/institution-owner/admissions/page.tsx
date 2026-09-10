@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { supabase } from "@/lib/supabase";
+import KPICard from "@/components/dashboard/KPICard";
 
 export interface AdmissionItem {
   id: number;
@@ -583,87 +584,48 @@ export default function AdmissionsPage() {
 
         {/* 6 KPI Cards Row */}
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 flex-shrink-0">
-          {/* Card 1: Total Admissions */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 flex-shrink-0">
-              <Users className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left min-w-0">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{totalCount.toLocaleString()}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block truncate">Total Admissions</span>
-              <span className="text-[9.5px] text-slate-400 font-bold block mt-0.5">All time</span>
-            </div>
-          </div>
-
-          {/* Card 2: New Admissions */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-blue-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 flex-shrink-0">
-              <Sparkles className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left min-w-0">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{newCount}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block truncate">New Admissions</span>
-              <span className="text-[9.5px] text-blue-600 font-bold block mt-0.5">
-                {totalCount ? ((newCount / totalCount) * 100).toFixed(1) : 0}% of total
-              </span>
-            </div>
-          </div>
-
-          {/* Card 3: In Process */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100/60 flex-shrink-0">
-              <Clock className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left min-w-0">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{inProcessCount}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block truncate">In Process</span>
-              <span className="text-[9.5px] text-amber-600 font-bold block mt-0.5">
-                {totalCount ? ((inProcessCount / totalCount) * 100).toFixed(1) : 0}% of total
-              </span>
-            </div>
-          </div>
-
-          {/* Card 4: Confirmed */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0">
-              <CheckCircle className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left min-w-0">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{confirmedCount}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block truncate">Confirmed</span>
-              <span className="text-[9.5px] text-emerald-600 font-bold block mt-0.5">
-                {totalCount ? ((confirmedCount / totalCount) * 100).toFixed(1) : 0}% of total
-              </span>
-            </div>
-          </div>
-
-          {/* Card 5: Cancelled */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-rose-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center border border-rose-100/60 flex-shrink-0">
-              <X className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left min-w-0">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{cancelledCount}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block truncate">Cancelled</span>
-              <span className="text-[9.5px] text-rose-600 font-bold block mt-0.5">
-                {totalCount ? ((cancelledCount / totalCount) * 100).toFixed(1) : 0}% of total
-              </span>
-            </div>
-          </div>
-
-          {/* Card 6: Completed */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-purple-50 text-violet-650 flex items-center justify-center text-violet-600 border border-purple-100/60 flex-shrink-0">
-              <ClipboardCheck className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left min-w-0">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{completedCount}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block truncate">Completed</span>
-              <span className="text-[9.5px] text-purple-600 font-bold block mt-0.5">
-                {totalCount ? ((completedCount / totalCount) * 100).toFixed(1) : 0}% of total
-              </span>
-            </div>
-          </div>
+          <KPICard
+            label="Total Admissions"
+            value={totalCount.toLocaleString()}
+            subtext="All time"
+            icon={Users}
+            variant="purple"
+          />
+          <KPICard
+            label="New Admissions"
+            value={newCount}
+            subtext={`${totalCount ? ((newCount / totalCount) * 100).toFixed(1) : 0}% of total`}
+            icon={Sparkles}
+            variant="blue"
+          />
+          <KPICard
+            label="In Process"
+            value={inProcessCount}
+            subtext={`${totalCount ? ((inProcessCount / totalCount) * 100).toFixed(1) : 0}% of total`}
+            icon={Clock}
+            variant="amber"
+          />
+          <KPICard
+            label="Confirmed"
+            value={confirmedCount}
+            subtext={`${totalCount ? ((confirmedCount / totalCount) * 100).toFixed(1) : 0}% of total`}
+            icon={CheckCircle}
+            variant="emerald"
+          />
+          <KPICard
+            label="Cancelled"
+            value={cancelledCount}
+            subtext={`${totalCount ? ((cancelledCount / totalCount) * 100).toFixed(1) : 0}% of total`}
+            icon={X}
+            variant="rose"
+          />
+          <KPICard
+            label="Completed"
+            value={completedCount}
+            subtext={`${totalCount ? ((completedCount / totalCount) * 100).toFixed(1) : 0}% of total`}
+            icon={ClipboardCheck}
+            variant="purple"
+          />
         </div>
 
         {/* Search Toolbar */}

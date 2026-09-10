@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { supabase } from "@/lib/supabase";
+import KPICard from "@/components/dashboard/KPICard";
 
 export interface InternshipItem {
   id: number;
@@ -309,60 +310,36 @@ export default function InternshipPage() {
 
         {/* Metrics Row (5 compact cards) */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 shrink-0 w-full text-left">
-          {/* Card 1 */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 flex-shrink-0">
-              <Briefcase className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{totalActiveOpportunities}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Active Internships</span>
-            </div>
-          </div>
-
-          {/* Card 2 */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0">
-              <Building2 className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{totalPartnerCompanies}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Partner Companies</span>
-            </div>
-          </div>
-
-          {/* Card 3 */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-blue-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 flex-shrink-0">
-              <Users className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{totalApplied.toLocaleString()}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Students Applied</span>
-            </div>
-          </div>
-
-          {/* Card 4 */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-orange-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center border border-orange-100/60 flex-shrink-0">
-              <UserCheck className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{totalSelected}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Students Selected</span>
-            </div>
-          </div>
-
-          {/* Card 5 */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-indigo-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center border border-indigo-100/60 flex-shrink-0">
-              <Percent className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{completionRate}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Completion Rate</span>
-            </div>
-          </div>
+          <KPICard
+            label="Active Internships"
+            value={totalActiveOpportunities}
+            icon={Briefcase}
+            variant="purple"
+          />
+          <KPICard
+            label="Partner Companies"
+            value={totalPartnerCompanies}
+            icon={Building2}
+            variant="emerald"
+          />
+          <KPICard
+            label="Students Applied"
+            value={totalApplied.toLocaleString()}
+            icon={Users}
+            variant="blue"
+          />
+          <KPICard
+            label="Students Selected"
+            value={totalSelected}
+            icon={UserCheck}
+            variant="orange"
+          />
+          <KPICard
+            label="Completion Rate"
+            value={completionRate}
+            icon={Percent}
+            variant="indigo"
+          />
         </div>
 
         {/* Layout Grid: 2 columns on desktop (Left: filter card + table, Right: Top Internship Partners card) */}

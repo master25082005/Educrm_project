@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { supabase } from "@/lib/supabase";
+import KPICard from "@/components/dashboard/KPICard";
 
 export interface ApplicationItem {
   id: number;
@@ -398,85 +399,48 @@ export default function ApplicationsPage() {
 
         {/* 6 KPI Cards Row */}
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 flex-shrink-0">
-          {/* Card 1: Total Apps */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 flex-shrink-0">
-              <Users className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left min-w-0">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{totalCount.toLocaleString()}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block truncate">Total Apps</span>
-              <span className="text-[9.5px] text-slate-400 font-bold block mt-0.5">All time</span>
-            </div>
-          </div>
-
-          {/* Card 2: New Apps */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-blue-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 flex-shrink-0">
-              <Sparkles className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left min-w-0">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{newCount}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block truncate">New Apps</span>
-              <span className="text-[9.5px] text-blue-600 font-bold block mt-0.5">This Month</span>
-            </div>
-          </div>
-
-          {/* Card 3: In Progress */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100/60 flex-shrink-0">
-              <Clock className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left min-w-0">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{inProgressCount}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block truncate">In Progress</span>
-              <span className="text-[9.5px] text-amber-600 font-bold block mt-0.5">
-                {((inProgressCount / (totalCount || 1)) * 100).toFixed(1)}%
-              </span>
-            </div>
-          </div>
-
-          {/* Card 4: Shortlisted */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-purple-50 text-violet-600 flex items-center justify-center border border-purple-100/60 flex-shrink-0">
-              <Layers className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left min-w-0">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{shortlistedCount}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block truncate">Shortlisted</span>
-              <span className="text-[9.5px] text-violet-600 font-bold block mt-0.5">
-                {((shortlistedCount / (totalCount || 1)) * 100).toFixed(1)}%
-              </span>
-            </div>
-          </div>
-
-          {/* Card 5: Rejected */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-orange-350 hover:border-rose-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center border border-rose-100/60 flex-shrink-0">
-              <X className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left min-w-0">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{rejectedCount}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block truncate">Rejected</span>
-              <span className="text-[9.5px] text-rose-600 font-bold block mt-0.5">
-                {((rejectedCount / (totalCount || 1)) * 100).toFixed(1)}%
-              </span>
-            </div>
-          </div>
-
-          {/* Card 6: Admitted */}
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0">
-              <CheckCircle className="w-4.5 h-4.5" />
-            </div>
-            <div className="text-left min-w-0">
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{admittedCount}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block truncate">Admitted</span>
-              <span className="text-[9.5px] text-emerald-600 font-bold block mt-0.5">
-                {((admittedCount / (totalCount || 1)) * 100).toFixed(1)}%
-              </span>
-            </div>
-          </div>
+          <KPICard
+            label="Total Apps"
+            value={totalCount.toLocaleString()}
+            subtext="All time"
+            icon={Users}
+            variant="purple"
+          />
+          <KPICard
+            label="New Apps"
+            value={newCount}
+            subtext="This Month"
+            icon={Sparkles}
+            variant="blue"
+          />
+          <KPICard
+            label="In Progress"
+            value={inProgressCount}
+            subtext={`${((inProgressCount / (totalCount || 1)) * 100).toFixed(1)}%`}
+            icon={Clock}
+            variant="amber"
+          />
+          <KPICard
+            label="Shortlisted"
+            value={shortlistedCount}
+            subtext={`${((shortlistedCount / (totalCount || 1)) * 100).toFixed(1)}%`}
+            icon={Layers}
+            variant="purple"
+          />
+          <KPICard
+            label="Rejected"
+            value={rejectedCount}
+            subtext={`${((rejectedCount / (totalCount || 1)) * 100).toFixed(1)}%`}
+            icon={X}
+            variant="rose"
+          />
+          <KPICard
+            label="Admitted"
+            value={admittedCount}
+            subtext={`${((admittedCount / (totalCount || 1)) * 100).toFixed(1)}%`}
+            icon={CheckCircle}
+            variant="emerald"
+          />
         </div>
 
         {/* Search Toolbar */}
