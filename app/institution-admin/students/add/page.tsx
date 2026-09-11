@@ -1,49 +1,122 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Save } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import EduSelect, { EduSelectOption } from "@/components/ui/EduSelect";
 
 export default function AddStudentPage() {
   const router = useRouter();
   const [submitting, setSubmitting] = useState(false);
+  const [loadingCourses, setLoadingCourses] = useState(true);
+  const [courseOptions, setCourseOptions] = useState<EduSelectOption[]>([]);
+  const [instituteId, setInstituteId] = useState<number | null>(null);
+
   const [formData, setFormData] = useState({
     name: "",
     email: "",
     phone: "",
     rollNo: `STU-${Math.floor(100000 + Math.random() * 900000)}`,
     course: "",
-    batch: "",
-    status: "Active"
+    batch: "Morning Batch",
+    status: "Active",
   });
+
+  useEffect(() => {
+    async function initPage() {
+      try {
+        setLoadingCourses(true);
+        const { data: { user } } = await supabase.auth.getUser();
+        let userInstId: number | null = null;
+
+        if (user) {
+          const { data: profile } = await supabase
+            .from("users")
+            .select("institute_id")
+            .eq("id", user.id)
+            .single();
+
+          if (profile?.institute_id) {
+            userInstId = profile.institute_id;
+            setInstituteId(profile.institute_id);
+          }
+        }
+
+        // Fetch real courses for this institute
+        let query = supabase.from("courses").select("id, name, code, institute_id");
+        if (userInstId) {
+          query = query.or(`institute_id.eq.${userInstId},institute_id.is.null`);
+        }
+
+        const { data: courses, error } = await query;
+        if (!error && courses && courses.length > 0) {
+          const options: EduSelectOption[] = courses.map((c) => ({
+            value: c.name,
+            label: `${c.name}${c.code ? ` (${c.code})` : ""}`,
+          }));
+          setCourseOptions(options);
+        } else {
+          // Fallback options from existing student courses if courses table has no entries yet
+          const { data: existingStudents } = await supabase.from("students").select("course");
+          if (existingStudents && existingStudents.length > 0) {
+            const uniqueCourses = Array.from(new Set(existingStudents.map((s) => s.course).filter(Boolean)));
+            const options: EduSelectOption[] = uniqueCourses.map((cName) => ({
+              value: String(cName),
+              label: String(cName),
+            }));
+            setCourseOptions(options);
+          }
+        }
+      } catch (err) {
+        console.error("Error initializing Add Student page:", err);
+      } finally {
+        setLoadingCourses(false);
+      }
+    }
+
+    initPage();
+  }, []);
+
+  const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    // Strip non-digit characters
+    const numericOnly = e.target.value.replace(/\D/g, "");
+    setFormData((prev) => ({ ...prev, phone: numericOnly }));
+  };
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
-    setFormData(prev => ({ ...prev, [name]: value }));
+    setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.name || !formData.phone) {
+    const cleanPhone = formData.phone.replace(/\D/g, "");
+
+    if (!formData.name || !cleanPhone) {
       alert("Please fill in required fields: Student Name and Phone Number.");
       return;
     }
 
     try {
       setSubmitting(true);
-      const { error } = await supabase.from("students").insert([
-        {
-          name: formData.name,
-          email: formData.email || null,
-          phone: formData.phone,
-          username: formData.rollNo,
-          course: formData.course || "General",
-          batch: formData.batch || "Morning",
-          status: formData.status || "Active"
-        }
-      ]);
+
+      const payload: any = {
+        name: formData.name.trim(),
+        email: formData.email ? formData.email.trim() : null,
+        phone: cleanPhone,
+        username: formData.rollNo.trim(),
+        course: formData.course || "General",
+        batch: formData.batch || "Morning Batch",
+        status: formData.status || "Active",
+      };
+
+      if (instituteId) {
+        payload.institute_id = instituteId;
+      }
+
+      const { error } = await supabase.from("students").insert([payload]);
 
       if (error) {
         console.error("Error creating student record:", error);
@@ -83,7 +156,9 @@ export default function AddStudentPage() {
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label className="block font-bold text-slate-700 mb-1">Student Full Name <span className="text-rose-500">*</span></label>
+            <label className="block text-[10px] text-slate-400 font-bold uppercase tracking-wider mb-1.5">
+              Student Full Name <span className="text-rose-500">*</span>
+            </label>
             <input
               type="text"
               name="name"
@@ -91,70 +166,76 @@ export default function AddStudentPage() {
               onChange={handleInputChange}
               required
               placeholder="Enter full name"
-              className="w-full px-3 py-2 border border-slate-200 rounded-lg font-medium focus:outline-none focus:border-indigo-500"
+              className="w-full h-10 px-3 border border-slate-200 rounded-xl font-medium focus:outline-none focus:border-[#613AF5] text-[11px]"
             />
           </div>
 
           <div>
-            <label className="block font-bold text-slate-700 mb-1">Phone Number <span className="text-rose-500">*</span></label>
+            <label className="block text-[10px] text-slate-400 font-bold uppercase tracking-wider mb-1.5">
+              Phone Number (Digits Only) <span className="text-rose-500">*</span>
+            </label>
             <input
               type="text"
+              inputMode="numeric"
               name="phone"
               value={formData.phone}
-              onChange={handleInputChange}
+              onChange={handlePhoneChange}
               required
-              placeholder="Enter phone number"
-              className="w-full px-3 py-2 border border-slate-200 rounded-lg font-medium focus:outline-none focus:border-indigo-500"
+              placeholder="e.g. 9876543210"
+              className="w-full h-10 px-3 border border-slate-200 rounded-xl font-medium focus:outline-none focus:border-[#613AF5] text-[11px]"
             />
           </div>
 
           <div>
-            <label className="block font-bold text-slate-700 mb-1">Email Address</label>
+            <label className="block text-[10px] text-slate-400 font-bold uppercase tracking-wider mb-1.5">
+              Email Address
+            </label>
             <input
               type="email"
               name="email"
               value={formData.email}
               onChange={handleInputChange}
               placeholder="Enter email"
-              className="w-full px-3 py-2 border border-slate-200 rounded-lg font-medium focus:outline-none focus:border-indigo-500"
+              className="w-full h-10 px-3 border border-slate-200 rounded-xl font-medium focus:outline-none focus:border-[#613AF5] text-[11px]"
             />
           </div>
 
           <div>
-            <label className="block font-bold text-slate-700 mb-1">Roll No / Student ID</label>
+            <label className="block text-[10px] text-slate-400 font-bold uppercase tracking-wider mb-1.5">
+              Roll No / Student ID
+            </label>
             <input
               type="text"
               name="rollNo"
               value={formData.rollNo}
               onChange={handleInputChange}
-              className="w-full px-3 py-2 border border-slate-200 rounded-lg font-mono font-bold bg-slate-50 text-indigo-600"
+              className="w-full h-10 px-3 border border-slate-200 rounded-xl font-mono font-bold bg-slate-50 text-indigo-600 text-[11px]"
             />
           </div>
 
           <div>
-            <label className="block font-bold text-slate-700 mb-1">Course Name</label>
-            <input
-              type="text"
-              name="course"
+            <EduSelect
+              label="Course Program"
+              placeholder="Select course program..."
               value={formData.course}
-              onChange={handleInputChange}
-              placeholder="e.g. Full Stack Dev, B.Tech"
-              className="w-full px-3 py-2 border border-slate-200 rounded-lg font-medium focus:outline-none focus:border-indigo-500"
+              options={courseOptions}
+              onChange={(val) => setFormData((prev) => ({ ...prev, course: val }))}
+              searchable={true}
+              loading={loadingCourses}
             />
           </div>
 
           <div>
-            <label className="block font-bold text-slate-700 mb-1">Status</label>
-            <select
-              name="status"
+            <EduSelect
+              label="Status"
               value={formData.status}
-              onChange={handleInputChange}
-              className="w-full px-3 py-2 border border-slate-200 rounded-lg font-medium bg-white focus:outline-none"
-            >
-              <option value="Active">Active</option>
-              <option value="Completed">Completed</option>
-              <option value="Inactive">Inactive</option>
-            </select>
+              options={[
+                { value: "Active", label: "Active" },
+                { value: "Completed", label: "Completed" },
+                { value: "Inactive", label: "Inactive" },
+              ]}
+              onChange={(val) => setFormData((prev) => ({ ...prev, status: val }))}
+            />
           </div>
         </div>
 

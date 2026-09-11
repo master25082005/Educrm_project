@@ -1,109 +1,129 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
-import Link from "next/link";
+import React, { useState, useEffect, useMemo } from "react";
 import {
     Briefcase,
-    Plus,
     Search,
-    Filter,
-    Eye,
-    Pencil,
-    MoreVertical,
     ChevronLeft,
     ChevronRight,
-    Upload,
-    FileSpreadsheet,
-    BarChart3,
-    UserCheck,
     Building2,
-    TrendingUp,
     Percent,
     Users,
+    UserCheck,
     CheckCircle2,
-    Share2,
-    ClipboardList,
-    Award,
-    ArrowRight
+    RefreshCw
 } from "lucide-react";
+import { supabase } from "@/lib/supabase";
 
-interface PlacementDrive {
-    id: string;
-    companyName: string;
-    role: string;
-    location: string;
-    logo: string;
-    logoBg?: string;
-    packageLpa: string;
-    eligibleStudents: number;
-    lastDateToApply: string;
-    daysLeft: string;
-    driveDate: string;
-    driveDay: string;
-    status: "Active" | "Upcoming" | "Closed";
+interface PlacementDriveRecord {
+    id: number | string;
+    company?: string;
+    company_name?: string;
+    role?: string;
+    job_role?: string;
+    location?: string;
+    package?: string;
+    package_lpa?: string;
+    eligible_students?: number;
+    placed_students?: number;
+    last_date_apply?: string;
+    drive_date?: string;
+    status?: string;
+    institute_id?: number | null;
 }
 
 export default function PlacementPage() {
+    const [drives, setDrives] = useState<PlacementDriveRecord[]>([]);
+    const [loading, setLoading] = useState(true);
     const [activeTab, setActiveTab] = useState<"All" | "Active" | "Upcoming" | "Closed">("All");
     const [searchQuery, setSearchQuery] = useState("");
     const [currentPage, setCurrentPage] = useState(1);
     const itemsPerPage = 8;
 
-    // Mock Placement Drives Data
-    const drives: PlacementDrive[] = [
-        {
-            id: "1",
-            companyName: "TCS",
-            role: "Software Developer",
-            location: "Remote / Hyderabad",
-            logo: "https://logo.clearbit.com/tcs.com",
-            packageLpa: "3.5 - 7.0",
-            eligibleStudents: 120,
-            lastDateToApply: "25 May 2025",
-            daysLeft: "5 days left",
-            driveDate: "30 May 2025",
-            driveDay: "Friday",
-            status: "Active",
-        },
-        {
-            id: "2",
-            companyName: "Infosys",
-            role: "System Engineer",
-            location: "Bangalore",
-            logo: "https://logo.clearbit.com/infosys.com",
-            packageLpa: "4.0 - 6.0",
-            eligibleStudents: 95,
-            lastDateToApply: "30 May 2025",
-            daysLeft: "10 days left",
-            driveDate: "05 Jun 2025",
-            driveDay: "Thursday",
-            status: "Active",
-        },
-        {
-            id: "3",
-            companyName: "Wipro",
-            role: "Project Engineer",
-            location: "Pune",
-            logo: "https://logo.clearbit.com/wipro.com",
-            packageLpa: "3.0 - 5.0",
-            eligibleStudents: 80,
-            lastDateToApply: "05 Jun 2025",
-            daysLeft: "16 days left",
-            driveDate: "12 Jun 2025",
-            driveDay: "Thursday",
-            status: "Active",
-        },
+    const fetchPlacements = async () => {
+        try {
+            setLoading(true);
+            const { data: { user } } = await supabase.auth.getUser();
+            let userInstId: number | null = null;
+            if (user) {
+                const { data: profile } = await supabase
+                    .from("users")
+                    .select("institute_id")
+                    .eq("id", user.id)
+                    .single();
+                if (profile?.institute_id) userInstId = profile.institute_id;
+            }
 
-    ];
+            let query = supabase.from("placements").select("*").order("id", { ascending: false });
+            if (userInstId) {
+                query = query.or(`institute_id.eq.${userInstId},institute_id.is.null`);
+            }
+
+            const { data, error } = await query;
+            if (error) {
+                console.warn("Supabase fetch error for placements:", error);
+                setDrives([]);
+            } else if (data) {
+                setDrives(data);
+            }
+        } catch (e) {
+            console.warn("Fetch placements exception:", e);
+            setDrives([]);
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    useEffect(() => {
+        fetchPlacements();
+
+        const channel = supabase
+            .channel("inst-admin-placements")
+            .on(
+                "postgres_changes",
+                { event: "*", schema: "public", table: "placements" },
+                () => fetchPlacements()
+            )
+            .subscribe();
+
+        return () => {
+            supabase.removeChannel(channel);
+        };
+    }, []);
+
+    // Dynamic KPI calculations
+    const kpis = useMemo(() => {
+        const totalDrivesCount = drives.length;
+        const activeDrivesCount = drives.filter(d => (d.status || "Active").toLowerCase() === "active").length;
+        const uniqueCompanies = new Set(drives.map(d => d.company_name || d.company).filter(Boolean)).size;
+        
+        const totalEligible = drives.reduce((sum, d) => sum + (Number(d.eligible_students) || 0), 0);
+        const totalPlaced = drives.reduce((sum, d) => sum + (Number(d.placed_students) || (d.status === "Placed" ? 1 : 0)), 0);
+        
+        const rate = totalEligible > 0 ? ((totalPlaced / totalEligible) * 100).toFixed(2) : "0.00";
+
+        return {
+            totalDrives: totalDrivesCount,
+            activeDrives: activeDrivesCount,
+            companies: uniqueCompanies,
+            studentsEligible: totalEligible,
+            studentsPlaced: totalPlaced,
+            placementRate: `${rate}%`
+        };
+    }, [drives]);
 
     // Filtering Data
     const filteredDrives = useMemo(() => {
         return drives.filter((d) => {
-            const matchesTab = activeTab === "All" || d.status === activeTab;
+            const dStatus = d.status || "Active";
+            const matchesTab = activeTab === "All" || dStatus.toLowerCase() === activeTab.toLowerCase();
+            const comp = d.company_name || d.company || "";
+            const r = d.role || d.job_role || "";
+            const loc = d.location || "";
             const matchesSearch =
-                d.companyName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                d.role.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                d.location.toLowerCase().includes(searchQuery.toLowerCase());
+                comp.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                r.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                loc.toLowerCase().includes(searchQuery.toLowerCase());
             return matchesTab && matchesSearch;
         });
     }, [drives, activeTab, searchQuery]);
@@ -116,8 +136,8 @@ export default function PlacementPage() {
     }, [filteredDrives, currentPage]);
 
     return (
-        <div className="w-full flex flex-col space-y-4 pb-8">
-            {/* Page Title & Action Header */}
+        <div className="w-full flex flex-col space-y-4 pb-8 font-sans">
+            {/* Page Title & Header */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                     <h1 className="text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2">
@@ -127,106 +147,114 @@ export default function PlacementPage() {
                         Manage placement drives, company opportunities and student placements.
                     </p>
                 </div>
+                <div className="flex items-center gap-2">
+                    <button
+                        onClick={() => fetchPlacements()}
+                        className="flex items-center gap-1.5 border border-slate-200 bg-slate-50 px-3 py-2 rounded-lg text-xs font-semibold hover:bg-slate-100 transition cursor-pointer"
+                    >
+                        <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+                        <span>Sync</span>
+                    </button>
+                </div>
             </div>
 
-            {/* Top Overview Cards Grid */}
+            {/* Dynamic Overview Cards Grid */}
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
                 {/* Total Drives */}
-                <div className="bg-white border border-slate-200/80 rounded-xl p-3 flex items-center gap-3 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md hover:border-purple-300 cursor-pointer">
+                <div className="bg-white border border-slate-200/80 rounded-xl p-3 flex items-center gap-3 shadow-none transition-all duration-200 hover:border-purple-500 cursor-pointer">
                     <div className="w-9 h-9 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center flex-shrink-0">
                         <Briefcase className="w-4 h-4" />
                     </div>
                     <div>
                         <span className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider block">Total Drives</span>
-                        <span className="text-base font-black text-slate-800 block leading-tight mt-0.5">28</span>
-                        <span className="text-[8.5px] text-emerald-600 font-bold flex items-center gap-0.5 mt-0.5">
-                            <TrendingUp className="w-2.5 h-2.5" /> 16.7% <span className="text-slate-400 font-medium">vs last month</span>
-                        </span>
+                        <span className="text-base font-black text-slate-800 block leading-tight mt-0.5">{kpis.totalDrives}</span>
                     </div>
                 </div>
 
                 {/* Active Drives */}
-                <div className="bg-white border border-slate-200/80 rounded-xl p-3 flex items-center gap-3 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md hover:border-emerald-300 cursor-pointer">
+                <div className="bg-white border border-slate-200/80 rounded-xl p-3 flex items-center gap-3 shadow-none transition-all duration-200 hover:border-emerald-500 cursor-pointer">
                     <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center flex-shrink-0">
                         <CheckCircle2 className="w-4 h-4" />
                     </div>
                     <div>
                         <span className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider block">Active Drives</span>
-                        <span className="text-base font-black text-slate-800 block leading-tight mt-0.5">16</span>
-                        <span className="text-[8.5px] text-emerald-600 font-bold flex items-center gap-0.5 mt-0.5">
-                            <TrendingUp className="w-2.5 h-2.5" /> 14.3% <span className="text-slate-400 font-medium">vs last month</span>
-                        </span>
+                        <span className="text-base font-black text-slate-800 block leading-tight mt-0.5">{kpis.activeDrives}</span>
                     </div>
                 </div>
 
                 {/* Companies */}
-                <div className="bg-white border border-slate-200/80 rounded-xl p-3 flex items-center gap-3 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md hover:border-blue-300 cursor-pointer">
+                <div className="bg-white border border-slate-200/80 rounded-xl p-3 flex items-center gap-3 shadow-none transition-all duration-200 hover:border-blue-500 cursor-pointer">
                     <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center flex-shrink-0">
                         <Building2 className="w-4 h-4" />
                     </div>
                     <div>
                         <span className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider block">Companies</span>
-                        <span className="text-base font-black text-slate-800 block leading-tight mt-0.5">24</span>
-                        <span className="text-[8.5px] text-emerald-600 font-bold flex items-center gap-0.5 mt-0.5">
-                            <TrendingUp className="w-2.5 h-2.5" /> 9.5% <span className="text-slate-400 font-medium">vs last month</span>
-                        </span>
+                        <span className="text-base font-black text-slate-800 block leading-tight mt-0.5">{kpis.companies}</span>
                     </div>
                 </div>
 
                 {/* Students Eligible */}
-                <div className="bg-white border border-slate-200/80 rounded-xl p-3 flex items-center gap-3 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md hover:border-amber-300 cursor-pointer">
+                <div className="bg-white border border-slate-200/80 rounded-xl p-3 flex items-center gap-3 shadow-none transition-all duration-200 hover:border-amber-500 cursor-pointer">
                     <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center flex-shrink-0">
                         <Users className="w-4 h-4" />
                     </div>
                     <div>
                         <span className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider block">Students Eligible</span>
-                        <span className="text-base font-black text-slate-800 block leading-tight mt-0.5">1,248</span>
-                        <span className="text-[8.5px] text-emerald-600 font-bold flex items-center gap-0.5 mt-0.5">
-                            <TrendingUp className="w-2.5 h-2.5" /> 8.2% <span className="text-slate-400 font-medium">vs last month</span>
-                        </span>
+                        <span className="text-base font-black text-slate-800 block leading-tight mt-0.5">{kpis.studentsEligible}</span>
                     </div>
                 </div>
 
                 {/* Students Placed */}
-                <div className="bg-white border border-slate-200/80 rounded-xl p-3 flex items-center gap-3 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md hover:border-rose-300 cursor-pointer">
+                <div className="bg-white border border-slate-200/80 rounded-xl p-3 flex items-center gap-3 shadow-none transition-all duration-200 hover:border-rose-500 cursor-pointer">
                     <div className="w-9 h-9 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center flex-shrink-0">
                         <UserCheck className="w-4 h-4" />
                     </div>
                     <div>
                         <span className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider block">Students Placed</span>
-                        <span className="text-base font-black text-slate-800 block leading-tight mt-0.5">236</span>
-                        <span className="text-[8.5px] text-emerald-600 font-bold flex items-center gap-0.5 mt-0.5">
-                            <TrendingUp className="w-2.5 h-2.5" /> 12.8% <span className="text-slate-400 font-medium">vs last month</span>
-                        </span>
+                        <span className="text-base font-black text-slate-800 block leading-tight mt-0.5">{kpis.studentsPlaced}</span>
                     </div>
                 </div>
 
                 {/* Placement Rate */}
-                <div className="bg-white border border-slate-200/80 rounded-xl p-3 flex items-center gap-3 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md hover:border-indigo-300 cursor-pointer">
+                <div className="bg-white border border-slate-200/80 rounded-xl p-3 flex items-center gap-3 shadow-none transition-all duration-200 hover:border-indigo-500 cursor-pointer">
                     <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center flex-shrink-0">
                         <Percent className="w-4 h-4" />
                     </div>
                     <div>
                         <span className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider block">Placement Rate</span>
-                        <span className="text-base font-black text-slate-800 block leading-tight mt-0.5">18.91%</span>
-                        <span className="text-[8.5px] text-emerald-600 font-bold flex items-center gap-0.5 mt-0.5">
-                            <TrendingUp className="w-2.5 h-2.5" /> 12.8% <span className="text-slate-400 font-medium">vs last month</span>
-                        </span>
+                        <span className="text-base font-black text-slate-800 block leading-tight mt-0.5">{kpis.placementRate}</span>
                     </div>
                 </div>
             </div>
 
             {/* Main Content Layout */}
             <div className="w-full">
-                {/* Left Column: Drives Table & Tabs (Full Width) */}
                 <div className="w-full bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-2xs flex flex-col">
                     {/* Tabs & Search Toolbar */}
                     <div className="p-3 border-b border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3 bg-white">
-
+                        {/* Tab Filter */}
+                        <div className="flex items-center gap-1 bg-slate-100/80 p-1 rounded-lg">
+                            {(["All", "Active", "Upcoming", "Closed"] as const).map((tab) => (
+                                <button
+                                    key={tab}
+                                    onClick={() => {
+                                        setActiveTab(tab);
+                                        setCurrentPage(1);
+                                    }}
+                                    className={`px-3 py-1 text-xs font-semibold rounded-md transition-all cursor-pointer ${
+                                        activeTab === tab
+                                            ? "bg-white text-slate-900 shadow-2xs"
+                                            : "text-slate-500 hover:text-slate-800"
+                                    }`}
+                                >
+                                    {tab}
+                                </button>
+                            ))}
+                        </div>
 
                         {/* Controls */}
                         <div className="flex items-center gap-2 w-full sm:w-auto">
-                            <div className="relative flex-1 sm:w-48">
+                            <div className="relative flex-1 sm:w-56">
                                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                                 <input
                                     type="text"
@@ -236,10 +264,9 @@ export default function PlacementPage() {
                                         setSearchQuery(e.target.value);
                                         setCurrentPage(1);
                                     }}
-                                    className="w-full pl-8 pr-2 py-1 bg-slate-50 border border-slate-200 rounded-lg text-[11px] font-medium placeholder-slate-400 focus:outline-none focus:border-indigo-500"
+                                    className="w-full pl-8 pr-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium placeholder-slate-400 focus:outline-none focus:border-indigo-500"
                                 />
                             </div>
-
                         </div>
                     </div>
 
@@ -254,81 +281,96 @@ export default function PlacementPage() {
                                     <th className="py-2.5 px-3">Last Date to Apply</th>
                                     <th className="py-2.5 px-3">Drive Date</th>
                                     <th className="py-2.5 px-3 text-center">Status</th>
-
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100 text-xs font-medium text-slate-700">
-                                {paginatedDrives.map((drive) => (
-                                    <tr key={drive.id} className="hover:bg-slate-50/50 transition">
-                                        {/* Company & Role */}
-                                        <td className="py-2.5 px-3">
-                                            <div className="flex items-center gap-2.5">
-                                                <img
-                                                    src={drive.logo}
-                                                    alt={drive.companyName}
-                                                    className="w-7 h-7 object-contain rounded border border-slate-100 p-0.5 flex-shrink-0"
-                                                    onError={(e) => {
-                                                        (e.target as HTMLElement).style.display = "none";
-                                                    }}
-                                                />
-                                                <div className="leading-tight">
-                                                    <div className="font-bold text-slate-800 text-[11px]">{drive.companyName}</div>
-                                                    <div className="text-[10px] text-slate-800 font-semibold">{drive.role}</div>
-                                                    <div className="text-[9px] text-slate-400">{drive.location}</div>
-                                                </div>
-                                            </div>
+                                {loading ? (
+                                    <tr>
+                                        <td colSpan={6} className="py-8 text-center text-slate-400">
+                                            Loading placement drives...
                                         </td>
-
-                                        {/* Package */}
-                                        <td className="py-2.5 px-3 font-bold text-slate-800 text-[11px]">
-                                            {drive.packageLpa}
-                                        </td>
-
-                                        {/* Eligible Students */}
-                                        <td className="py-2.5 px-3 text-center font-bold text-slate-800">
-                                            {drive.eligibleStudents}
-                                        </td>
-
-                                        {/* Last Date to Apply */}
-                                        <td className="py-2.5 px-3">
-                                            <div className="leading-tight">
-                                                <div className="font-bold text-slate-800 text-[11px]">{drive.lastDateToApply}</div>
-                                                <div className="text-[9.5px] font-bold text-rose-500">{drive.daysLeft}</div>
-                                            </div>
-                                        </td>
-
-                                        {/* Drive Date */}
-                                        <td className="py-2.5 px-3">
-                                            <div className="leading-tight">
-                                                <div className="font-bold text-slate-800 text-[11px]">{drive.driveDate}</div>
-                                                <div className="text-[9.5px] text-slate-400 font-medium">{drive.driveDay}</div>
-                                            </div>
-                                        </td>
-
-                                        {/* Status Badge */}
-                                        <td className="py-2.5 px-3 text-center">
-                                            <span
-                                                className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold ${drive.status === "Active"
-                                                    ? "bg-emerald-50 text-emerald-600 border border-emerald-100"
-                                                    : drive.status === "Upcoming"
-                                                        ? "bg-amber-50 text-amber-600 border border-amber-100"
-                                                        : "bg-rose-50 text-rose-600 border border-rose-100"
-                                                    }`}
-                                            >
-                                                {drive.status}
-                                            </span>
-                                        </td>
-
-
                                     </tr>
-                                ))}
+                                ) : paginatedDrives.length === 0 ? (
+                                    <tr>
+                                        <td colSpan={6} className="py-8 text-center text-slate-400">
+                                            No placement drives found.
+                                        </td>
+                                    </tr>
+                                ) : (
+                                    paginatedDrives.map((drive) => {
+                                        const companyName = drive.company_name || drive.company || "Unknown Company";
+                                        const roleName = drive.role || drive.job_role || "N/A";
+                                        const packageVal = drive.package_lpa || drive.package || "N/A";
+                                        const statusVal = drive.status || "Active";
+
+                                        return (
+                                            <tr key={drive.id} className="hover:bg-slate-50/50 transition">
+                                                {/* Company & Role */}
+                                                <td className="py-2.5 px-3">
+                                                    <div className="flex items-center gap-2.5">
+                                                        <div className="w-7 h-7 rounded bg-indigo-50 border border-indigo-100 flex items-center justify-center font-bold text-indigo-600 text-xs flex-shrink-0">
+                                                            {companyName.charAt(0)}
+                                                        </div>
+                                                        <div className="leading-tight">
+                                                            <div className="font-bold text-slate-800 text-[11px]">{companyName}</div>
+                                                            <div className="text-[10px] text-slate-800 font-semibold">{roleName}</div>
+                                                            {drive.location && <div className="text-[9px] text-slate-400">{drive.location}</div>}
+                                                        </div>
+                                                    </div>
+                                                </td>
+
+                                                {/* Package */}
+                                                <td className="py-2.5 px-3 font-bold text-slate-800 text-[11px]">
+                                                    {packageVal}
+                                                </td>
+
+                                                {/* Eligible Students */}
+                                                <td className="py-2.5 px-3 text-center font-bold text-slate-800">
+                                                    {drive.eligible_students ?? 0}
+                                                </td>
+
+                                                {/* Last Date to Apply */}
+                                                <td className="py-2.5 px-3">
+                                                    <div className="leading-tight">
+                                                        <div className="font-bold text-slate-800 text-[11px]">{drive.last_date_apply || "N/A"}</div>
+                                                    </div>
+                                                </td>
+
+                                                {/* Drive Date */}
+                                                <td className="py-2.5 px-3">
+                                                    <div className="leading-tight">
+                                                        <div className="font-bold text-slate-800 text-[11px]">{drive.drive_date || "N/A"}</div>
+                                                    </div>
+                                                </td>
+
+                                                {/* Status Badge */}
+                                                <td className="py-2.5 px-3 text-center">
+                                                    <span
+                                                        className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                                                            statusVal === "Active"
+                                                                ? "bg-emerald-50 text-emerald-600 border border-emerald-100"
+                                                                : statusVal === "Upcoming"
+                                                                ? "bg-amber-50 text-amber-600 border border-amber-100"
+                                                                : "bg-rose-50 text-rose-600 border border-rose-100"
+                                                        }`}
+                                                    >
+                                                        {statusVal}
+                                                    </span>
+                                                </td>
+                                            </tr>
+                                        );
+                                    })
+                                )}
                             </tbody>
                         </table>
                     </div>
 
                     {/* Table Pagination Footer */}
                     <div className="p-3 border-t border-slate-100 bg-slate-50/50 flex items-center justify-between text-xs font-semibold text-slate-500">
-                        <span>Showing 1 to 8 of 28 drives</span>
+                        <span>
+                            Showing {filteredDrives.length > 0 ? (currentPage - 1) * itemsPerPage + 1 : 0} to{" "}
+                            {Math.min(currentPage * itemsPerPage, filteredDrives.length)} of {filteredDrives.length} drives
+                        </span>
 
                         <div className="flex items-center gap-1">
                             <button
@@ -338,14 +380,15 @@ export default function PlacementPage() {
                             >
                                 <ChevronLeft className="w-3.5 h-3.5" />
                             </button>
-                            {[1, 2, 3, 4].map((num) => (
+                            {Array.from({ length: totalPages }, (_, i) => i + 1).map((num) => (
                                 <button
                                     key={num}
                                     onClick={() => setCurrentPage(num)}
-                                    className={`w-6 h-6 border rounded flex items-center justify-center text-xs font-bold transition cursor-pointer ${currentPage === num
-                                        ? "bg-indigo-600 text-white border-indigo-600"
-                                        : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
-                                        }`}
+                                    className={`w-6 h-6 border rounded flex items-center justify-center text-xs font-bold transition cursor-pointer ${
+                                        currentPage === num
+                                            ? "bg-indigo-600 text-white border-indigo-600"
+                                            : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                                    }`}
                                 >
                                     {num}
                                 </button>
@@ -357,71 +400,6 @@ export default function PlacementPage() {
                             >
                                 <ChevronRight className="w-3.5 h-3.5" />
                             </button>
-                        </div>
-                    </div>
-                </div>
-
-
-            </div>
-
-            {/* Bottom Footer "How it works?" Workflow Step Bar */}
-            <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-2xs space-y-3">
-                <h3 className="text-xs font-bold text-slate-800">How it works?</h3>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                    {/* Step 1 */}
-                    <div className="flex items-center gap-3 p-2.5 bg-slate-50/70 border border-slate-100 rounded-xl">
-                        <div className="w-8 h-8 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center flex-shrink-0">
-                            <Briefcase className="w-4 h-4" />
-                        </div>
-                        <div>
-                            <span className="text-[9px] font-bold text-slate-400 block uppercase">Step 1</span>
-                            <h4 className="text-[11px] font-bold text-slate-800">Add Placement Drive</h4>
-                            <p className="text-[9.5px] text-slate-400 font-medium leading-tight">
-                                Add company details, role, package, eligibility and other information.
-                            </p>
-                        </div>
-                    </div>
-
-                    {/* Step 2 */}
-                    <div className="flex items-center gap-3 p-2.5 bg-slate-50/70 border border-slate-100 rounded-xl">
-                        <div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center flex-shrink-0">
-                            <Share2 className="w-4 h-4" />
-                        </div>
-                        <div>
-                            <span className="text-[9px] font-bold text-slate-400 block uppercase">Step 2</span>
-                            <h4 className="text-[11px] font-bold text-slate-800">Share with Students</h4>
-                            <p className="text-[9.5px] text-slate-400 font-medium leading-tight">
-                                Publish the drive so eligible students can view and apply.
-                            </p>
-                        </div>
-                    </div>
-
-                    {/* Step 3 */}
-                    <div className="flex items-center gap-3 p-2.5 bg-slate-50/70 border border-slate-100 rounded-xl">
-                        <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center flex-shrink-0">
-                            <ClipboardList className="w-4 h-4" />
-                        </div>
-                        <div>
-                            <span className="text-[9px] font-bold text-slate-400 block uppercase">Step 3</span>
-                            <h4 className="text-[11px] font-bold text-slate-800">Track Applications</h4>
-                            <p className="text-[9.5px] text-slate-400 font-medium leading-tight">
-                                Monitor student applications and shortlisting status.
-                            </p>
-                        </div>
-                    </div>
-
-                    {/* Step 4 */}
-                    <div className="flex items-center gap-3 p-2.5 bg-slate-50/70 border border-slate-100 rounded-xl">
-                        <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center flex-shrink-0">
-                            <Award className="w-4 h-4" />
-                        </div>
-                        <div>
-                            <span className="text-[9px] font-bold text-slate-400 block uppercase">Step 4</span>
-                            <h4 className="text-[11px] font-bold text-slate-800">Placement Results</h4>
-                            <p className="text-[9.5px] text-slate-400 font-medium leading-tight">
-                                Update results and track placed students.
-                            </p>
                         </div>
                     </div>
                 </div>

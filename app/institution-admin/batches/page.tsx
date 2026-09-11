@@ -25,10 +25,19 @@ export default function BatchesPage() {
   const fetchBatches = async () => {
     try {
       setLoading(true);
-      const { data, error } = await supabase
-        .from("batches")
-        .select("*")
-        .order("created_at", { ascending: false });
+      const { data: { user } } = await supabase.auth.getUser();
+      let userInstId: number | null = null;
+      if (user) {
+        const { data: profile } = await supabase.from("users").select("institute_id").eq("id", user.id).single();
+        if (profile?.institute_id) userInstId = profile.institute_id;
+      }
+
+      let query = supabase.from("batches").select("*").order("created_at", { ascending: false });
+      if (userInstId) {
+        query = query.or(`institute_id.eq.${userInstId},institute_id.is.null`);
+      }
+
+      const { data, error } = await query;
 
       if (error) {
         console.warn("Error fetching batches:", error);
@@ -88,13 +97,6 @@ export default function BatchesPage() {
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
             <span>Sync</span>
           </button>
-          <Link
-            href="/institution-admin/batches/add"
-            className="flex items-center gap-1.5 bg-indigo-600 text-white px-3.5 py-2 rounded-lg font-bold hover:bg-indigo-700 transition shadow-sm"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Create Batch</span>
-          </Link>
         </div>
       </div>
 

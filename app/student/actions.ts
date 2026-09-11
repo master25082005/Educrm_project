@@ -144,16 +144,56 @@ export async function fetchStudentCourses() {
 export async function fetchStudentAssignments() {
   try {
     const supabase = await createSupabaseServerClient();
-    const { studentUsername } = await getStudentOrThrow(supabase);
+    const ctx = await getStudentOrThrow(supabase);
+    const studentUsername = ctx.studentUsername;
+    const studentBatch = ctx.student?.batch;
+    const studentCourse = ctx.student?.course;
 
-    const { data, error } = await supabase
-      .from("assignments")
-      .select("*")
-      .eq("student_id", studentUsername)
-      .order("created_at", { ascending: false });
+    // Fetch assignments for student_id OR for student's batch/course
+    let query = supabase.from("assignments").select("*");
+    if (studentUsername && studentBatch) {
+      query = query.or(`student_id.eq.${studentUsername},and(student_id.is.null,batch.eq."${studentBatch}")`);
+    } else if (studentUsername) {
+      query = query.or(`student_id.eq.${studentUsername},student_id.is.null`);
+    }
 
+    const { data: assignmentsData, error } = await query.order("created_at", { ascending: false });
     if (error) throw error;
-    return { studentUsername, assignments: data ?? [], error: null };
+
+    // Fetch submissions from student_assignment_submissions
+    let submissions: any[] = [];
+    if (studentUsername) {
+      const { data: subData } = await supabase
+        .from("student_assignment_submissions")
+        .select("*")
+        .eq("student_id", studentUsername);
+      submissions = subData || [];
+    }
+
+    const subMap = new Map<string, any>();
+    submissions.forEach((s) => {
+      subMap.set(String(s.assignment_id), s);
+    });
+
+    const merged = (assignmentsData || []).map((a: any) => {
+      const sub = subMap.get(String(a.id));
+      if (sub) {
+        return {
+          ...a,
+          status: sub.status || "Submitted",
+          submitted_at: sub.submitted_at || sub.created_at,
+          submission_file_url: sub.file_url,
+          submission_file_name: sub.file_name,
+          submission_remarks: sub.remarks,
+          score: sub.score || a.score || "-",
+          grade: sub.grade || a.grade,
+          feedback: sub.feedback || a.feedback,
+        };
+      }
+      return a;
+    });
+
+    return { studentUsername, studentBatch, studentCourse, assignments: merged, error: null };
   } catch (err: any) {
     console.error("[fetchStudentAssignments]", err);
     return { studentUsername: null, assignments: [], error: err.message as string };
@@ -165,29 +205,94 @@ export async function submitAssignment(assignmentId: string) {
     const supabase = await createSupabaseServerClient();
     const { studentUsername } = await getStudentOrThrow(supabase);
 
-    // Verify the assignment actually belongs to this student before updating
     const { data: existing } = await supabase
       .from("assignments")
       .select("id, student_id")
       .eq("id", assignmentId)
-      .eq("student_id", studentUsername)
       .maybeSingle();
 
     if (!existing) {
-      throw new Error("Assignment not found or does not belong to this student.");
+      throw new Error("Assignment not found.");
     }
 
     const { error } = await supabase
       .from("assignments")
-      .update({ status: "Submitted" })
-      .eq("id", assignmentId)
-      .eq("student_id", studentUsername); // double guard
+      .update({ status: "Submitted", submitted_at: new Date().toISOString() })
+      .eq("id", assignmentId);
 
     if (error) throw error;
     return { success: true, error: null };
   } catch (err: any) {
     console.error("[submitAssignment]", err);
     return { success: false, error: err.message as string };
+  }
+}
+
+export async function submitStudentAssignmentUpload(payload: {
+  assignmentId: string;
+  fileUrl: string;
+  fileName: string;
+  remarks?: string;
+}) {
+  try {
+    const supabase = await createSupabaseServerClient();
+    const ctx = await getStudentOrThrow(supabase);
+    const studentUsername = ctx.studentUsername || String(ctx.authUserId);
+    const instituteId = ctx.userProfile.institute_id || null;
+
+    if (!payload.assignmentId || !payload.fileUrl || !payload.fileName) {
+      throw new Error("Assignment ID, file URL, and file name are required.");
+    }
+
+    // Insert or update submission record
+    const { data: subData, error: subErr } = await supabase
+      .from("student_assignment_submissions")
+      .upsert(
+        [
+          {
+            assignment_id: payload.assignmentId,
+            student_id: studentUsername,
+            institute_id: instituteId,
+            file_url: payload.fileUrl,
+            file_name: payload.fileName,
+            remarks: payload.remarks || null,
+            submitted_at: new Date().toISOString(),
+            status: "Submitted",
+            updated_at: new Date().toISOString(),
+          },
+        ],
+        { onConflict: "assignment_id,student_id" }
+      )
+      .select()
+      .single();
+
+    if (subErr) {
+      console.warn("Supabase submission upsert notice:", subErr);
+      // Fallback insert without onConflict
+      await supabase.from("student_assignment_submissions").insert([
+        {
+          assignment_id: payload.assignmentId,
+          student_id: studentUsername,
+          institute_id: instituteId,
+          file_url: payload.fileUrl,
+          file_name: payload.fileName,
+          remarks: payload.remarks || null,
+          submitted_at: new Date().toISOString(),
+          status: "Submitted",
+        },
+      ]);
+    }
+
+    // Also update parent assignment status to Submitted
+    await supabase
+      .from("assignments")
+      .update({ status: "Submitted", submitted_at: new Date().toISOString() })
+      .eq("id", payload.assignmentId);
+
+    return { success: true, submission: subData, error: null };
+  } catch (err: any) {
+    console.error("[submitStudentAssignmentUpload]", err);
+    return { success: false, submission: null, error: err.message as string };
   }
 }
 

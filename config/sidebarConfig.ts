@@ -46,7 +46,6 @@ export const sidebarConfig: Record<string, SidebarItem[]> = {
     { label: "Courses", href: "/institution-admin/courses", icon: "BookOpen", section: "ACADEMICS" },
     { label: "Batches", href: "/institution-admin/batches", icon: "Layers", section: "ACADEMICS" },
     { label: "Branches", href: "/institution-admin/branches", icon: "GitBranch", section: "ACADEMICS" },
-    { label: "Teachers", href: "/institution-admin/teachers", icon: "UserCheck", section: "ACADEMICS" },
     { label: "Trainers", href: "/institution-admin/trainers", icon: "UserCheck", section: "ACADEMICS" },
     { label: "Attendance", href: "/institution-admin/attendance", icon: "CalendarCheck", section: "ACADEMICS" },
     { label: "Fee Collection", href: "/institution-admin/fee-collection", icon: "Wallet", section: "FINANCE" },

@@ -1,24 +1,44 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Save } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import EduSelect from "@/components/ui/EduSelect";
 
 export default function AddCoursePage() {
   const router = useRouter();
   const [submitting, setSubmitting] = useState(false);
+  const [instituteId, setInstituteId] = useState<number | null>(null);
+
   const [formData, setFormData] = useState({
     name: "",
     code: "",
     duration: "1 Year",
-    status: "Active"
+    status: "Active",
   });
+
+  useEffect(() => {
+    async function getProfile() {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (user) {
+        const { data: profile } = await supabase
+          .from("users")
+          .select("institute_id")
+          .eq("id", user.id)
+          .single();
+        if (profile?.institute_id) {
+          setInstituteId(profile.institute_id);
+        }
+      }
+    }
+    getProfile();
+  }, []);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
-    setFormData(prev => ({ ...prev, [name]: value }));
+    setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -30,17 +50,24 @@ export default function AddCoursePage() {
 
     try {
       setSubmitting(true);
-      const { error } = await supabase.from("enrolled_courses").insert([
-        {
-          course_name: formData.name,
-          code: formData.code || formData.name.substring(0, 6).toUpperCase(),
-          duration: formData.duration,
-          status: formData.status
-        }
-      ]);
+
+      const generatedCode = formData.code || formData.name.substring(0, 6).toUpperCase();
+
+      const payload: any = {
+        name: formData.name.trim(),
+        code: generatedCode.trim(),
+        duration: formData.duration,
+        status: formData.status,
+      };
+
+      if (instituteId) {
+        payload.institute_id = instituteId;
+      }
+
+      const { error } = await supabase.from("courses").insert([payload]);
 
       if (error) {
-        console.error("Error inserting course:", error);
+        console.error("Error inserting course into courses table:", error);
         alert("Failed to add course: " + error.message);
       } else {
         router.push("/institution-admin/courses");
@@ -77,7 +104,9 @@ export default function AddCoursePage() {
 
         <div className="space-y-4">
           <div>
-            <label className="block font-bold text-slate-700 mb-1">Course Full Name <span className="text-rose-500">*</span></label>
+            <label className="block text-[10px] text-slate-400 font-bold uppercase tracking-wider mb-1.5">
+              Course Full Name <span className="text-rose-500">*</span>
+            </label>
             <input
               type="text"
               name="name"
@@ -85,49 +114,49 @@ export default function AddCoursePage() {
               onChange={handleInputChange}
               required
               placeholder="e.g. B.Tech Computer Science"
-              className="w-full px-3 py-2 border border-slate-200 rounded-lg font-medium focus:outline-none focus:border-indigo-500"
+              className="w-full h-10 px-3 border border-slate-200 rounded-xl font-medium focus:outline-none focus:border-[#613AF5] text-[11px]"
             />
           </div>
 
           <div>
-            <label className="block font-bold text-slate-700 mb-1">Course Code</label>
+            <label className="block text-[10px] text-slate-400 font-bold uppercase tracking-wider mb-1.5">
+              Course Code
+            </label>
             <input
               type="text"
               name="code"
               value={formData.code}
               onChange={handleInputChange}
               placeholder="e.g. BTECH-CS"
-              className="w-full px-3 py-2 border border-slate-200 rounded-lg font-mono font-bold focus:outline-none focus:border-indigo-500"
+              className="w-full h-10 px-3 border border-slate-200 rounded-xl font-mono font-bold focus:outline-none focus:border-[#613AF5] text-[11px]"
             />
           </div>
 
           <div>
-            <label className="block font-bold text-slate-700 mb-1">Duration</label>
-            <select
-              name="duration"
+            <EduSelect
+              label="Duration"
               value={formData.duration}
-              onChange={handleInputChange}
-              className="w-full px-3 py-2 border border-slate-200 rounded-lg font-medium bg-white focus:outline-none"
-            >
-              <option value="6 Months">6 Months</option>
-              <option value="1 Year">1 Year</option>
-              <option value="2 Years">2 Years</option>
-              <option value="3 Years">3 Years</option>
-              <option value="4 Years">4 Years</option>
-            </select>
+              options={[
+                { value: "6 Months", label: "6 Months" },
+                { value: "1 Year", label: "1 Year" },
+                { value: "2 Years", label: "2 Years" },
+                { value: "3 Years", label: "3 Years" },
+                { value: "4 Years", label: "4 Years" },
+              ]}
+              onChange={(val) => setFormData((prev) => ({ ...prev, duration: val }))}
+            />
           </div>
 
           <div>
-            <label className="block font-bold text-slate-700 mb-1">Status</label>
-            <select
-              name="status"
+            <EduSelect
+              label="Status"
               value={formData.status}
-              onChange={handleInputChange}
-              className="w-full px-3 py-2 border border-slate-200 rounded-lg font-medium bg-white focus:outline-none"
-            >
-              <option value="Active">Active</option>
-              <option value="Inactive">Inactive</option>
-            </select>
+              options={[
+                { value: "Active", label: "Active" },
+                { value: "Inactive", label: "Inactive" },
+              ]}
+              onChange={(val) => setFormData((prev) => ({ ...prev, status: val }))}
+            />
           </div>
         </div>
 

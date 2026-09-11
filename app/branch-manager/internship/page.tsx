@@ -4,7 +4,7 @@ import React, { useState, useMemo, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import EduSelect from "@/components/ui/EduSelect";
-import { Search, Plus, Filter, ChevronRight, ChevronLeft } from "lucide-react";
+import { Search, Plus, ChevronRight, ChevronLeft } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 
 interface InternshipRow {
@@ -27,24 +27,51 @@ export default function InternshipPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 10;
 
+  const formatStipendDisplay = (rawStipend: string, stipendAmount?: string) => {
+    const val = rawStipend || stipendAmount || "";
+    if (!val) return "₹ 0 / month";
+    if (val.startsWith("₹")) return val;
+    const num = parseInt(val.replace(/\D/g, ""), 10);
+    return isNaN(num) ? val : `₹ ${num.toLocaleString("en-IN")} / month`;
+  };
+
   const fetchInternships = async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase.from("internships").select("*").order("created_at", { ascending: false });
-      if (error) {
-        console.error("Error fetching internships:", error.message || error);
+      // Get authenticated Branch Manager's institute_id for tenant isolation
+      const { data: { user } } = await supabase.auth.getUser();
+      let userInstId: number | null = null;
+      if (user) {
+        const { data: profile } = await supabase
+          .from("users")
+          .select("institute_id")
+          .eq("id", user.id)
+          .single();
+        if (profile?.institute_id) userInstId = profile.institute_id;
       }
-      if (data && data.length > 0) {
-        setInternships(data.map((i: any) => ({
-          id: i.id || `INT-${i.id}`,
-          companyName: i.company_name || i.company || "",
-          role: i.job_role || i.role || "",
-          type: i.type || "Remote",
-          stipend: i.stipend || "₹ 15,000 / month",
-          duration: i.duration || "3 Months",
-          eligibleStudents: i.eligible_students || i.students || 0,
-          status: i.status || "Active"
-        })));
+
+      let query = supabase.from("internships").select("*").order("created_at", { ascending: false });
+      if (userInstId) {
+        query = query.or(`institute_id.eq.${userInstId},institute_id.is.null`);
+      }
+
+      const { data, error } = await query;
+      if (error) {
+        console.error("Error fetching internships from Supabase:", error.message || error);
+        setInternships([]);
+      } else if (data) {
+        setInternships(
+          data.map((i: any) => ({
+            id: String(i.id || `INT-${i.id}`),
+            companyName: i.company_name || i.company || "N/A",
+            role: i.job_role || i.role || "N/A",
+            type: i.type || i.mode || "Remote",
+            stipend: formatStipendDisplay(i.stipend, i.stipend_amount),
+            duration: i.duration || "N/A",
+            eligibleStudents: i.eligible_students || 0,
+            status: (i.status as InternshipRow["status"]) || "Active"
+          }))
+        );
       } else {
         setInternships([]);
       }
@@ -58,12 +85,17 @@ export default function InternshipPage() {
 
   useEffect(() => {
     fetchInternships();
-    const channel = supabase.channel("internships-channel").on("postgres_changes", { event: "*", schema: "public", table: "internships" }, () => fetchInternships()).subscribe();
-    return () => { supabase.removeChannel(channel); };
+    const channel = supabase
+      .channel("branch-internships-channel")
+      .on("postgres_changes", { event: "*", schema: "public", table: "internships" }, () => fetchInternships())
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
   }, []);
 
   const filtered = useMemo(() => {
-    return internships.filter(i => {
+    return internships.filter((i) => {
       const q = search.toLowerCase().trim();
       const matchesSearch =
         !q ||
@@ -106,10 +138,10 @@ export default function InternshipPage() {
 
   return (
     <div className="w-full bg-slate-50/40 relative font-sans min-h-screen">
-      <div className="p-4 md:p-6 flex flex-col space-y-4 w-full max-w-7xl mx-auto">
+      <div className="p-4 md:p-6 flex flex-col space-y-4 w-full max-w-7xl mx-auto text-left">
         
-        {/* ── 1. Page Header with Add Internship Button ──────────────────── */}
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 py-1 text-left">
+        {/* Header */}
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 py-1">
           <div className="flex-1 min-w-0">
             <nav aria-label="Breadcrumb" className="flex items-center gap-1 mb-1.5 flex-wrap">
               <div className="flex items-center text-[10px] font-bold">
@@ -124,7 +156,7 @@ export default function InternshipPage() {
               Internship Opportunities
             </h1>
             <p className="text-[12px] font-semibold text-[#64748B] mt-1.5">
-              Manage internship drives with Supabase realtime integration.
+              Manage branch internship drives with real Supabase data.
             </p>
           </div>
 
@@ -138,7 +170,7 @@ export default function InternshipPage() {
           </button>
         </div>
 
-        {/* ── 2. Search & Filter Bar ─────────────────────────────────────── */}
+        {/* Search & Filter Bar */}
         <div className="bg-white border border-slate-200/85 rounded-2xl p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shadow-sm flex-shrink-0 relative">
           <div className="relative flex-1 min-w-[200px]">
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
@@ -172,7 +204,7 @@ export default function InternshipPage() {
           </div>
         </div>
 
-        {/* ── 3. Internship Table Card (NO Actions Column, Content-driven height) ── */}
+        {/* Internship Table Card */}
         <div className="bg-white border border-slate-200/80 rounded-2xl flex flex-col shadow-sm overflow-hidden h-auto">
           {loading ? (
             <div className="p-10 text-center text-xs text-slate-400 font-semibold">
@@ -226,7 +258,7 @@ export default function InternshipPage() {
                 <button
                   type="button"
                   disabled={currentPage === 1}
-                  onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+                  onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
                   className="p-1.5 border border-slate-200 bg-white rounded-xl hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors shadow-xs"
                 >
                   <ChevronLeft className="w-4 h-4 text-slate-600" />
@@ -239,7 +271,7 @@ export default function InternshipPage() {
                 <button
                   type="button"
                   disabled={currentPage === totalPages}
-                  onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
+                  onClick={() => setCurrentPage((prev) => Math.min(totalPages, prev + 1))}
                   className="p-1.5 border border-slate-200 bg-white rounded-xl hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors shadow-xs"
                 >
                   <ChevronRight className="w-4 h-4 text-slate-600" />

@@ -1,15 +1,9 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
-import Link from "next/link";
+import React, { useState, useEffect, useMemo } from "react";
 import {
     Briefcase,
-    Plus,
     Search,
-    Filter,
-    Eye,
-    Pencil,
-    MoreVertical,
     ChevronLeft,
     ChevronRight,
     Building2,
@@ -17,88 +11,119 @@ import {
     Percent,
     Users,
     UserCheck,
-    ArrowRight,
-    Share2,
-    ClipboardList,
-    ChevronDown
+    RefreshCw
 } from "lucide-react";
+import { supabase } from "@/lib/supabase";
 
-interface InternshipOpportunity {
-    id: string;
-    companyName: string;
-    role: string;
-    logo: string;
-    type: "On-site" | "Hybrid" | "Remote";
-    stipend: string;
-    duration: string;
-    applicationDeadline: string;
-    daysLeft: string;
-    eligibleStudents: number;
-    applications: number;
-    status: "Active" | "Upcoming" | "Completed" | "Closed";
+interface InternshipRecord {
+    id: number | string;
+    company_name?: string;
+    role?: string;
+    type?: string;
+    mode?: string;
+    stipend?: string;
+    stipend_amount?: string;
+    duration?: string;
+    last_date_apply?: string;
+    days_left?: number | string;
+    eligible_students?: number;
+    applications?: number;
+    status?: string;
+    institute_id?: number | null;
 }
 
 export default function InternshipPage() {
+    const [internships, setInternships] = useState<InternshipRecord[]>([]);
+    const [loading, setLoading] = useState(true);
     const [activeTab, setActiveTab] = useState<"All" | "Active" | "Upcoming" | "Completed" | "Closed">("All");
     const [searchQuery, setSearchQuery] = useState("");
     const [currentPage, setCurrentPage] = useState(1);
     const itemsPerPage = 8;
 
-    // Mock Internship Data matching screenshot exactly
-    const internships: InternshipOpportunity[] = [
-        {
-            id: "1",
-            companyName: "Google",
-            role: "Software Development Intern",
-            logo: "https://logo.clearbit.com/google.com",
-            type: "On-site",
-            stipend: "₹ 25,000 / month",
-            duration: "2 Months",
-            applicationDeadline: "25 May 2025",
-            daysLeft: "5 days left",
-            eligibleStudents: 212,
-            applications: 128,
-            status: "Active",
-        },
-        {
-            id: "2",
-            companyName: "Microsoft",
-            role: "Data Science Intern",
-            logo: "https://logo.clearbit.com/microsoft.com",
-            type: "Hybrid",
-            stipend: "₹ 30,000 / month",
-            duration: "3 Months",
-            applicationDeadline: "30 May 2025",
-            daysLeft: "10 days left",
-            eligibleStudents: 186,
-            applications: 96,
-            status: "Active",
-        },
-        {
-            id: "3",
-            companyName: "IBM",
-            role: "AI/ML Intern",
-            logo: "https://logo.clearbit.com/ibm.com",
-            type: "Remote",
-            stipend: "₹ 20,000 / month",
-            duration: "2 Months",
-            applicationDeadline: "05 Jun 2025",
-            daysLeft: "16 days left",
-            eligibleStudents: 142,
-            applications: 73,
-            status: "Active",
-        },
+    const fetchInternships = async () => {
+        try {
+            setLoading(true);
+            const { data: { user } } = await supabase.auth.getUser();
+            let userInstId: number | null = null;
+            if (user) {
+                const { data: profile } = await supabase
+                    .from("users")
+                    .select("institute_id")
+                    .eq("id", user.id)
+                    .single();
+                if (profile?.institute_id) userInstId = profile.institute_id;
+            }
 
-    ];
+            let query = supabase.from("internships").select("*").order("id", { ascending: false });
+            if (userInstId) {
+                query = query.or(`institute_id.eq.${userInstId},institute_id.is.null`);
+            }
+
+            const { data, error } = await query;
+            if (error) {
+                console.warn("Supabase fetch error for internships:", error);
+                setInternships([]);
+            } else if (data) {
+                setInternships(data);
+            }
+        } catch (e) {
+            console.warn("Fetch internships exception:", e);
+            setInternships([]);
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    useEffect(() => {
+        fetchInternships();
+
+        const channel = supabase
+            .channel("inst-admin-internships")
+            .on(
+                "postgres_changes",
+                { event: "*", schema: "public", table: "internships" },
+                () => fetchInternships()
+            )
+            .subscribe();
+
+        return () => {
+            supabase.removeChannel(channel);
+        };
+    }, []);
+
+    // Calculated KPIs from real data
+    const kpis = useMemo(() => {
+        const activeCount = internships.filter(i => (i.status || "Active").toLowerCase() === "active").length;
+        const uniqueCompanies = new Set(internships.map(i => i.company_name).filter(Boolean)).size;
+        const totalApplications = internships.reduce((sum, i) => sum + (Number(i.applications) || 0), 0);
+        
+        // Count selected status applications or calculate from records
+        const selectedCount = internships.filter(i => (i.status || "").toLowerCase() === "selected" || (i.status || "").toLowerCase() === "completed").length;
+        
+        const totalCount = internships.length;
+        const completionRate = totalCount > 0 ? ((internships.filter(i => (i.status || "").toLowerCase() === "completed").length / totalCount) * 100).toFixed(1) : "0.0";
+
+        return {
+            activeInternships: activeCount,
+            partnerCompanies: uniqueCompanies,
+            studentsApplied: totalApplications,
+            studentsSelected: selectedCount,
+            completionRate: `${completionRate}%`
+        };
+    }, [internships]);
 
     // Filtering Data
     const filteredInternships = useMemo(() => {
         return internships.filter((item) => {
-            const matchesTab = activeTab === "All" || item.status === activeTab;
+            const itemStatus = item.status || "Active";
+            const matchesTab = activeTab === "All" || itemStatus.toLowerCase() === activeTab.toLowerCase();
+            const companyName = item.company_name || "";
+            const roleName = item.role || "";
+            const typeName = item.type || item.mode || "";
             const matchesSearch =
-                item.companyName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                item.role.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                item.type.toLowerCase().includes(searchQuery.toLowerCase());
+                companyName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                roleName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                typeName.toLowerCase().includes(searchQuery.toLowerCase());
             return matchesTab && matchesSearch;
         });
     }, [internships, activeTab, searchQuery]);
@@ -111,7 +136,7 @@ export default function InternshipPage() {
     }, [filteredInternships, currentPage]);
 
     return (
-        <div className="w-full flex flex-col space-y-4 pb-8">
+        <div className="w-full flex flex-col space-y-4 pb-8 font-sans">
             {/* Page Header */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
@@ -122,92 +147,103 @@ export default function InternshipPage() {
                         Manage internship opportunities, partners and student internships.
                     </p>
                 </div>
+                <div className="flex items-center gap-2">
+                    <button
+                        onClick={() => fetchInternships()}
+                        className="flex items-center gap-1.5 border border-slate-200 bg-slate-50 px-3 py-2 rounded-lg text-xs font-semibold hover:bg-slate-100 transition cursor-pointer"
+                    >
+                        <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+                        <span>Sync</span>
+                    </button>
+                </div>
             </div>
 
-            {/* Top Metrics Cards */}
+            {/* Dynamic KPI Cards */}
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
                 {/* Active Internships */}
-                <div className="bg-white border border-slate-200/80 rounded-xl p-3 flex items-center gap-3 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md hover:border-purple-300 cursor-pointer">
+                <div className="bg-white border border-slate-200/80 rounded-xl p-3 flex items-center gap-3 shadow-none transition-all duration-200 hover:border-purple-500 cursor-pointer">
                     <div className="w-9 h-9 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center flex-shrink-0">
                         <Briefcase className="w-4 h-4" />
                     </div>
                     <div>
                         <span className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider block">Active Internships</span>
-                        <span className="text-base font-black text-slate-800 block leading-tight mt-0.5">32</span>
-                        <span className="text-[8.5px] text-emerald-600 font-bold flex items-center gap-0.5 mt-0.5">
-                            <TrendingUp className="w-2.5 h-2.5" /> 18.2% <span className="text-slate-400 font-medium">vs last month</span>
-                        </span>
+                        <span className="text-base font-black text-slate-800 block leading-tight mt-0.5">{kpis.activeInternships}</span>
                     </div>
                 </div>
 
                 {/* Partner Companies */}
-                <div className="bg-white border border-slate-200/80 rounded-xl p-3 flex items-center gap-3 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md hover:border-emerald-300 cursor-pointer">
+                <div className="bg-white border border-slate-200/80 rounded-xl p-3 flex items-center gap-3 shadow-none transition-all duration-200 hover:border-emerald-500 cursor-pointer">
                     <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center flex-shrink-0">
                         <Building2 className="w-4 h-4" />
                     </div>
                     <div>
                         <span className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider block">Partner Companies</span>
-                        <span className="text-base font-black text-slate-800 block leading-tight mt-0.5">24</span>
-                        <span className="text-[8.5px] text-emerald-600 font-bold flex items-center gap-0.5 mt-0.5">
-                            <TrendingUp className="w-2.5 h-2.5" /> 14.3% <span className="text-slate-400 font-medium">vs last month</span>
-                        </span>
+                        <span className="text-base font-black text-slate-800 block leading-tight mt-0.5">{kpis.partnerCompanies}</span>
                     </div>
                 </div>
 
                 {/* Students Applied */}
-                <div className="bg-white border border-slate-200/80 rounded-xl p-3 flex items-center gap-3 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md hover:border-blue-300 cursor-pointer">
+                <div className="bg-white border border-slate-200/80 rounded-xl p-3 flex items-center gap-3 shadow-none transition-all duration-200 hover:border-blue-500 cursor-pointer">
                     <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center flex-shrink-0">
                         <Users className="w-4 h-4" />
                     </div>
                     <div>
                         <span className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider block">Students Applied</span>
-                        <span className="text-base font-black text-slate-800 block leading-tight mt-0.5">358</span>
-                        <span className="text-[8.5px] text-emerald-600 font-bold flex items-center gap-0.5 mt-0.5">
-                            <TrendingUp className="w-2.5 h-2.5" /> 12.7% <span className="text-slate-400 font-medium">vs last month</span>
-                        </span>
+                        <span className="text-base font-black text-slate-800 block leading-tight mt-0.5">{kpis.studentsApplied}</span>
                     </div>
                 </div>
 
                 {/* Students Selected */}
-                <div className="bg-white border border-slate-200/80 rounded-xl p-3 flex items-center gap-3 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md hover:border-amber-300 cursor-pointer">
+                <div className="bg-white border border-slate-200/80 rounded-xl p-3 flex items-center gap-3 shadow-none transition-all duration-200 hover:border-amber-500 cursor-pointer">
                     <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center flex-shrink-0">
                         <UserCheck className="w-4 h-4" />
                     </div>
                     <div>
                         <span className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider block">Students Selected</span>
-                        <span className="text-base font-black text-slate-800 block leading-tight mt-0.5">146</span>
-                        <span className="text-[8.5px] text-emerald-600 font-bold flex items-center gap-0.5 mt-0.5">
-                            <TrendingUp className="w-2.5 h-2.5" /> 15.6% <span className="text-slate-400 font-medium">vs last month</span>
-                        </span>
+                        <span className="text-base font-black text-slate-800 block leading-tight mt-0.5">{kpis.studentsSelected}</span>
                     </div>
                 </div>
 
                 {/* Completion Rate */}
-                <div className="bg-white border border-slate-200/80 rounded-xl p-3 flex items-center gap-3 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md hover:border-indigo-300 cursor-pointer">
+                <div className="bg-white border border-slate-200/80 rounded-xl p-3 flex items-center gap-3 shadow-none transition-all duration-200 hover:border-indigo-500 cursor-pointer">
                     <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center flex-shrink-0">
                         <Percent className="w-4 h-4" />
                     </div>
                     <div>
                         <span className="text-[9.5px] font-bold text-slate-400 uppercase tracking-wider block">Completion Rate</span>
-                        <span className="text-base font-black text-slate-800 block leading-tight mt-0.5">78.45%</span>
-                        <span className="text-[8.5px] text-emerald-600 font-bold flex items-center gap-0.5 mt-0.5">
-                            <TrendingUp className="w-2.5 h-2.5" /> 8.9% <span className="text-slate-400 font-medium">vs last month</span>
-                        </span>
+                        <span className="text-base font-black text-slate-800 block leading-tight mt-0.5">{kpis.completionRate}</span>
                     </div>
                 </div>
             </div>
 
             {/* Main Content Layout */}
             <div className="w-full">
-                {/* Left Column: Table & Filters (Full Width) */}
                 <div className="w-full bg-white border border-slate-200/80 rounded-2xl overflow-hidden shadow-2xs flex flex-col">
                     {/* Controls Bar */}
                     <div className="p-3 border-b border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3 bg-white">
+                        {/* Tab Filter */}
+                        <div className="flex items-center gap-1 bg-slate-100/80 p-1 rounded-lg">
+                            {(["All", "Active", "Upcoming", "Completed", "Closed"] as const).map((tab) => (
+                                <button
+                                    key={tab}
+                                    onClick={() => {
+                                        setActiveTab(tab);
+                                        setCurrentPage(1);
+                                    }}
+                                    className={`px-3 py-1 text-xs font-semibold rounded-md transition-all cursor-pointer ${
+                                        activeTab === tab
+                                            ? "bg-white text-slate-900 shadow-2xs"
+                                            : "text-slate-500 hover:text-slate-800"
+                                    }`}
+                                >
+                                    {tab}
+                                </button>
+                            ))}
+                        </div>
 
-
-                        {/* Search & Sort Actions */}
+                        {/* Search Action */}
                         <div className="flex items-center gap-2 w-full sm:w-auto">
-                            <div className="relative flex-1 sm:w-40">
+                            <div className="relative flex-1 sm:w-56">
                                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                                 <input
                                     type="text"
@@ -217,7 +253,7 @@ export default function InternshipPage() {
                                         setSearchQuery(e.target.value);
                                         setCurrentPage(1);
                                     }}
-                                    className="w-full pl-8 pr-2 py-1 bg-slate-50 border border-slate-200 rounded-lg text-[11px] font-medium placeholder-slate-400 focus:outline-none focus:border-indigo-500"
+                                    className="w-full pl-8 pr-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium placeholder-slate-400 focus:outline-none focus:border-indigo-500"
                                 />
                             </div>
                         </div>
@@ -236,96 +272,116 @@ export default function InternshipPage() {
                                     <th className="py-2.5 px-3 text-center">Eligible Students</th>
                                     <th className="py-2.5 px-3 text-center">Applications</th>
                                     <th className="py-2.5 px-3 text-center">Status</th>
-
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100 text-xs font-medium text-slate-700">
-                                {paginatedInternships.map((item) => (
-                                    <tr key={item.id} className="hover:bg-slate-50/50 transition">
-                                        {/* Company Name & Role */}
-                                        <td className="py-2.5 px-3">
-                                            <div className="flex items-center gap-2.5">
-                                                <img
-                                                    src={item.logo}
-                                                    alt={item.companyName}
-                                                    className="w-7 h-7 object-contain rounded border border-slate-100 p-0.5 flex-shrink-0"
-                                                    onError={(e) => {
-                                                        (e.target as HTMLElement).style.display = "none";
-                                                    }}
-                                                />
-                                                <div className="leading-tight">
-                                                    <div className="font-bold text-slate-800 text-[11px]">{item.role}</div>
-                                                    <div className="text-[10px] text-slate-400 font-medium">{item.companyName}</div>
-                                                </div>
-                                            </div>
+                                {loading ? (
+                                    <tr>
+                                        <td colSpan={8} className="py-8 text-center text-slate-400">
+                                            Loading internship records...
                                         </td>
-
-                                        {/* Mode Type Badge */}
-                                        <td className="py-2.5 px-3">
-                                            <span
-                                                className={`inline-block px-2 py-0.5 rounded text-[9.5px] font-bold ${item.type === "On-site"
-                                                    ? "bg-purple-50 text-purple-700 border border-purple-100"
-                                                    : item.type === "Hybrid"
-                                                        ? "bg-emerald-50 text-emerald-700 border border-emerald-100"
-                                                        : "bg-blue-50 text-blue-700 border border-blue-100"
-                                                    }`}
-                                            >
-                                                {item.type}
-                                            </span>
-                                        </td>
-
-                                        {/* Stipend */}
-                                        <td className="py-2.5 px-3 font-bold text-slate-800 text-[11px]">
-                                            {item.stipend}
-                                        </td>
-
-                                        {/* Duration */}
-                                        <td className="py-2.5 px-3 text-slate-600 font-semibold text-[11px]">
-                                            {item.duration}
-                                        </td>
-
-                                        {/* Deadline */}
-                                        <td className="py-2.5 px-3">
-                                            <div className="leading-tight">
-                                                <div className="font-bold text-slate-800 text-[11px]">{item.applicationDeadline}</div>
-                                                <div className="text-[9.5px] font-bold text-rose-500">{item.daysLeft}</div>
-                                            </div>
-                                        </td>
-
-                                        {/* Eligible Count */}
-                                        <td className="py-2.5 px-3 text-center font-bold text-slate-800">
-                                            {item.eligibleStudents}
-                                        </td>
-
-                                        {/* Applications Count */}
-                                        <td className="py-2.5 px-3 text-center font-bold text-slate-800">
-                                            {item.applications}
-                                        </td>
-
-                                        {/* Status Badge */}
-                                        <td className="py-2.5 px-3 text-center">
-                                            <span
-                                                className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold ${item.status === "Active"
-                                                    ? "bg-emerald-50 text-emerald-600 border border-emerald-100"
-                                                    : item.status === "Upcoming"
-                                                        ? "bg-amber-50 text-amber-600 border border-amber-100"
-                                                        : "bg-blue-50 text-blue-600 border border-blue-100"
-                                                    }`}
-                                            >
-                                                {item.status}
-                                            </span>
-                                        </td>
-
-
                                     </tr>
-                                ))}
+                                ) : paginatedInternships.length === 0 ? (
+                                    <tr>
+                                        <td colSpan={8} className="py-8 text-center text-slate-400">
+                                            No internship opportunities found.
+                                        </td>
+                                    </tr>
+                                ) : (
+                                    paginatedInternships.map((item) => {
+                                        const typeVal = item.type || item.mode || "On-site";
+                                        const stipendVal = item.stipend || item.stipend_amount || "N/A";
+                                        const durationVal = item.duration || "N/A";
+                                        const deadlineVal = item.last_date_apply || "N/A";
+                                        const daysLeftVal = item.days_left ? `${item.days_left} days left` : "";
+                                        const statusVal = item.status || "Active";
+
+                                        return (
+                                            <tr key={item.id} className="hover:bg-slate-50/50 transition">
+                                                {/* Company Name & Role */}
+                                                <td className="py-2.5 px-3">
+                                                    <div className="flex items-center gap-2.5">
+                                                        <div className="w-7 h-7 rounded bg-indigo-50 border border-indigo-100 flex items-center justify-center font-bold text-indigo-600 text-xs flex-shrink-0">
+                                                            {(item.company_name || "C").charAt(0)}
+                                                        </div>
+                                                        <div className="leading-tight">
+                                                            <div className="font-bold text-slate-800 text-[11px]">{item.role || "N/A"}</div>
+                                                            <div className="text-[10px] text-slate-400 font-medium">{item.company_name || "Unknown Company"}</div>
+                                                        </div>
+                                                    </div>
+                                                </td>
+
+                                                {/* Mode Type Badge */}
+                                                <td className="py-2.5 px-3">
+                                                    <span
+                                                        className={`inline-block px-2 py-0.5 rounded text-[9.5px] font-bold ${
+                                                            typeVal === "On-site"
+                                                                ? "bg-purple-50 text-purple-700 border border-purple-100"
+                                                                : typeVal === "Hybrid"
+                                                                ? "bg-emerald-50 text-emerald-700 border border-emerald-100"
+                                                                : "bg-blue-50 text-blue-700 border border-blue-100"
+                                                        }`}
+                                                    >
+                                                        {typeVal}
+                                                    </span>
+                                                </td>
+
+                                                {/* Stipend */}
+                                                <td className="py-2.5 px-3 font-bold text-slate-800 text-[11px]">
+                                                    {stipendVal}
+                                                </td>
+
+                                                {/* Duration */}
+                                                <td className="py-2.5 px-3 text-slate-600 font-semibold text-[11px]">
+                                                    {durationVal}
+                                                </td>
+
+                                                {/* Deadline */}
+                                                <td className="py-2.5 px-3">
+                                                    <div className="leading-tight">
+                                                        <div className="font-bold text-slate-800 text-[11px]">{deadlineVal}</div>
+                                                        {daysLeftVal && <div className="text-[9.5px] font-bold text-rose-500">{daysLeftVal}</div>}
+                                                    </div>
+                                                </td>
+
+                                                {/* Eligible Count */}
+                                                <td className="py-2.5 px-3 text-center font-bold text-slate-800">
+                                                    {item.eligible_students ?? 0}
+                                                </td>
+
+                                                {/* Applications Count */}
+                                                <td className="py-2.5 px-3 text-center font-bold text-slate-800">
+                                                    {item.applications ?? 0}
+                                                </td>
+
+                                                {/* Status Badge */}
+                                                <td className="py-2.5 px-3 text-center">
+                                                    <span
+                                                        className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                                                            statusVal === "Active"
+                                                                ? "bg-emerald-50 text-emerald-600 border border-emerald-100"
+                                                                : statusVal === "Upcoming"
+                                                                ? "bg-amber-50 text-amber-600 border border-amber-100"
+                                                                : "bg-blue-50 text-blue-600 border border-blue-100"
+                                                        }`}
+                                                    >
+                                                        {statusVal}
+                                                    </span>
+                                                </td>
+                                            </tr>
+                                        );
+                                    })
+                                )}
                             </tbody>
                         </table>
                     </div>
 
                     {/* Table Pagination */}
                     <div className="p-3 border-t border-slate-100 bg-slate-50/50 flex items-center justify-between text-xs font-semibold text-slate-500">
-                        <span>Showing 1 to 8 of 32 internships</span>
+                        <span>
+                            Showing {filteredInternships.length > 0 ? (currentPage - 1) * itemsPerPage + 1 : 0} to{" "}
+                            {Math.min(currentPage * itemsPerPage, filteredInternships.length)} of {filteredInternships.length} internships
+                        </span>
 
                         <div className="flex items-center gap-1">
                             <button
@@ -335,14 +391,15 @@ export default function InternshipPage() {
                             >
                                 <ChevronLeft className="w-3.5 h-3.5" />
                             </button>
-                            {[1, 2, 3, 4].map((num) => (
+                            {Array.from({ length: totalPages }, (_, i) => i + 1).map((num) => (
                                 <button
                                     key={num}
                                     onClick={() => setCurrentPage(num)}
-                                    className={`w-6 h-6 border rounded flex items-center justify-center text-xs font-bold transition cursor-pointer ${currentPage === num
-                                        ? "bg-indigo-600 text-white border-indigo-600"
-                                        : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
-                                        }`}
+                                    className={`w-6 h-6 border rounded flex items-center justify-center text-xs font-bold transition cursor-pointer ${
+                                        currentPage === num
+                                            ? "bg-indigo-600 text-white border-indigo-600"
+                                            : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                                    }`}
                                 >
                                     {num}
                                 </button>
@@ -354,72 +411,6 @@ export default function InternshipPage() {
                             >
                                 <ChevronRight className="w-3.5 h-3.5" />
                             </button>
-                        </div>
-                    </div>
-                </div>
-
-
-
-            </div>
-
-            {/* How it works Guide Footer */}
-            <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-2xs space-y-3">
-                <h3 className="text-xs font-bold text-slate-800">How it works?</h3>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                    {/* Step 1 */}
-                    <div className="flex items-center gap-3 p-2.5 bg-slate-50/70 border border-slate-100 rounded-xl">
-                        <div className="w-8 h-8 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center flex-shrink-0">
-                            <Briefcase className="w-4 h-4" />
-                        </div>
-                        <div>
-                            <span className="text-[9px] font-bold text-slate-400 block uppercase">Step 1</span>
-                            <h4 className="text-[11px] font-bold text-slate-800">Add Opportunity</h4>
-                            <p className="text-[9.5px] text-slate-400 font-medium leading-tight">
-                                Add internship details like role, stipend, duration and eligibility.
-                            </p>
-                        </div>
-                    </div>
-
-                    {/* Step 2 */}
-                    <div className="flex items-center gap-3 p-2.5 bg-slate-50/70 border border-slate-100 rounded-xl">
-                        <div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center flex-shrink-0">
-                            <Share2 className="w-4 h-4" />
-                        </div>
-                        <div>
-                            <span className="text-[9px] font-bold text-slate-400 block uppercase">Step 2</span>
-                            <h4 className="text-[11px] font-bold text-slate-800">Share with Students</h4>
-                            <p className="text-[9.5px] text-slate-400 font-medium leading-tight">
-                                Publish the opportunity for eligible students to view and apply.
-                            </p>
-                        </div>
-                    </div>
-
-                    {/* Step 3 */}
-                    <div className="flex items-center gap-3 p-2.5 bg-slate-50/70 border border-slate-100 rounded-xl">
-                        <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center flex-shrink-0">
-                            <ClipboardList className="w-4 h-4" />
-                        </div>
-                        <div>
-                            <span className="text-[9px] font-bold text-slate-400 block uppercase">Step 3</span>
-                            <h4 className="text-[11px] font-bold text-slate-800">Track Applications</h4>
-                            <p className="text-[9.5px] text-slate-400 font-medium leading-tight">
-                                Review and shortlist student applications.
-                            </p>
-                        </div>
-                    </div>
-
-                    {/* Step 4 */}
-                    <div className="flex items-center gap-3 p-2.5 bg-slate-50/70 border border-slate-100 rounded-xl">
-                        <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center flex-shrink-0">
-                            <UserCheck className="w-4 h-4" />
-                        </div>
-                        <div>
-                            <span className="text-[9px] font-bold text-slate-400 block uppercase">Step 4</span>
-                            <h4 className="text-[11px] font-bold text-slate-800">Select & Onboard</h4>
-                            <p className="text-[9.5px] text-slate-400 font-medium leading-tight">
-                                Select students and share onboarding details.
-                            </p>
                         </div>
                     </div>
                 </div>

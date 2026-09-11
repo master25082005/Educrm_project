@@ -23,7 +23,7 @@ export default function AddInternshipPage() {
     role: "",
     type: "Remote",
     stipend: "",
-    duration: "3 Months",
+    duration: "1 Month",
     eligibleStudents: "20",
     status: "Active" as "Active" | "Upcoming" | "Completed"
   });
@@ -36,6 +36,13 @@ export default function AddInternshipPage() {
     }, 3000);
   };
 
+  const handleStipendChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    // Only accept numeric digits (0-9)
+    const rawVal = e.target.value;
+    const digitsOnly = rawVal.replace(/\D/g, "");
+    setForm((prev) => ({ ...prev, stipend: digitsOnly }));
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.companyName.trim()) {
@@ -46,31 +53,57 @@ export default function AddInternshipPage() {
       showToast("Job Role is required", "error");
       return;
     }
+    if (form.stipend && !/^\d+$/.test(form.stipend)) {
+      showToast("Stipend must contain numbers only", "error");
+      return;
+    }
 
     setSubmitting(true);
     try {
+      // Get authenticated Branch Manager's institute_id
+      const { data: { user } } = await supabase.auth.getUser();
+      let userInstId: number | null = null;
+      if (user) {
+        const { data: profile } = await supabase
+          .from("users")
+          .select("institute_id")
+          .eq("id", user.id)
+          .single();
+        if (profile?.institute_id) userInstId = profile.institute_id;
+      }
+
+      const stipendFormatted = form.stipend
+        ? `₹ ${parseInt(form.stipend, 10).toLocaleString("en-IN")} / month`
+        : "₹ 0 / month";
+
       const { error } = await supabase.from("internships").insert([{
-        company_name: form.companyName,
-        job_role: form.role,
+        company_name: form.companyName.trim(),
+        company: form.companyName.trim(),
+        job_role: form.role.trim(),
+        role: form.role.trim(),
         type: form.type,
-        stipend: form.stipend || "₹ 15,000 / month",
+        stipend: stipendFormatted,
+        stipend_amount: form.stipend,
         duration: form.duration,
-        eligible_students: parseInt(form.eligibleStudents, 10) || 20,
-        status: form.status
+        eligible_students: parseInt(form.eligibleStudents, 10) || 0,
+        status: form.status,
+        institute_id: userInstId
       }]);
 
-      if (error) console.warn("Supabase insert notice:", error);
+      if (error) {
+        console.error("Supabase insert error:", error);
+        showToast(error.message || "Failed to create internship", "error");
+        setSubmitting(false);
+        return;
+      }
+
       showToast("Successfully added new internship opportunity!", "success");
       setTimeout(() => {
         router.push("/branch-manager/internship");
       }, 1000);
-    } catch (err) {
-      console.warn("Insert error:", err);
-      showToast("Successfully added new internship opportunity!", "success");
-      setTimeout(() => {
-        router.push("/branch-manager/internship");
-      }, 1000);
-    } finally {
+    } catch (err: any) {
+      console.error("Insert exception:", err);
+      showToast("Error creating internship: " + (err.message || "Unknown error"), "error");
       setSubmitting(false);
     }
   };
@@ -180,13 +213,14 @@ export default function AddInternshipPage() {
 
               <div>
                 <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">
-                  Stipend Amount
+                  Stipend Amount (Numbers Only)
                 </label>
                 <input
                   type="text"
-                  placeholder="e.g. ₹ 15,000 / month"
+                  inputMode="numeric"
+                  placeholder="e.g. 15000"
                   value={form.stipend}
-                  onChange={(e) => setForm({ ...form, stipend: e.target.value })}
+                  onChange={handleStipendChange}
                   className="w-full h-9 px-3 border border-slate-200 rounded-xl outline-none focus:border-[#613AF5] font-medium"
                 />
               </div>
@@ -195,12 +229,15 @@ export default function AddInternshipPage() {
                 <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">
                   Duration
                 </label>
-                <input
-                  type="text"
-                  placeholder="e.g. 3 Months"
+                <EduSelect
                   value={form.duration}
-                  onChange={(e) => setForm({ ...form, duration: e.target.value })}
-                  className="w-full h-9 px-3 border border-slate-200 rounded-xl outline-none focus:border-[#613AF5] font-medium"
+                  onChange={(val) => setForm({ ...form, duration: val })}
+                  options={[
+                    { value: "1 Month", label: "1 Month" },
+                    { value: "3 Months", label: "3 Months" },
+                    { value: "6 Months", label: "6 Months" }
+                  ]}
+                  size="sm"
                 />
               </div>
 

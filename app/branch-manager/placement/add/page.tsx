@@ -30,6 +30,13 @@ export default function AddPlacementDrivePage() {
     }, 3000);
   };
 
+  const handlePackageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    // Only accept numeric digits (0-9)
+    const rawVal = e.target.value;
+    const digitsOnly = rawVal.replace(/\D/g, "");
+    setPackageLPA(digitsOnly);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!companyName.trim() || !role.trim()) {
@@ -37,27 +44,53 @@ export default function AddPlacementDrivePage() {
       return;
     }
 
-    setSubmitting(true);
-    try {
-      await supabase.from("placements").insert([{
-        company_name: companyName,
-        company: companyName,
-        job_role: role,
-        role,
-        location: location || "Remote",
-        package_lpa: packageLPA || "3.5 - 5.0",
-        status: "Active"
-      }]);
-    } catch (err) {
-      console.warn("Insert error:", err);
-    } finally {
-      setSubmitting(false);
+    if (packageLPA && !/^\d+$/.test(packageLPA)) {
+      showToast("Package (LPA) must contain numbers only", "error");
+      return;
     }
 
-    showToast("Placement drive created successfully!", "success");
-    setTimeout(() => {
-      router.push("/branch-manager/placement");
-    }, 1000);
+    setSubmitting(true);
+    try {
+      // Get authenticated Branch Manager's institute_id
+      const { data: { user } } = await supabase.auth.getUser();
+      let userInstId: number | null = null;
+      if (user) {
+        const { data: profile } = await supabase
+          .from("users")
+          .select("institute_id")
+          .eq("id", user.id)
+          .single();
+        if (profile?.institute_id) userInstId = profile.institute_id;
+      }
+
+      const { error } = await supabase.from("placements").insert([{
+        company_name: companyName.trim(),
+        company: companyName.trim(),
+        job_role: role.trim(),
+        role: role.trim(),
+        location: location.trim() || "Remote",
+        package_lpa: packageLPA || "5",
+        package: packageLPA || "5",
+        status: "Active",
+        institute_id: userInstId
+      }]);
+
+      if (error) {
+        console.error("Supabase insert error:", error);
+        showToast(error.message || "Failed to create placement drive", "error");
+        setSubmitting(false);
+        return;
+      }
+
+      showToast("Placement drive created successfully!", "success");
+      setTimeout(() => {
+        router.push("/branch-manager/placement");
+      }, 1000);
+    } catch (err: any) {
+      console.error("Insert exception:", err);
+      showToast("Error creating placement drive: " + (err.message || "Unknown error"), "error");
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -103,7 +136,7 @@ export default function AddPlacementDrivePage() {
               Add Placement Drive
             </h1>
             <p className="text-[12px] font-semibold text-[#64748B] mt-1.5">
-              Save new drive into Supabase.
+              Create a new campus placement drive.
             </p>
           </div>
 
@@ -156,12 +189,13 @@ export default function AddPlacementDrivePage() {
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Package (LPA)</label>
+                <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Package (LPA - Numbers Only)</label>
                 <input
                   type="text"
+                  inputMode="numeric"
                   value={packageLPA}
-                  onChange={(e) => setPackageLPA(e.target.value)}
-                  placeholder="e.g. 12 - 15"
+                  onChange={handlePackageChange}
+                  placeholder="e.g. 12"
                   className="w-full h-9 px-3 border border-slate-200 rounded-xl text-xs font-medium outline-none focus:border-[#613AF5]"
                 />
               </div>

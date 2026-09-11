@@ -201,10 +201,6 @@ Status       : ${row.status}
                                 <Download className="w-4 h-4 text-black/60" />
                                 <span>Export</span>
                             </button>
-                            <Link href="/institution-admin/invoices/add" className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg px-4 py-2 text-[12px] font-semibold shadow-sm transition-colors">
-                                <Plus className="w-4 h-4" />
-                                <span>New Invoice</span>
-                            </Link>
                         </div>
 
 

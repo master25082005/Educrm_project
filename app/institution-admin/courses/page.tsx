@@ -25,26 +25,36 @@ export default function CoursesPage() {
   const fetchCourses = async () => {
     try {
       setLoading(true);
-      // Fetch from enrolled_courses table
-      const { data, error } = await supabase
-        .from("enrolled_courses")
-        .select("*")
-        .order("created_at", { ascending: false });
+      const { data: { user } } = await supabase.auth.getUser();
+      let userInstId: number | null = null;
+      if (user) {
+        const { data: profile } = await supabase.from("users").select("institute_id").eq("id", user.id).single();
+        if (profile?.institute_id) userInstId = profile.institute_id;
+      }
 
-      if (error || !data || data.length === 0) {
-        // Fallback or attempt to group from admissions
-        const { data: admData } = await supabase.from("admissions").select("course_name");
-        if (admData && admData.length > 0) {
+      let query = supabase.from("courses").select("*").order("created_at", { ascending: false });
+      if (userInstId) {
+        query = query.or(`institute_id.eq.${userInstId},institute_id.is.null`);
+      }
+
+      const { data, error } = await query;
+
+      if (!error && data && data.length > 0) {
+        setCourses(data);
+      } else {
+        // Fallback: Check if any course records exist in students table
+        const { data: stuData } = await supabase.from("students").select("course");
+        if (stuData && stuData.length > 0) {
           const map: Record<string, number> = {};
-          admData.forEach((a: any) => {
-            const c = a.course_name || "General";
+          stuData.forEach((s: any) => {
+            const c = s.course || "General";
             map[c] = (map[c] || 0) + 1;
           });
           const generated = Object.entries(map).map(([name, count], idx) => ({
             id: idx + 1,
-            course_name: name,
+            name: name,
             code: name.substring(0, 6).toUpperCase(),
-            duration: "1-4 Years",
+            duration: "1 Year",
             enrollments: count,
             status: "Active"
           }));
@@ -52,8 +62,6 @@ export default function CoursesPage() {
         } else {
           setCourses([]);
         }
-      } else {
-        setCourses(data);
       }
     } catch (e) {
       console.warn("Fetch courses error:", e);
@@ -67,7 +75,7 @@ export default function CoursesPage() {
 
     const channel = supabase
       .channel("inst-admin-courses")
-      .on("postgres_changes", { event: "*", schema: "public" }, () => fetchCourses())
+      .on("postgres_changes", { event: "*", schema: "public", table: "courses" }, () => fetchCourses())
       .subscribe();
 
     return () => {
@@ -78,7 +86,7 @@ export default function CoursesPage() {
   const handleDeleteCourse = async (id: string | number) => {
     if (!confirm("Are you sure you want to remove this course?")) return;
     try {
-      await supabase.from("enrolled_courses").delete().eq("id", id);
+      await supabase.from("courses").delete().eq("id", id);
       fetchCourses();
     } catch (e) {
       setCourses(prev => prev.filter(c => c.id !== id));

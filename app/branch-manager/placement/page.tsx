@@ -4,7 +4,7 @@ import React, { useState, useMemo, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import EduSelect from "@/components/ui/EduSelect";
-import { Search, Plus, Filter, ChevronRight, ChevronLeft, Trash2 } from "lucide-react";
+import { Search, Plus, ChevronRight, ChevronLeft, Trash2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 
 interface PlacementRow {
@@ -27,26 +27,51 @@ export default function PlacementPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 10;
 
+  const formatPackageDisplay = (pkgLpa: string, rawPkg?: string) => {
+    const val = pkgLpa || rawPkg || "0";
+    if (val.toLowerCase().includes("lpa")) return val;
+    return `₹${val} LPA`;
+  };
+
   const fetchPlacements = async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase.from("placements").select("*").order("created_at", { ascending: false });
-      if (error) {
-        console.error("Error fetching placements:", error.message || error);
+      // Get authenticated Branch Manager's institute_id for tenant isolation
+      const { data: { user } } = await supabase.auth.getUser();
+      let userInstId: number | null = null;
+      if (user) {
+        const { data: profile } = await supabase
+          .from("users")
+          .select("institute_id")
+          .eq("id", user.id)
+          .single();
+        if (profile?.institute_id) userInstId = profile.institute_id;
       }
-      if (data && data.length > 0) {
-        setPlacements(data.map((p: any) => ({
-          id: p.id || `DRV-${p.id}`,
-          companyName: p.company_name || p.company || "",
-          role: p.job_role || p.role || "",
-          location: p.location || "Remote",
-          packageLPA: p.package_lpa || p.package || "3.5 - 5.0",
-          eligibleStudents: p.eligible_students || p.students || 0,
-          driveDate: p.drive_date || p.date || "",
-          status: p.status || "Active"
-        })));
-      } else {setPlacements([]);
-      
+
+      let query = supabase.from("placements").select("*").order("created_at", { ascending: false });
+      if (userInstId) {
+        query = query.or(`institute_id.eq.${userInstId},institute_id.is.null`);
+      }
+
+      const { data, error } = await query;
+      if (error) {
+        console.error("Error fetching placements from Supabase:", error.message || error);
+        setPlacements([]);
+      } else if (data) {
+        setPlacements(
+          data.map((p: any) => ({
+            id: String(p.id || `DRV-${p.id}`),
+            companyName: p.company_name || p.company || "N/A",
+            role: p.job_role || p.role || "N/A",
+            location: p.location || "Remote",
+            packageLPA: formatPackageDisplay(p.package_lpa, p.package),
+            eligibleStudents: p.eligible_students || 0,
+            driveDate: p.drive_date || p.date || (p.created_at ? new Date(p.created_at).toLocaleDateString() : ""),
+            status: (p.status as PlacementRow["status"]) || "Active"
+          }))
+        );
+      } else {
+        setPlacements([]);
       }
     } catch (err: any) {
       console.error("Fetch placements exception:", err?.message || err);
@@ -58,23 +83,29 @@ export default function PlacementPage() {
 
   useEffect(() => {
     fetchPlacements();
-    const channel = supabase.channel("placements-channel").on("postgres_changes", { event: "*", schema: "public", table: "placements" }, () => fetchPlacements()).subscribe();
-    return () => { supabase.removeChannel(channel); };
+    const channel = supabase
+      .channel("branch-placements-channel")
+      .on("postgres_changes", { event: "*", schema: "public", table: "placements" }, () => fetchPlacements())
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
   }, []);
 
   const handleDelete = async (id: string) => {
     if (confirm("Are you sure you want to delete this placement drive?")) {
       try {
-        await supabase.from("placements").delete().eq("id", id);
+        const { error } = await supabase.from("placements").delete().eq("id", id);
+        if (error) console.error("Delete placement error:", error);
       } catch (err) {
-        console.warn("Delete error:", err);
+        console.error("Delete exception:", err);
       }
-      setPlacements((prev) => prev.filter((p) => p.id !== id));
+      fetchPlacements();
     }
   };
 
   const filtered = useMemo(() => {
-    return placements.filter(p => {
+    return placements.filter((p) => {
       const q = search.toLowerCase().trim();
       const matchesSearch =
         !q ||
@@ -116,10 +147,10 @@ export default function PlacementPage() {
 
   return (
     <div className="w-full bg-slate-50/40 relative font-sans min-h-screen">
-      <div className="p-4 md:p-6 flex flex-col space-y-4 w-full max-w-7xl mx-auto">
+      <div className="p-4 md:p-6 flex flex-col space-y-4 w-full max-w-7xl mx-auto text-left">
         
-        {/* ── 1. Page Header with Add Drive Button ───────────────────────── */}
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 py-1 text-left">
+        {/* Header */}
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 py-1">
           <div className="flex-1 min-w-0">
             <nav aria-label="Breadcrumb" className="flex items-center gap-1 mb-1.5 flex-wrap">
               <div className="flex items-center text-[10px] font-bold">
@@ -134,7 +165,7 @@ export default function PlacementPage() {
               Placement Drives
             </h1>
             <p className="text-[12px] font-semibold text-[#64748B] mt-1.5">
-              Manage campus placement drives with Supabase realtime integration.
+              Manage campus placement drives with real Supabase data.
             </p>
           </div>
 
@@ -148,7 +179,7 @@ export default function PlacementPage() {
           </button>
         </div>
 
-        {/* ── 2. Search & Filter Bar ─────────────────────────────────────── */}
+        {/* Search & Filter Bar */}
         <div className="bg-white border border-slate-200/85 rounded-2xl p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shadow-sm flex-shrink-0 relative">
           <div className="relative flex-1 min-w-[200px]">
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
@@ -182,7 +213,7 @@ export default function PlacementPage() {
           </div>
         </div>
 
-        {/* ── 3. Placement Table Card (Content-driven height) ───────────── */}
+        {/* Placement Table Card */}
         <div className="bg-white border border-slate-200/80 rounded-2xl flex flex-col shadow-sm overflow-hidden h-auto">
           {loading ? (
             <div className="p-10 text-center text-xs text-slate-400 font-semibold">
@@ -212,7 +243,7 @@ export default function PlacementPage() {
                       <td className="py-3 px-4 font-bold text-slate-800">{p.companyName}</td>
                       <td className="py-3 px-4 text-slate-600 font-semibold">{p.role}</td>
                       <td className="py-3 px-4 text-slate-600 font-medium">{p.location}</td>
-                      <td className="py-3 px-4 font-mono font-bold text-[#613AF5]">₹{p.packageLPA} LPA</td>
+                      <td className="py-3 px-4 font-mono font-bold text-[#613AF5]">{p.packageLPA}</td>
                       <td className="py-3 px-4 text-center font-bold text-slate-900">{p.eligibleStudents}</td>
                       <td className="py-3 px-4 text-center">
                         <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${getStatusBadgeStyle(p.status)}`}>
@@ -247,7 +278,7 @@ export default function PlacementPage() {
                 <button
                   type="button"
                   disabled={currentPage === 1}
-                  onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+                  onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
                   className="p-1.5 border border-slate-200 bg-white rounded-xl hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors shadow-xs"
                 >
                   <ChevronLeft className="w-4 h-4 text-slate-600" />
@@ -260,7 +291,7 @@ export default function PlacementPage() {
                 <button
                   type="button"
                   disabled={currentPage === totalPages}
-                  onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
+                  onClick={() => setCurrentPage((prev) => Math.min(totalPages, prev + 1))}
                   className="p-1.5 border border-slate-200 bg-white rounded-xl hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors shadow-xs"
                 >
                   <ChevronRight className="w-4 h-4 text-slate-600" />

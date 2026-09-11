@@ -28,10 +28,19 @@ export default function FeeCollectionPage() {
   const fetchFeeCollections = async () => {
     try {
       setLoading(true);
-      const { data, error } = await supabase
-        .from("fee_collections")
-        .select("*")
-        .order("created_at", { ascending: false });
+      const { data: { user } } = await supabase.auth.getUser();
+      let userInstId: number | null = null;
+      if (user) {
+        const { data: profile } = await supabase.from("users").select("institute_id").eq("id", user.id).single();
+        if (profile?.institute_id) userInstId = profile.institute_id;
+      }
+
+      let query = supabase.from("fee_collections").select("*").order("created_at", { ascending: false });
+      if (userInstId) {
+        query = query.or(`institute_id.eq.${userInstId},institute_id.is.null`);
+      }
+
+      const { data, error } = await query;
 
       if (error) {
         console.warn("Supabase fetch error for fee_collections:", error);

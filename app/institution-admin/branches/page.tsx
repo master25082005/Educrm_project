@@ -104,7 +104,7 @@ export default function BranchesPage() {
 
       {/* KPI Section */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        <div className="bg-white border border-slate-200 p-3.5 rounded-xl shadow-sm flex items-center gap-3">
+        <div className="bg-white border border-slate-200 p-3.5 rounded-xl shadow-none flex items-center gap-3 transition-all duration-200 hover:border-indigo-500 cursor-pointer">
           <div className="p-2.5 rounded-lg bg-indigo-50 text-indigo-600 shrink-0">
             <Building2 className="w-5 h-5" />
           </div>
@@ -114,7 +114,7 @@ export default function BranchesPage() {
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 p-3.5 rounded-xl shadow-sm flex items-center gap-3">
+        <div className="bg-white border border-slate-200 p-3.5 rounded-xl shadow-none flex items-center gap-3 transition-all duration-200 hover:border-emerald-500 cursor-pointer">
           <div className="p-2.5 rounded-lg bg-emerald-50 text-emerald-600 shrink-0">
             <CheckCircle2 className="w-5 h-5" />
           </div>

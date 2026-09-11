@@ -112,7 +112,6 @@ export default function EmailCampaigns() {
                         <table className="w-full text-left border-collapse">
                             <thead>
                                 <tr className="bg-slate-50/70 border-b border-slate-100 text-[12px] font-[500] text-slate-500">
-                                    <th className="p-4 w-4"><input type="checkbox" className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" /></th>
                                     <th className="p-4 font-inter">Campaign Name</th>
                                     <th className="p-4 font-inter">Type</th>
                                     <th className="p-4 font-inter">Audience</th>
@@ -126,7 +125,6 @@ export default function EmailCampaigns() {
                             <tbody className="divide-y divide-slate-50 text-[12px] font-[500]">
                                 {campaignRows.map((row, index) => (
                                     <tr key={index} className="hover:bg-slate-50/50 transition-colors">
-                                        <td className="p-4"><input type="checkbox" className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" /></td>
                                         <td className="p-4 max-w-xs">
                                             <div className="font-semibold text-slate-900">{row.name}</div>
                                             <div className="text-[11px] text-slate-400 truncate mt-0.5">{row.sub}</div>
