@@ -16,6 +16,7 @@ export interface DBUser {
   created_by_id: string | null;
   reporting_to_id: string | null;
   institute_id?: number | null;
+  account_status?: string | null;
   created_at: string;
 }
 

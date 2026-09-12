@@ -152,17 +152,20 @@ export default function LoginPage() {
             // Authoritative profile lookup directly by authenticated user ID
             const { data: profile, error: pErr } = await supabase
               .from("users")
-              .select("id, role, status")
+              .select("id, role, status, account_status")
               .eq("id", user.id)
               .maybeSingle();
 
-            if (!pErr && profile && profile.status === "Active" && profile.role) {
+            if (!pErr && profile && profile.account_status !== "On Hold" && profile.status === "Active" && profile.role) {
               const targetPath = getRoleDashboard(profile.role);
               if (targetPath && targetPath !== "/") {
                 console.log("[LoginPage] Authenticated active session found. Redirecting to:", targetPath);
                 router.replace(targetPath);
                 return;
               }
+            } else if (profile && profile.account_status === "On Hold") {
+              await supabase.auth.signOut();
+              setError("Your account is on hold. Please contact your Institute Owner.");
             }
           }
         } catch (e) {
@@ -211,7 +214,7 @@ export default function LoginPage() {
       // Step 2: Query authoritative public.users profile by auth.users.id
       const { data: profile, error: profileError } = await supabase
         .from("users")
-        .select("id, email, name, role, status")
+        .select("id, email, name, role, status, account_status")
         .eq("id", data.user.id)
         .maybeSingle();
 
@@ -228,11 +231,28 @@ export default function LoginPage() {
         throw new Error("Your user account has no associated profile in the system. Access denied.");
       }
 
-      // Step 4: Validate account status
+      // Step 4: Validate Account Hold status
+      if (profile.account_status === "On Hold") {
+        console.warn(`[performLogin] Account on hold: ${profile.email}`);
+        await supabase.auth.signOut();
+        throw new Error("Your account is on hold. Please contact your Institute Owner.");
+      }
+
+      // Step 5: Validate account status
       if (profile.status !== "Active") {
         console.warn(`[performLogin] Inactive account attempt: ${profile.email} (Status: ${profile.status})`);
         await supabase.auth.signOut();
         throw new Error(`Your account is currently ${profile.status || "Inactive"}. Only Active accounts may log in.`);
+      }
+
+      // Step 6: Update live presence to online
+      try {
+        await supabase.from("user_presence").upsert(
+          { user_id: data.user.id, status: "online", last_seen: new Date().toISOString() },
+          { onConflict: "user_id" }
+        );
+      } catch (presenceErr) {
+        console.warn("[performLogin] Live presence update notice:", presenceErr);
       }
 
       // Step 5: Derive authoritative dashboard destination from database role ONLY

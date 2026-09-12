@@ -47,5 +47,9 @@ export async function getCurrentUser(supabase: SupabaseClient): Promise<DBUser |
     );
   }
 
+  if (userProfile.account_status === "On Hold") {
+    throw new Error("Your account is on hold. Please contact your Institute Owner.");
+  }
+
   return userProfile;
 }

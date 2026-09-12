@@ -188,10 +188,17 @@ export default function RoleLayout({
       document.cookie = "is_logged_in=; path=/; expires=Thu, 01 Jan 1970 00:00:00 UTC;";
       document.cookie = "role=; path=/; expires=Thu, 01 Jan 1970 00:00:00 UTC;";
     }
-    setUser(null);
     try {
+      const { data: { user: authUser } } = await supabase.auth.getUser();
+      if (authUser?.id) {
+        await supabase.from("user_presence").upsert(
+          { user_id: authUser.id, status: "offline", last_seen: new Date().toISOString() },
+          { onConflict: "user_id" }
+        );
+      }
       await supabase.auth.signOut();
     } catch (e) {}
+    setUser(null);
     window.location.href = "/login";
   };
 

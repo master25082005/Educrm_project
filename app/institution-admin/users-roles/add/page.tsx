@@ -188,15 +188,15 @@ function AddUserContent() {
 
           <button
             type="button"
-            onClick={() => handleRoleSelect("Institute Admin")}
-            className={`p-3.5 border rounded-xl flex items-center gap-3 transition text-left ${formData.role === "Institute Admin" ? "border-purple-600 bg-purple-50/60 ring-2 ring-purple-500/20" : "border-slate-200 hover:border-slate-300 bg-slate-50/50"}`}
+            onClick={() => handleRoleSelect("Trainer")}
+            className={`p-3.5 border rounded-xl flex items-center gap-3 transition text-left ${formData.role === "Trainer" ? "border-purple-600 bg-purple-50/60 ring-2 ring-purple-500/20" : "border-slate-200 hover:border-slate-300 bg-slate-50/50"}`}
           >
             <div className="p-2.5 rounded-lg bg-purple-100 text-purple-700 font-bold shrink-0">
               <ShieldCheck className="w-5 h-5" />
             </div>
             <div>
-              <p className="font-bold text-slate-900 text-xs">Institute Admin</p>
-              <p className="text-[10px] text-slate-500">Full system access & settings</p>
+              <p className="font-bold text-slate-900 text-xs">Trainer</p>
+              <p className="text-[10px] text-slate-500">Batches, courses & teaching</p>
             </div>
           </button>
         </div>
@@ -268,7 +268,6 @@ function AddUserContent() {
               <option value="Branch Manager">Branch Manager</option>
               <option value="Accountant">Accountant</option>
               <option value="Admission Manager">Admission Manager</option>
-              <option value="Institute Admin">Institute Admin</option>
               <option value="Counsellor">Counsellor</option>
               <option value="Telecaller">Telecaller</option>
               <option value="Trainer">Trainer</option>

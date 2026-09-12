@@ -62,6 +62,7 @@ CREATE TABLE public.users (
     ),
     department VARCHAR(50) DEFAULT 'Admissions',
     status VARCHAR(20) DEFAULT 'Active' CHECK (status IN ('Active', 'Inactive', 'Out of Office')),
+    account_status VARCHAR(50) DEFAULT 'Active',
     last_login VARCHAR(50) DEFAULT 'Never',
     avatar TEXT,
     date_of_joining VARCHAR(50),

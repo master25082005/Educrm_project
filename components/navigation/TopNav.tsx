@@ -70,8 +70,14 @@ export default function TopNav() {
       localStorage.removeItem("telecaller_session");
       localStorage.removeItem("student_id");
     }
-    setUser(null);
     try {
+      const currentUserId = authUser?.id;
+      if (currentUserId) {
+        await supabase.from("user_presence").upsert(
+          { user_id: currentUserId, status: "offline", last_seen: new Date().toISOString() },
+          { onConflict: "user_id" }
+        );
+      }
       await supabase.auth.signOut();
     } catch (e) {}
     router.push("/");

@@ -69,14 +69,6 @@ const ROLE_OPTIONS: RoleOption[] = [
     desc: "Oversee branch admissions, batches & attendance"
   },
   {
-    id: "Institution Admin",
-    label: "Institution Admin",
-    targetPath: "/institution-admin/dashboard",
-    icon: UserCheck,
-    color: "from-purple-500 to-pink-600",
-    desc: "Manage branch operations, courses & staff permissions"
-  },
-  {
     id: "Super Admin",
     label: "Super Admin",
     targetPath: "/super-admin/dashboard",
@@ -118,8 +110,8 @@ export default function SignUpPage() {
     const cleanPhone = phone.trim();
     const dbRole = normalizeRoleForDb(selectedRole);
 
-    if (dbRole === "Institute Owner" || dbRole === "Telecaller" || dbRole === "Student") {
-      setError(`${selectedRole} accounts cannot be registered publicly. Accounts must be created by an authorized manager.`);
+    if (dbRole === "Institute Owner" || dbRole === "Institute Admin" || dbRole === "Telecaller" || dbRole === "Student") {
+      setError(`${selectedRole} accounts cannot be registered publicly. Institute Admin creation is managed strictly by your Institute Owner.`);
       return;
     }
 

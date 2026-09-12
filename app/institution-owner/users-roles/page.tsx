@@ -16,22 +16,32 @@ import {
   ChevronLeft,
   Filter,
   MoreVertical,
-  Trash2
+  Trash2,
+  AlertCircle,
+  CheckCircle2,
+  Eye,
+  ShieldAlert,
+  Loader2
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import { supabase } from "@/lib/supabase";
 import KPICard from "@/components/dashboard/KPICard";
+import { toggleAccountHoldAction } from "./actions";
 
 export interface UserItem {
   id: string;
+  rawId: string;
   name: string;
   email: string;
   avatar: string;
   role: string;
   department: string;
   branch: string;
-  status: "Active" | "Inactive";
+  status: "Active" | "Inactive" | "On Hold";
+  accountStatus: "Active" | "On Hold";
+  livePresence: "online" | "offline";
   lastLogin: string;
+  institute_id?: number | null;
 }
 
 export interface RoleItem {
@@ -45,18 +55,8 @@ export interface RoleItem {
 
 const initialUsers: UserItem[] = [
   {
-    id: "USR-2025-001",
-    name: "Rajesh Sharma",
-    email: "rajesh.sharma@educrm.ai",
-    avatar: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=256&h=256&fit=crop",
-    role: "Institute Owner",
-    department: "Management",
-    branch: "Head Office",
-    status: "Active",
-    lastLogin: "31 May 2025, 09:45 AM"
-  },
-  {
     id: "USR-2025-002",
+    rawId: "2025-002",
     name: "Priya Mehta",
     email: "priya.mehta@educrm.ai",
     avatar: "https://images.unsplash.com/photo-1494790108377-be9c29b29330?q=80&w=256&h=256&fit=crop",
@@ -64,10 +64,13 @@ const initialUsers: UserItem[] = [
     department: "Administration",
     branch: "Delhi Main Campus",
     status: "Active",
+    accountStatus: "Active",
+    livePresence: "online",
     lastLogin: "31 May 2025, 09:20 AM"
   },
   {
     id: "USR-2025-003",
+    rawId: "2025-003",
     name: "Amit Verma",
     email: "amit.verma@educrm.ai",
     avatar: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?q=80&w=256&h=256&fit=crop",
@@ -75,10 +78,13 @@ const initialUsers: UserItem[] = [
     department: "Management",
     branch: "Noida Campus",
     status: "Active",
+    accountStatus: "Active",
+    livePresence: "online",
     lastLogin: "31 May 2025, 08:50 AM"
   },
   {
     id: "USR-2025-004",
+    rawId: "2025-004",
     name: "Neha Kapoor",
     email: "neha.kapoor@educrm.ai",
     avatar: "https://images.unsplash.com/photo-1438761681033-6461ffad8d80?q=80&w=256&h=256&fit=crop",
@@ -86,10 +92,13 @@ const initialUsers: UserItem[] = [
     department: "Admissions",
     branch: "Pune Campus",
     status: "Active",
+    accountStatus: "Active",
+    livePresence: "online",
     lastLogin: "31 May 2025, 08:30 AM"
   },
   {
     id: "USR-2025-005",
+    rawId: "2025-005",
     name: "Vikas Patel",
     email: "vikas.patel@educrm.ai",
     avatar: "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?q=80&w=256&h=256&fit=crop",
@@ -97,10 +106,13 @@ const initialUsers: UserItem[] = [
     department: "Finance",
     branch: "Head Office",
     status: "Active",
+    accountStatus: "Active",
+    livePresence: "online",
     lastLogin: "31 May 2025, 08:10 AM"
   },
   {
     id: "USR-2025-006",
+    rawId: "2025-006",
     name: "Sandeep Rao",
     email: "sandeep.rao@educrm.ai",
     avatar: "https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?q=80&w=256&h=256&fit=crop",
@@ -108,10 +120,13 @@ const initialUsers: UserItem[] = [
     department: "Operations",
     branch: "Bangalore Campus",
     status: "Inactive",
+    accountStatus: "Active",
+    livePresence: "offline",
     lastLogin: "30 May 2025, 07:15 PM"
   },
   {
     id: "USR-2025-007",
+    rawId: "2025-007",
     name: "Anjali Singh",
     email: "anjali.singh@educrm.ai",
     avatar: "AS",
@@ -119,107 +134,20 @@ const initialUsers: UserItem[] = [
     department: "Admissions",
     branch: "Kolkata Campus",
     status: "Active",
+    accountStatus: "Active",
+    livePresence: "online",
     lastLogin: "30 May 2025, 06:40 PM"
-  },
-  {
-    id: "USR-2025-008",
-    name: "Rohit Gupta",
-    email: "rohit.gupta@educrm.ai",
-    avatar: "RG",
-    role: "Telecaller",
-    department: "Marketing",
-    branch: "Delhi Main Campus",
-    status: "Active",
-    lastLogin: "30 May 2025, 06:05 PM"
-  },
-  {
-    id: "USR-2025-009",
-    name: "Meera Iyer",
-    email: "meera.iyer@educrm.ai",
-    avatar: "MI",
-    role: "Branch Manager",
-    department: "Management",
-    branch: "Chennai Campus",
-    status: "Active",
-    lastLogin: "30 May 2025, 05:30 PM"
-  },
-  {
-    id: "USR-2025-010",
-    name: "Arjun Nair",
-    email: "arjun.nair@educrm.ai",
-    avatar: "AN",
-    role: "Accountant",
-    department: "Finance",
-    branch: "Pune Campus",
-    status: "Active",
-    lastLogin: "30 May 2025, 05:10 PM"
-  },
-  {
-    id: "USR-2025-011",
-    name: "Kavita Sharma",
-    email: "kavita.sharma@educrm.ai",
-    avatar: "KS",
-    role: "Student",
-    department: "Academics",
-    branch: "Head Office",
-    status: "Active",
-    lastLogin: "30 May 2025, 04:20 PM"
-  },
-  {
-    id: "USR-2025-012",
-    name: "Devendra Singh",
-    email: "devendra.singh@educrm.ai",
-    avatar: "DS",
-    role: "Trainer",
-    department: "Operations",
-    branch: "Delhi Main Campus",
-    status: "Active",
-    lastLogin: "30 May 2025, 03:15 PM"
-  },
-  {
-    id: "USR-2025-013",
-    name: "Shalini Sen",
-    email: "shalini.sen@educrm.ai",
-    avatar: "SS",
-    role: "Student",
-    department: "Academics",
-    branch: "Noida Campus",
-    status: "Active",
-    lastLogin: "30 May 2025, 02:40 PM"
-  },
-  {
-    id: "USR-2025-014",
-    name: "Manoj Joshi",
-    email: "manoj.joshi@educrm.ai",
-    avatar: "MJ",
-    role: "Telecaller",
-    department: "Marketing",
-    branch: "Pune Campus",
-    status: "Active",
-    lastLogin: "30 May 2025, 01:10 PM"
-  },
-  {
-    id: "USR-2025-015",
-    name: "Divya Reddy",
-    email: "divya.reddy@educrm.ai",
-    avatar: "DR",
-    role: "Student",
-    department: "Academics",
-    branch: "Chennai Campus",
-    status: "Active",
-    lastLogin: "30 May 2025, 12:05 PM"
   }
 ];
 
 const initialRoles: RoleItem[] = [
-  { id: "ROL-01", name: "Institute Owner", description: "Full system administration and billing controls", department: "Management", usersCount: 1, status: "Active" },
-  { id: "ROL-02", name: "Institute Admin", description: "Manage branches, staff, academic setups, and site configurations", department: "Administration", usersCount: 1, status: "Active" },
-  { id: "ROL-03", name: "Accountant", description: "Manage fees collection, invoice generation, and expense tracking", department: "Finance", usersCount: 2, status: "Active" },
-  { id: "ROL-04", name: "Branch Manager", description: "Manage branch operations, local batches, and branch staff", department: "Management", usersCount: 2, status: "Active" },
-  { id: "ROL-05", name: "Admission Manager", description: "Manage inquiries, counseling sessions, and student applications", department: "Admissions", usersCount: 2, status: "Active" },
-  { id: "ROL-06", name: "Trainer", description: "Conduct training sessions, manage course syllabus, and track student progress", department: "Operations", usersCount: 2, status: "Active" },
-  { id: "ROL-07", name: "Telecaller", description: "Handle outbound calling campaigns, lead follow-ups, and log feedback", department: "Marketing", usersCount: 2, status: "Active" },
-  { id: "ROL-08", name: "Student", description: "Access course materials, view academic schedule, and submit fee payments", department: "Academics", usersCount: 3, status: "Active" }
+  { id: "ROL-01", name: "Institute Admin", description: "Manage branches, staff, academic setups, and site configurations", department: "Administration", usersCount: 1, status: "Active" },
+  { id: "ROL-02", name: "Accountant", description: "Manage fees collection, invoice generation, and expense tracking", department: "Finance", usersCount: 2, status: "Active" },
+  { id: "ROL-03", name: "Branch Manager", description: "Manage branch operations, local batches, and branch staff", department: "Management", usersCount: 2, status: "Active" },
+  { id: "ROL-04", name: "Admission Manager", description: "Manage inquiries, counseling sessions, and student applications", department: "Admissions", usersCount: 2, status: "Active" },
+  { id: "ROL-05", name: "Trainer", description: "Conduct training sessions, manage course syllabus, and track student progress", department: "Operations", usersCount: 2, status: "Active" },
+  { id: "ROL-06", name: "Telecaller", description: "Handle outbound calling campaigns, lead follow-ups, and log feedback", department: "Marketing", usersCount: 2, status: "Active" },
+  { id: "ROL-07", name: "Student", description: "Access course materials, view academic schedule, and submit fee payments", department: "Academics", usersCount: 3, status: "Active" }
 ];
 
 const getInitials = (name: string) => {
@@ -267,24 +195,87 @@ export default function UsersRolesPage() {
   const [activeActionsId, setActiveActionsId] = useState<string | null>(null);
   const [dropdownCoords, setDropdownCoords] = useState<{ top: number; left: number; openUpward: boolean } | null>(null);
 
+  // Hold / Release Account Confirmation Modal State
+  const [confirmModal, setConfirmModal] = useState<{
+    open: boolean;
+    user: UserItem | null;
+    action: "hold" | "release";
+  }>({ open: false, user: null, action: "hold" });
+  const [holdSubmitting, setHoldSubmitting] = useState(false);
+  const [feedbackMsg, setFeedbackMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const fetchUsers = async () => {
     try {
       setLoading(true);
-      const { data, error } = await supabase.from("users").select("*").order("id", { ascending: false });
-      if (data && data.length > 0) {
-        const mapped = data.map((u: any) => ({
-          id: `USR-${u.id}`,
-          name: u.name || u.full_name || "User",
-          email: u.email || "N/A",
-          avatar: u.avatar || u.name?.slice(0, 2).toUpperCase() || "US",
-          role: u.role || "Staff",
-          department: u.department || "General",
-          branch: u.branch || "Head Office",
-          status: (u.status || "Active") as any,
-          lastLogin: u.last_login || "Recently"
-        }));
+
+      // 1. Get current authenticated owner profile to scope by institute_id
+      const { data: { user: currentUser } } = await supabase.auth.getUser();
+      let ownerInstituteId: number | null = null;
+      if (currentUser) {
+        const { data: ownerProfile } = await supabase
+          .from("users")
+          .select("institute_id")
+          .eq("id", currentUser.id)
+          .maybeSingle();
+        if (ownerProfile?.institute_id) {
+          ownerInstituteId = ownerProfile.institute_id;
+        }
+      }
+
+      // 2. Query public.users excluding Institute Owner / Institution Owner
+      let query = supabase
+        .from("users")
+        .select("*")
+        .neq("role", "Institute Owner")
+        .neq("role", "Institution Owner");
+
+      if (ownerInstituteId) {
+        query = query.eq("institute_id", ownerInstituteId);
+      }
+
+      const { data: usersData, error: usersErr } = await query.order("id", { ascending: false });
+
+      // 3. Query user_presence table for live presence tracking
+      const { data: presenceData } = await supabase.from("user_presence").select("*");
+      const presenceMap: Record<string, "online" | "offline"> = {};
+      if (presenceData) {
+        presenceData.forEach((p: any) => {
+          presenceMap[p.user_id] = p.status === "online" ? "online" : "offline";
+        });
+      }
+
+      if (usersData && usersData.length > 0) {
+        const mapped: UserItem[] = usersData.map((u: any) => {
+          const rawAccountStatus: "Active" | "On Hold" = u.account_status === "On Hold" ? "On Hold" : "Active";
+          const rawPresence: "online" | "offline" = presenceMap[u.id] || "offline";
+          
+          let displayedStatus: "Active" | "Inactive" | "On Hold";
+          if (rawAccountStatus === "On Hold") {
+            displayedStatus = "On Hold";
+          } else if (rawPresence === "online") {
+            displayedStatus = "Active";
+          } else {
+            displayedStatus = "Inactive";
+          }
+
+          return {
+            id: `USR-${u.id}`,
+            rawId: u.id,
+            name: u.name || u.full_name || "User",
+            email: u.email || "N/A",
+            avatar: u.avatar || u.name?.slice(0, 2).toUpperCase() || "US",
+            role: u.role || "Staff",
+            department: u.department || "General",
+            branch: u.branch || "Head Office",
+            status: displayedStatus,
+            accountStatus: rawAccountStatus,
+            livePresence: rawPresence,
+            lastLogin: u.last_login || "Recently",
+            institute_id: u.institute_id
+          };
+        });
         setUsers(mapped);
       } else {
         setUsers(initialUsers);
@@ -301,20 +292,20 @@ export default function UsersRolesPage() {
     setMounted(true);
     fetchUsers();
 
-    const channel = supabase
+    // Realtime Subscriptions for users and user_presence changes
+    const usersChannel = supabase
       .channel("realtime-users-owner")
       .on("postgres_changes", { event: "*", schema: "public", table: "users" }, () => fetchUsers())
+      .on("postgres_changes", { event: "*", schema: "public", table: "user_presence" }, () => fetchUsers())
       .subscribe();
 
     return () => {
-      supabase.removeChannel(channel);
+      supabase.removeChannel(usersChannel);
     };
   }, []);
 
   const getRoleColor = (role: string) => {
     switch (role) {
-      case "Institute Owner":
-        return "bg-purple-50 text-purple-700 border-purple-200";
       case "Institute Admin":
         return "bg-blue-50 text-blue-700 border-blue-200";
       case "Accountant":
@@ -334,7 +325,7 @@ export default function UsersRolesPage() {
     }
   };
 
-  // Filter Options dynamically derived
+  // Dynamic Filter Options
   const roleOptions = useMemo(() => {
     const rolesSet = new Set(users.map(u => u.role));
     return [
@@ -354,7 +345,10 @@ export default function UsersRolesPage() {
   // Filtering Logic
   const filteredUsers = useMemo(() => {
     return users.filter(user => {
-      // 1. Search Query
+      // Exclude Institute Owners strictly
+      const normRole = (user.role || "").toLowerCase().replace(/[\s_\-]/g, "");
+      if (normRole.includes("instituteowner") || normRole.includes("institutionowner")) return false;
+
       if (searchQuery) {
         const query = searchQuery.toLowerCase();
         const matchesSearch =
@@ -365,13 +359,8 @@ export default function UsersRolesPage() {
         if (!matchesSearch) return false;
       }
 
-      // 2. Status Filter
       if (statusFilter !== "All" && user.status !== statusFilter) return false;
-
-      // 3. Role Filter
       if (roleFilter !== "All" && user.role !== roleFilter) return false;
-
-      // 4. Department Filter
       if (departmentFilter !== "All" && user.department !== departmentFilter) return false;
 
       return true;
@@ -402,16 +391,14 @@ export default function UsersRolesPage() {
     return filteredRoles.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
   }, [filteredRoles, currentPage]);
 
-  // Compute dynamic KPI stats
-  const totalUsersCount = users.length;
-  const activeUsersCount = users.filter(u => u.status === "Active").length;
-  const newUsersCount = users.filter(u => u.id.startsWith("USR-2025-")).length; // Matches our mock format or standard entries
+  // Dynamic KPI Stats scoped exclusively to subordinate users
+  const totalUsersCount = filteredUsers.length;
+  const activeUsersCount = users.filter(u => u.livePresence === "online" && u.accountStatus !== "On Hold").length;
+  const onHoldUsersCount = users.filter(u => u.accountStatus === "On Hold").length;
   const totalRolesCount = roles.length;
-  const adminUsersCount = users.filter(u => u.role === "Institute Admin").length;
 
   const rolesCounts = useMemo(() => {
     return {
-      "Institute Owner": users.filter(u => u.role === "Institute Owner").length,
       "Institute Admin": users.filter(u => u.role === "Institute Admin").length,
       "Accountant": users.filter(u => u.role === "Accountant").length,
       "Branch Manager": users.filter(u => u.role === "Branch Manager").length,
@@ -422,24 +409,49 @@ export default function UsersRolesPage() {
     };
   }, [users]);
 
-  // CRUD operation fallbacks
-  const handleToggleUserStatus = async (user: UserItem) => {
-    const newStatus = user.status === "Active" ? "Inactive" : "Active";
+  // Handle Hold / Release Account Action Execution
+  const handleConfirmAccountHold = async () => {
+    if (!confirmModal.user) return;
+    setHoldSubmitting(true);
+    setFeedbackMsg(null);
+
+    const isHolding = confirmModal.action === "hold";
     try {
-      const rawId = user.id.replace("USR-", "");
-      const { error } = await supabase.from("users").update({ status: newStatus }).eq("id", rawId);
-      if (error) throw error;
-      setUsers(prev => prev.map(u => u.id === user.id ? { ...u, status: newStatus } : u));
-    } catch (err) {
-      console.error("Error updating user status:", err);
-      setUsers(prev => prev.map(u => u.id === user.id ? { ...u, status: newStatus } : u));
+      const res = await toggleAccountHoldAction({
+        targetUserId: confirmModal.user.rawId || confirmModal.user.id,
+        hold: isHolding
+      });
+
+      if (!res.success) {
+        setFeedbackMsg({ type: "error", text: res.message || "Failed to update account hold status." });
+        setHoldSubmitting(false);
+        return;
+      }
+
+      setFeedbackMsg({
+        type: "success",
+        text: isHolding ? "Account has been placed on hold." : "Account access has been restored."
+      });
+
+      // Close modal and refetch
+      setTimeout(() => {
+        setConfirmModal({ open: false, user: null, action: "hold" });
+        setFeedbackMsg(null);
+        fetchUsers();
+      }, 1200);
+
+    } catch (err: any) {
+      console.error("Error executing account hold action:", err);
+      setFeedbackMsg({ type: "error", text: err?.message || "An unexpected error occurred." });
+    } finally {
+      setHoldSubmitting(false);
     }
   };
 
   const handleDeleteUser = async (user: UserItem) => {
     if (!confirm(`Are you sure you want to delete user ${user.name}?`)) return;
     try {
-      const rawId = user.id.replace("USR-", "");
+      const rawId = user.rawId || user.id.replace("USR-", "");
       const { error } = await supabase.from("users").delete().eq("id", rawId);
       if (error) throw error;
       setUsers(prev => prev.filter(u => u.id !== user.id));
@@ -515,8 +527,8 @@ export default function UsersRolesPage() {
       setDropdownCoords(null);
     } else {
       const rect = e.currentTarget.getBoundingClientRect();
-      const popoverHeight = 110;
-      const popoverWidth = 160;
+      const popoverHeight = 130;
+      const popoverWidth = 170;
       const spaceBelow = window.innerHeight - rect.bottom - 12;
       const spaceAbove = rect.top - 12;
       const openUpward = spaceBelow < popoverHeight && spaceAbove > spaceBelow;
@@ -571,10 +583,19 @@ export default function UsersRolesPage() {
               Manage system users, roles and their permissions.
             </p>
           </div>
+          <div className="flex items-center gap-3">
+            <Link
+              href="/institution-owner/users/add"
+              className="px-4 py-2.5 bg-[#613AF5] hover:bg-[#4f2de8] text-white rounded-xl font-bold text-xs shadow-md shadow-violet-500/20 transition flex items-center gap-2 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Add User</span>
+            </Link>
+          </div>
         </div>
 
         {/* KPI Cards */}
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 flex-shrink-0">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 flex-shrink-0">
           <KPICard
             label="Total Users"
             value={totalUsersCount}
@@ -588,9 +609,9 @@ export default function UsersRolesPage() {
             variant="emerald"
           />
           <KPICard
-            label="New Users (Month)"
-            value={newUsersCount}
-            icon={Plus}
+            label="On Hold Users"
+            value={onHoldUsersCount}
+            icon={Lock}
             variant="amber"
           />
           <KPICard
@@ -599,141 +620,145 @@ export default function UsersRolesPage() {
             icon={Shield}
             variant="blue"
           />
-          <KPICard
-            label="Administrators"
-            value={adminUsersCount}
-            icon={Lock}
-            variant="purple"
-          />
         </div>
 
-        {/* Filter Card */}
-        <div className="bg-white border border-slate-200/85 rounded-2xl p-4 flex items-center gap-3 shadow-sm flex-shrink-0 relative">
-          <div className="w-[150px] flex-shrink-0">
-            <EduSelect
-              value={activeTab}
-              onChange={(val) => {
-                setActiveTab(val as "users" | "roles");
-                setCurrentPage(1);
-              }}
-              options={[
-                { value: "users", label: "Users View" },
-                { value: "roles", label: "Roles View" }
-              ]}
-              placeholder="Select View"
-            />
+        {/* Filters & Control Bar */}
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-white p-3 rounded-2xl border border-slate-200/80 shadow-xs flex-shrink-0">
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => { setActiveTab("users"); setCurrentPage(1); }}
+              className={`h-9 px-4 rounded-xl font-bold text-[12px] transition-all cursor-pointer ${
+                activeTab === "users" 
+                  ? "bg-[#613AF5] text-white shadow-md shadow-violet-500/20" 
+                  : "bg-slate-100 text-slate-600 hover:bg-slate-200/80"
+              }`}
+            >
+              Users ({users.length})
+            </button>
+            <button
+              onClick={() => { setActiveTab("roles"); setCurrentPage(1); }}
+              className={`h-9 px-4 rounded-xl font-bold text-[12px] transition-all cursor-pointer ${
+                activeTab === "roles" 
+                  ? "bg-[#613AF5] text-white shadow-md shadow-violet-500/20" 
+                  : "bg-slate-100 text-slate-600 hover:bg-slate-200/80"
+              }`}
+            >
+              Roles ({roles.length})
+            </button>
           </div>
 
-          <div className="relative flex-1 min-w-[200px]">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
-            <input
-              ref={searchInputRef}
-              type="text"
-              placeholder={activeTab === "users" ? "Search by user name, email, role or branch..." : "Search by role name or description..."}
-              value={searchQuery}
-              onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }}
-              className="w-full h-9 bg-white border border-slate-200 rounded-lg pl-10 pr-3 text-[13px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] transition-colors"
-            />
-          </div>
-
-          {activeTab === "users" && (
-            <div className="relative">
-              <button
-                onClick={() => {
-                  if (!showFilterPanel) {
-                    setTempRoleFilter(roleFilter);
-                    setTempDepartmentFilter(departmentFilter);
-                    setTempStatusFilter(statusFilter);
-                  }
-                  setShowFilterPanel(!showFilterPanel);
-                }}
-                className={`h-9 px-3 border rounded-lg text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors ${
-                  showFilterPanel 
-                    ? "bg-violet-50 text-[#613AF5] border-[#613AF5]/20" 
-                    : "bg-white hover:bg-slate-50 text-[#613AF5] border-slate-200"
-                }`}
-              >
-                <Filter className="w-3.5 h-3.5 text-slate-400" /> Filter
-              </button>
-
-              {/* Filter Popover overlay dropdown */}
-              {showFilterPanel && (
-                <div className="absolute right-0 mt-2 bg-white border border-slate-200 rounded-2xl p-5 shadow-xl w-72 z-[100] space-y-4 animate-in fade-in slide-in-from-top-2 duration-150 text-left">
-                  <h4 className="text-[13px] font-bold text-slate-800 border-b border-slate-100 pb-2">Filter Users</h4>
-                  
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Status</label>
-                    <EduSelect
-                      value={tempStatusFilter}
-                      onChange={(val) => setTempStatusFilter(val)}
-                      placeholder="All Statuses"
-                      options={[
-                        { value: "All", label: "All Statuses" },
-                        { value: "Active", label: "Active" },
-                        { value: "Inactive", label: "Inactive" }
-                      ]}
-                      className="w-full"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Role</label>
-                    <EduSelect
-                      value={tempRoleFilter}
-                      onChange={(val) => setTempRoleFilter(val)}
-                      placeholder="All Roles"
-                      options={roleOptions}
-                      className="w-full"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Department</label>
-                    <EduSelect
-                      value={tempDepartmentFilter}
-                      onChange={(val) => setTempDepartmentFilter(val)}
-                      placeholder="All Departments"
-                      options={departmentOptions}
-                      className="w-full"
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between pt-3 border-t border-slate-100 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setTempRoleFilter("All");
-                        setTempDepartmentFilter("All");
-                        setTempStatusFilter("All");
-                        setRoleFilter("All");
-                        setDepartmentFilter("All");
-                        setStatusFilter("All");
-                        setShowFilterPanel(false);
-                      }}
-                      className="px-3 py-2 text-slate-555 hover:text-rose-600 font-semibold text-[12px] hover:underline cursor-pointer"
-                    >
-                      Clear Filters
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRoleFilter(tempRoleFilter);
-                        setDepartmentFilter(tempDepartmentFilter);
-                        setStatusFilter(tempStatusFilter);
-                        setShowFilterPanel(false);
-                      }}
-                      className="bg-[#613AF5] hover:bg-[#4f2de8] text-white font-bold text-[12px] px-3.5 py-2 rounded-xl shadow-sm transition-colors cursor-pointer"
-                    >
-                      Apply Filters
-                    </button>
-                  </div>
-                </div>
-              )}
+          <div className="flex items-center gap-2.5 flex-1 max-w-md">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={searchQuery}
+                onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }}
+                placeholder={activeTab === "users" ? "Search users..." : "Search roles..."}
+                className="w-full h-9 pl-9 pr-3 text-[12px] font-semibold bg-slate-50 border border-slate-200 rounded-xl text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#613AF5] focus:bg-white transition-all"
+              />
             </div>
-          )}
 
-          <div className="flex-shrink-0 bg-violet-50 text-[#613AF5] border border-[#613AF5]/20 rounded-lg px-3 h-9 flex items-center justify-center font-semibold text-[12px]">
-            {activeTab === "users" ? `${filteredUsers.length} Users` : `${filteredRoles.length} Roles`}
+            {activeTab === "users" && (
+              <div className="relative">
+                <button
+                  onClick={() => {
+                    if (!showFilterPanel) {
+                      setTempRoleFilter(roleFilter);
+                      setTempDepartmentFilter(departmentFilter);
+                      setTempStatusFilter(statusFilter);
+                    }
+                    setShowFilterPanel(!showFilterPanel);
+                  }}
+                  className={`h-9 px-3 border rounded-lg text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors ${
+                    showFilterPanel 
+                      ? "bg-violet-50 text-[#613AF5] border-[#613AF5]/20" 
+                      : "bg-white hover:bg-slate-50 text-[#613AF5] border-slate-200"
+                  }`}
+                >
+                  <Filter className="w-3.5 h-3.5 text-slate-400" /> Filter
+                </button>
+
+                {showFilterPanel && (
+                  <div className="absolute right-0 mt-2 bg-white border border-slate-200 rounded-2xl p-5 shadow-xl w-72 z-[100] space-y-4 text-left font-sans">
+                    <h4 className="text-[13px] font-bold text-slate-800 border-b border-slate-100 pb-2">Filter Users</h4>
+                    
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Status</label>
+                      <EduSelect
+                        value={tempStatusFilter}
+                        onChange={(val) => setTempStatusFilter(val)}
+                        placeholder="All Statuses"
+                        options={[
+                          { value: "All", label: "All Statuses" },
+                          { value: "Active", label: "Active" },
+                          { value: "Inactive", label: "Inactive" },
+                          { value: "On Hold", label: "On Hold" }
+                        ]}
+                        className="w-full"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Role</label>
+                      <EduSelect
+                        value={tempRoleFilter}
+                        onChange={(val) => setTempRoleFilter(val)}
+                        placeholder="All Roles"
+                        options={roleOptions}
+                        className="w-full"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Department</label>
+                      <EduSelect
+                        value={tempDepartmentFilter}
+                        onChange={(val) => setTempDepartmentFilter(val)}
+                        placeholder="All Departments"
+                        options={departmentOptions}
+                        className="w-full"
+                      />
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+                      <button
+                        onClick={() => {
+                          setRoleFilter(tempRoleFilter);
+                          setDepartmentFilter(tempDepartmentFilter);
+                          setStatusFilter(tempStatusFilter);
+                          setShowFilterPanel(false);
+                          setCurrentPage(1);
+                        }}
+                        className="flex-1 py-1.5 bg-[#613AF5] hover:bg-[#4f2de8] text-white rounded-lg text-[12px] font-bold transition cursor-pointer"
+                      >
+                        Apply Filters
+                      </button>
+                      <button
+                        onClick={() => {
+                          setRoleFilter("All");
+                          setDepartmentFilter("All");
+                          setStatusFilter("All");
+                          setTempRoleFilter("All");
+                          setTempDepartmentFilter("All");
+                          setTempStatusFilter("All");
+                          setShowFilterPanel(false);
+                          setCurrentPage(1);
+                        }}
+                        className="px-3 py-1.5 border border-slate-200 text-slate-600 hover:bg-slate-50 rounded-lg text-[12px] font-bold transition cursor-pointer"
+                      >
+                        Reset
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="flex-shrink-0 bg-violet-50 text-[#613AF5] border border-[#613AF5]/20 rounded-lg px-3 h-9 flex items-center justify-center font-semibold text-[12px]">
+              {activeTab === "users" ? `${filteredUsers.length} Users` : `${filteredRoles.length} Roles`}
+            </div>
           </div>
         </div>
 
@@ -748,7 +773,7 @@ export default function UsersRolesPage() {
                     <th className="py-2.5 px-3 min-w-[200px]">User</th>
                     <th className="py-2.5 px-3 min-w-[150px]">Role</th>
                     <th className="py-2.5 px-3 min-w-[150px]">Branch</th>
-                    <th className="py-2.5 px-3 w-[100px] text-center">Status</th>
+                    <th className="py-2.5 px-3 w-[120px] text-center">Status</th>
                     <th className="py-2.5 px-3 text-center w-[60px] rounded-tr-2xl">Actions</th>
                   </tr>
                 </thead>
@@ -787,8 +812,10 @@ export default function UsersRolesPage() {
                           {user.branch}
                         </td>
                         <td className="py-3 px-3 text-center">
-                          <span className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
-                            user.status === "Active" 
+                          <span className={`inline-block px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border ${
+                            user.status === "On Hold"
+                              ? "bg-amber-50 text-amber-800 border-amber-300 shadow-2xs"
+                              : user.status === "Active"
                               ? "bg-emerald-50 text-emerald-700 border-emerald-200" 
                               : "bg-rose-50 text-rose-700 border-rose-200"
                           }`}>
@@ -813,7 +840,7 @@ export default function UsersRolesPage() {
                   {filteredUsers.length === 0 && (
                     <tr>
                       <td colSpan={6} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
-                        No users found matching search criteria.
+                        No subordinate users found matching search criteria.
                       </td>
                     </tr>
                   )}
@@ -875,19 +902,12 @@ export default function UsersRolesPage() {
                       </tr>
                     );
                   })}
-                  {filteredRoles.length === 0 && (
-                    <tr>
-                      <td colSpan={6} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
-                        No roles found matching search criteria.
-                      </td>
-                    </tr>
-                  )}
                 </tbody>
               </table>
             )}
           </div>
 
-          {/* Pagination */}
+          {/* Pagination Footer */}
           <div className="flex items-center justify-between px-4 py-2.5 border-t border-slate-100 bg-[#F8FAFC] rounded-b-2xl flex-shrink-0">
             {activeTab === "users" ? (
               <>
@@ -920,38 +940,75 @@ export default function UsersRolesPage() {
         </div>
       </div>
 
-      {/* Portal action overlay dropdown */}
+      {/* 3-Dots Action Popover Overlay Dropdown */}
       {activeActionsId !== null && dropdownCoords && mounted && typeof document !== "undefined" && createPortal(
         <>
           <div className="fixed inset-0 z-[9998] bg-transparent"
             onClick={(e) => { e.stopPropagation(); setActiveActionsId(null); setDropdownCoords(null); }} />
           <div
-            style={{ position: "fixed", top: dropdownCoords.top, left: dropdownCoords.left, width: "10rem" }}
-            className="bg-white border border-slate-150 rounded-xl shadow-lg p-1.5 z-[9999] text-left space-y-0.5 animate-in fade-in slide-in-from-top-2 duration-150 font-sans"
+            style={{ position: "fixed", top: dropdownCoords.top, left: dropdownCoords.left, width: "11rem" }}
+            className="bg-white border border-slate-200 rounded-xl shadow-lg p-1.5 z-[9999] text-left space-y-0.5 animate-in fade-in slide-in-from-top-2 duration-150 font-sans"
             onClick={(e) => e.stopPropagation()}>
             {activeTab === "users" ? (
               (() => {
                 const user = users.find((u) => u.id === activeActionsId);
                 if (!user) return null;
+                const isHeld = user.accountStatus === "On Hold";
                 return (
                   <>
-                    <button onClick={() => {
-                      handleToggleUserStatus(user);
-                      setActiveActionsId(null);
-                      setDropdownCoords(null);
-                    }}
-                      className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors text-left font-sans">
-                      <UserCheck className="w-4 h-4 text-emerald-500" />
-                      <span>{user.status === "Active" ? "Set Inactive" : "Set Active"}</span>
+                    <button
+                      onClick={() => {
+                        alert(`User Details:\nName: ${user.name}\nEmail: ${user.email}\nRole: ${user.role}\nDepartment: ${user.department}\nLive Presence: ${user.livePresence}\nAccount Access: ${user.accountStatus}`);
+                        setActiveActionsId(null);
+                        setDropdownCoords(null);
+                      }}
+                      className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors text-left font-sans"
+                    >
+                      <Eye className="w-4 h-4 text-indigo-500" />
+                      <span>View Details</span>
                     </button>
+
+                    <button
+                      onClick={() => {
+                        setActiveActionsId(null);
+                        setDropdownCoords(null);
+                        setConfirmModal({
+                          open: true,
+                          user,
+                          action: isHeld ? "release" : "hold"
+                        });
+                      }}
+                      className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg cursor-pointer font-bold text-[12px] transition-colors text-left font-sans ${
+                        isHeld
+                          ? "text-emerald-700 hover:bg-emerald-50"
+                          : "text-amber-700 hover:bg-amber-50"
+                      }`}
+                    >
+                      {isHeld ? (
+                        <>
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                          <span>Release Account</span>
+                        </>
+                      ) : (
+                        <>
+                          <Lock className="w-4 h-4 text-amber-600" />
+                          <span>Hold Account</span>
+                        </>
+                      )}
+                    </button>
+
                     <div className="border-t border-slate-100 my-1" />
-                    <button onClick={() => {
-                      handleDeleteUser(user);
-                      setActiveActionsId(null);
-                      setDropdownCoords(null);
-                    }}
-                      className="w-full flex items-center gap-2 px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors text-left font-bold font-sans">
-                      <Trash2 className="w-4 h-4 text-rose-500" /><span>Delete User</span>
+
+                    <button
+                      onClick={() => {
+                        handleDeleteUser(user);
+                        setActiveActionsId(null);
+                        setDropdownCoords(null);
+                      }}
+                      className="w-full flex items-center gap-2 px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors text-left font-bold font-sans"
+                    >
+                      <Trash2 className="w-4 h-4 text-rose-500" />
+                      <span>Delete User</span>
                     </button>
                   </>
                 );
@@ -988,6 +1045,82 @@ export default function UsersRolesPage() {
         </>,
         document.body
       )}
+
+      {/* Confirmation Modal for Hold / Release Account */}
+      {confirmModal.open && confirmModal.user && mounted && typeof document !== "undefined" && createPortal(
+        <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200 font-sans">
+          <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-2xl max-w-md w-full space-y-5 text-left animate-in zoom-in-95 duration-150">
+            <div className="flex items-center gap-3">
+              <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                confirmModal.action === "hold"
+                  ? "bg-amber-100 text-amber-700"
+                  : "bg-emerald-100 text-emerald-700"
+              }`}>
+                {confirmModal.action === "hold" ? <Lock className="w-5 h-5" /> : <CheckCircle2 className="w-5 h-5" />}
+              </div>
+              <div>
+                <h3 className="text-lg font-black text-slate-900 tracking-tight">
+                  {confirmModal.action === "hold" ? "Hold Account?" : "Release Account?"}
+                </h3>
+                <p className="text-xs font-semibold text-slate-500">
+                  {confirmModal.action === "hold"
+                    ? "Temporarily block user access"
+                    : "Restore user application access"}
+                </p>
+              </div>
+            </div>
+
+            <p className="text-xs font-medium text-slate-600 leading-relaxed bg-slate-50 p-3.5 rounded-xl border border-slate-200/80">
+              {confirmModal.action === "hold"
+                ? `Are you sure you want to temporarily block access for ${confirmModal.user.name} (${confirmModal.user.email})? The user will not be able to log into the application while on hold.`
+                : `This will allow ${confirmModal.user.name} (${confirmModal.user.email}) to log into the application again.`}
+            </p>
+
+            {feedbackMsg && (
+              <div className={`p-3 rounded-xl flex items-center gap-2 text-xs font-bold ${
+                feedbackMsg.type === "error"
+                  ? "bg-rose-50 text-rose-700 border border-rose-200"
+                  : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+              }`}>
+                {feedbackMsg.type === "error" ? <AlertCircle className="w-4 h-4 text-rose-500 shrink-0" /> : <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />}
+                <span>{feedbackMsg.text}</span>
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                type="button"
+                disabled={holdSubmitting}
+                onClick={() => setConfirmModal({ open: false, user: null, action: "hold" })}
+                className="px-4 py-2 border border-slate-200 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-50 transition cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={holdSubmitting}
+                onClick={handleConfirmAccountHold}
+                className={`px-5 py-2 rounded-xl text-xs font-bold text-white shadow-md transition flex items-center gap-2 cursor-pointer disabled:opacity-50 ${
+                  confirmModal.action === "hold"
+                    ? "bg-amber-600 hover:bg-amber-700 shadow-amber-600/20"
+                    : "bg-emerald-600 hover:bg-emerald-700 shadow-emerald-600/20"
+                }`}
+              >
+                {holdSubmitting ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Processing...</span>
+                  </>
+                ) : (
+                  <span>{confirmModal.action === "hold" ? "Hold Account" : "Release Account"}</span>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
     </div>
   );
 }
