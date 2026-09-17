@@ -72,7 +72,38 @@ export default function CoursesPage() {
   const fetchCourses = async () => {
     try {
       setLoading(true);
-      const { data, error } = await supabase.from("enrolled_courses").select("*").order("id", { ascending: false });
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) {
+        setCourses([]);
+        return;
+      }
+      const { data: profile } = await supabase
+        .from("users")
+        .select("institute_id")
+        .eq("id", user.id)
+        .maybeSingle();
+
+      const userInstituteId = profile?.institute_id;
+      if (!userInstituteId) {
+        setCourses([]);
+        return;
+      }
+
+      let { data, error } = await supabase
+        .from("courses")
+        .select("*")
+        .eq("institute_id", userInstituteId)
+        .order("id", { ascending: false });
+
+      if (!data || data.length === 0) {
+        const res = await supabase
+          .from("enrolled_courses")
+          .select("*")
+          .eq("institute_id", userInstituteId)
+          .order("id", { ascending: false });
+        data = res.data;
+      }
+
       if (data && data.length > 0) {
         const mapped = data.map((c: any) => ({
           id: c.id,
@@ -84,7 +115,9 @@ export default function CoursesPage() {
           fee: Number(c.fee || c.course_fee || 100000),
           enrollments: c.enrollments || c.total_students || 0,
           status: (c.status || "Active") as any,
-          category: c.category || "General"
+          category: c.category || "General",
+          shortDesc: c.short_desc || c.description || "",
+          detailedDesc: c.detailed_desc || c.description || ""
         }));
         setCourses(mapped);
       } else {
@@ -92,6 +125,7 @@ export default function CoursesPage() {
       }
     } catch (err) {
       console.error("Error fetching courses:", err);
+      setCourses([]);
     } finally {
       setLoading(false);
     }
@@ -467,8 +501,7 @@ export default function CoursesPage() {
                   <th className="py-2.5 px-3 w-[100px]">Duration</th>
                   <th className="py-2.5 px-3 w-[100px] text-right">Fee (₹)</th>
                   <th className="py-2.5 px-3 w-[110px] text-right">Enrollments</th>
-                  <th className="py-2.5 px-3 w-[90px] text-center">Status</th>
-                  <th className="py-2.5 px-3 w-[80px] text-center rounded-tr-2xl">Actions</th>
+                  <th className="py-2.5 px-3 w-[90px] text-center rounded-tr-2xl">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -476,7 +509,14 @@ export default function CoursesPage() {
                   paginatedCourses.map((course, index) => {
                     const absoluteIndex = (currentPage - 1) * pageSize + index + 1;
                     return (
-                      <tr key={course.id} className="hover:bg-[#F8FAFC] transition-colors duration-150 text-[12px] h-[47px] align-middle">
+                      <tr
+                        key={course.id}
+                        onClick={() => {
+                          setSelectedCourse(course);
+                          setIsViewModalOpen(true);
+                        }}
+                        className="hover:bg-[#F8FAFC] transition-colors duration-150 text-[12px] h-[47px] align-middle cursor-pointer"
+                      >
                         <td className="py-3 px-4 text-center text-slate-400 font-semibold">{absoluteIndex}</td>
                         <td className="py-3 px-3 font-semibold text-slate-800">
                           <div className="flex items-center gap-2">
@@ -514,25 +554,12 @@ export default function CoursesPage() {
                             {course.status}
                           </span>
                         </td>
-                        <td className="py-3 px-3 text-center" onClick={(e) => e.stopPropagation()}>
-                          <button
-                            onClick={(e) => handleToggleActions(e, course)}
-                            className={cn(
-                              "p-1 border rounded-lg cursor-pointer bg-white transition-all",
-                              activeDropdownId === course.id
-                                ? "border-[#613AF5] text-[#613AF5] bg-violet-50/50"
-                                : "border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-700"
-                            )}
-                          >
-                            <MoreVertical className="w-3.5 h-3.5" />
-                          </button>
-                        </td>
                       </tr>
                     );
                   })
                 ) : (
                   <tr>
-                    <td colSpan={10} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
+                    <td colSpan={9} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
                       No courses found matching current filters.
                     </td>
                   </tr>

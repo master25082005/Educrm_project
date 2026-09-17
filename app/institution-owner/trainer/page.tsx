@@ -77,7 +77,30 @@ export default function TrainerPage() {
   const fetchTrainers = async () => {
     try {
       setLoading(true);
-      const { data, error } = await supabase.from("users").select("*").order("id", { ascending: false });
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) {
+        setStaff([]);
+        return;
+      }
+      const { data: profile } = await supabase
+        .from("users")
+        .select("institute_id")
+        .eq("id", user.id)
+        .maybeSingle();
+
+      const userInstituteId = profile?.institute_id;
+      if (!userInstituteId) {
+        setStaff([]);
+        return;
+      }
+
+      const { data, error } = await supabase
+        .from("users")
+        .select("*")
+        .eq("institute_id", userInstituteId)
+        .ilike("role", "Trainer")
+        .order("id", { ascending: false });
+
       if (data && data.length > 0) {
         const mapped = data.map((u: any) => ({
           id: u.id,
@@ -609,8 +632,7 @@ export default function TrainerPage() {
                     <th className="py-2.5 px-3 min-w-[140px]">Designation</th>
                     <th className="py-2.5 px-3 min-w-[140px]">Branch</th>
                     <th className="py-2.5 px-3 min-w-[120px]">Contact</th>
-                    <th className="py-2.5 px-3 w-[100px] text-center">Status</th>
-                    <th className="py-2.5 px-3 w-[80px] text-center rounded-tr-2xl">Actions</th>
+                    <th className="py-2.5 px-3 w-[100px] text-center rounded-tr-2xl">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 bg-white">
@@ -618,7 +640,11 @@ export default function TrainerPage() {
                     paginatedStaff.map((item, index) => {
                       const absoluteIndex = (currentPage - 1) * pageSize + index + 1;
                       return (
-                        <tr key={item.id} className="hover:bg-[#F8FAFC] transition-colors duration-150 text-[12px] h-[47px] align-middle">
+                        <tr
+                          key={item.id}
+                          onClick={() => setViewModalTrainer(item)}
+                          className="hover:bg-[#F8FAFC] transition-colors duration-150 text-[12px] h-[47px] align-middle cursor-pointer"
+                        >
                           <td className="py-3 px-4 text-center text-slate-400 font-semibold">{absoluteIndex}</td>
                           <td className="py-3 px-3">
                             <div className="flex items-center gap-3">
@@ -664,25 +690,12 @@ export default function TrainerPage() {
                               {item.status}
                             </span>
                           </td>
-                          <td className="py-3 px-3 text-center" onClick={(e) => e.stopPropagation()}>
-                            <button
-                              onClick={(e) => handleToggleActions(e, item)}
-                              className={cn(
-                                "p-1 border rounded-lg cursor-pointer bg-white transition-all",
-                                activeDropdownId === item.id
-                                  ? "border-[#613AF5] text-[#613AF5] bg-violet-50/50"
-                                  : "border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-700"
-                              )}
-                            >
-                              <MoreVertical className="w-3.5 h-3.5" />
-                            </button>
-                          </td>
                         </tr>
                       );
                     })
                   ) : (
                     <tr>
-                      <td colSpan={9} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
+                      <td colSpan={8} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
                         No trainer records found.
                       </td>
                     </tr>

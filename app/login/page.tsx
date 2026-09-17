@@ -276,9 +276,11 @@ export default function LoginPage() {
 
       // Step 4: Validate Account Hold status
       if (profile.account_status === "On Hold") {
-        console.warn(`[performLogin] Account on hold: ${profile.email}`);
+        console.info(`[performLogin] Account on hold (access denied): ${profile.email}`);
         await supabase.auth.signOut();
-        throw new Error("Your account is on hold. Please contact your Institute Owner.");
+        setError("Your account is on hold. Please contact your Institute Owner.");
+        setIsLoading(false);
+        return;
       }
 
       // Step 5: Validate account status

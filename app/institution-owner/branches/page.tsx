@@ -55,16 +55,34 @@ export default function BranchesPage() {
   const fetchBranches = async () => {
     try {
       setLoading(true);
-      let res = await supabase.from("branches").select("*").order("id", { ascending: false });
-      if (res.error || !res.data || res.data.length === 0) {
-        res = await supabase.from("institutes").select("*").order("id", { ascending: false });
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) {
+        setBranches([]);
+        return;
       }
+      const { data: profile } = await supabase
+        .from("users")
+        .select("institute_id")
+        .eq("id", user.id)
+        .maybeSingle();
+
+      const userInstituteId = profile?.institute_id;
+      if (!userInstituteId) {
+        setBranches([]);
+        return;
+      }
+
+      const res = await supabase
+        .from("branches")
+        .select("*")
+        .eq("institute_id", userInstituteId)
+        .order("id", { ascending: false });
 
       if (res.data && res.data.length > 0) {
         const mapped = res.data.map((b: any) => ({
           id: String(b.id),
-          name: b.name || b.institute_name || "Branch",
-          code: b.code || b.institute_code || `BR-${b.id}`,
+          name: b.name || b.branch_name || "Branch",
+          code: b.code || b.branch_code || `BR-${b.id}`,
           location: b.location || b.city || "Head Office",
           region: (b.region || "North") as any,
           status: (b.status || "Active") as any,
@@ -95,7 +113,7 @@ export default function BranchesPage() {
 
     const channel = supabase
       .channel("realtime-branches-owner")
-      .on("postgres_changes", { event: "*", schema: "public", table: "institutes" }, () => fetchBranches())
+      .on("postgres_changes", { event: "*", schema: "public", table: "branches" }, () => fetchBranches())
       .subscribe();
 
     return () => {
@@ -543,7 +561,7 @@ export default function BranchesPage() {
                 ) : (
                   <tr>
                     <td colSpan={10} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
-                      No branches match your filters. Try adjusting them or clear filters.
+                      No branches found.
                     </td>
                   </tr>
                 )}
