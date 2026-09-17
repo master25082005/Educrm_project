@@ -149,12 +149,28 @@ export default function LoginPage() {
         try {
           const { data: { user } } = await supabase.auth.getUser();
           if (user) {
-            // Authoritative profile lookup directly by authenticated user ID
-            const { data: profile, error: pErr } = await supabase
+            // Authoritative profile lookup directly by authenticated user ID with fallback for optional schema columns
+            let profile: any = null;
+            let pErr: any = null;
+
+            const { data: fullProfile, error: initialErr } = await supabase
               .from("users")
               .select("id, role, status, account_status")
               .eq("id", user.id)
               .maybeSingle();
+
+            if (initialErr && (initialErr.code === "42703" || initialErr.message?.includes("account_status"))) {
+              const { data: coreProfile, error: coreErr } = await supabase
+                .from("users")
+                .select("id, role, status")
+                .eq("id", user.id)
+                .maybeSingle();
+              profile = coreProfile ? { ...coreProfile, account_status: "Active" } : null;
+              pErr = coreErr;
+            } else {
+              profile = fullProfile;
+              pErr = initialErr;
+            }
 
             if (!pErr && profile && profile.account_status !== "On Hold" && profile.status === "Active" && profile.role) {
               const targetPath = getRoleDashboard(profile.role);
@@ -203,7 +219,7 @@ export default function LoginPage() {
       });
 
       if (authError || !data?.user) {
-        console.error("[performLogin] Sign-in error:", authError?.message);
+        console.error("[performLogin] Sign-in auth error:", authError?.message);
         throw new Error(authError?.message || "Invalid login credentials.");
       }
 
@@ -212,15 +228,42 @@ export default function LoginPage() {
       }
 
       // Step 2: Query authoritative public.users profile by auth.users.id
-      const { data: profile, error: profileError } = await supabase
+      let profile: any = null;
+      let profileError: any = null;
+
+      const { data: fullProfile, error: initialErr } = await supabase
         .from("users")
         .select("id, email, name, role, status, account_status")
         .eq("id", data.user.id)
         .maybeSingle();
 
+      if (initialErr && (initialErr.code === "42703" || initialErr.message?.includes("account_status"))) {
+        console.warn("[performLogin] 'account_status' column not found in DB schema. Falling back to core profile fields.");
+        const { data: coreProfile, error: coreErr } = await supabase
+          .from("users")
+          .select("id, email, name, role, status")
+          .eq("id", data.user.id)
+          .maybeSingle();
+        profile = coreProfile ? { ...coreProfile, account_status: "Active" } : null;
+        profileError = coreErr;
+      } else {
+        profile = fullProfile;
+        profileError = initialErr;
+      }
+
       if (profileError) {
-        console.error("[performLogin] Profile lookup error:", profileError);
+        console.error("[performLogin] Profile lookup error details:", {
+          code: profileError.code,
+          message: profileError.message,
+          details: profileError.details,
+          hint: profileError.hint,
+          authUserId: data.user.id,
+          authUserEmail: data.user.email
+        });
         await supabase.auth.signOut();
+        if (profileError.code === "42501") {
+          throw new Error("Unable to load your profile due to permission restrictions. Please contact your administrator.");
+        }
         throw new Error("Database error loading your profile. Please try again.");
       }
 
