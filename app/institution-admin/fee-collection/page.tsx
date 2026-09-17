@@ -5,7 +5,6 @@ import Link from "next/link";
 import {
   Search,
   Plus,
-  Eye,
   Trash2,
   Receipt,
   DollarSign,
@@ -15,6 +14,7 @@ import {
   Download
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import DetailsModal from "@/components/ui/DetailsModal";
 
 export default function FeeCollectionPage() {
   const [feeCollections, setFeeCollections] = useState<any[]>([]);
@@ -117,6 +117,27 @@ export default function FeeCollectionPage() {
     { label: "Total Transactions", value: feeCollections.length.toString(), icon: TrendingUp, color: "bg-purple-50 text-purple-600" },
   ];
 
+  const getFeeFields = (f: any) => {
+    if (!f) return [];
+    const fields = [
+      { label: "Receipt Number", value: f.receipt_no || f.receipt_number || `RCPT-${f.id}` },
+      { label: "Student Name", value: f.student_name || f.name },
+      { label: "Student ID / Admission No", value: f.student_id || f.admission_no || f.roll_no },
+      { label: "Course", value: f.course_name || f.course },
+      { label: "Batch", value: f.batch || f.batch_name },
+      { label: "Invoice Number", value: f.invoice_no || f.invoice_number },
+      { label: "Payment Mode", value: f.payment_mode || f.mode || "UPI" },
+      { label: "Amount", value: f.amount !== undefined ? `₹ ${Number(f.amount).toLocaleString()}` : undefined },
+      { label: "Payment Date", value: f.created_at || f.payment_date ? new Date(f.created_at || f.payment_date).toLocaleDateString() : undefined },
+      { label: "Payment Time", value: f.created_at || f.payment_time ? new Date(f.created_at || f.payment_time).toLocaleTimeString() : undefined },
+      { label: "Status", value: f.status || "Collected" },
+    ];
+    if (f.notes || f.remarks) {
+      fields.push({ label: "Remarks", value: f.notes || f.remarks, fullWidth: true });
+    }
+    return fields.filter(field => field.value !== undefined && field.value !== null && field.value !== "");
+  };
+
   return (
     <div className="space-y-5 text-slate-800 font-sans text-xs">
       {/* Header */}
@@ -143,7 +164,7 @@ export default function FeeCollectionPage() {
           </button>
           <Link
             href="/institution-admin/fee-collection/add"
-            className="flex items-center gap-1.5 bg-indigo-600 text-white px-3.5 py-2 rounded-lg font-bold hover:bg-indigo-700 transition shadow-sm"
+            className="flex items-center gap-1.5 bg-indigo-600 text-white px-3.5 py-2 rounded-lg font-bold hover:bg-indigo-700 transition"
           >
             <Plus className="w-4 h-4" />
             <span>Collect Fee</span>
@@ -156,7 +177,7 @@ export default function FeeCollectionPage() {
         {kpis.map((kpi, idx) => {
           const IconComp = kpi.icon;
           return (
-            <div key={idx} className="bg-white border border-slate-200 p-3.5 rounded-xl shadow-sm flex items-center gap-3">
+            <div key={idx} className="bg-white border border-slate-200 p-3.5 rounded-xl flex items-center gap-3">
               <div className={`p-2.5 rounded-lg shrink-0 ${kpi.color}`}>
                 <IconComp className="w-5 h-5" />
               </div>
@@ -170,7 +191,7 @@ export default function FeeCollectionPage() {
       </div>
 
       {/* Workspace */}
-      <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="p-3.5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/50">
           <div className="relative w-full sm:max-w-[280px]">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 w-3.5 h-3.5" />
@@ -222,7 +243,21 @@ export default function FeeCollectionPage() {
                 </tr>
               ) : (
                 filteredFeeCollections.map((tx: any) => (
-                  <tr key={tx.id} className="hover:bg-slate-50 transition">
+                  <tr
+                    key={tx.id}
+                    tabIndex={0}
+                    role="button"
+                    aria-label={`View details for fee receipt ${tx.receipt_no || tx.id}`}
+                    onClick={() => { setSelectedTx(tx); setIsViewModalOpen(true); }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelectedTx(tx);
+                        setIsViewModalOpen(true);
+                      }
+                    }}
+                    className="hover:bg-slate-50 transition cursor-pointer focus:outline-none focus:bg-slate-50"
+                  >
                     <td className="py-2.5 px-4 font-mono font-bold text-indigo-600">
                       {tx.receipt_no || `RCPT-${tx.id}`}
                     </td>
@@ -243,16 +278,12 @@ export default function FeeCollectionPage() {
                         {tx.status || "Collected"}
                       </span>
                     </td>
-                    <td className="py-2.5 px-4 text-right space-x-1">
+                    <td className="py-2.5 px-4 text-right">
                       <button
-                        onClick={() => { setSelectedTx(tx); setIsViewModalOpen(true); }}
-                        className="p-1.5 hover:bg-slate-100 rounded-md text-slate-600 transition"
-                        title="View Details"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={() => handleDeleteFee(tx.id)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteFee(tx.id);
+                        }}
                         className="p-1.5 hover:bg-rose-50 rounded-md text-rose-600 transition"
                         title="Delete Record"
                       >
@@ -267,49 +298,20 @@ export default function FeeCollectionPage() {
         </div>
       </div>
 
-      {/* View Modal */}
-      {isViewModalOpen && selectedTx && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl max-w-md w-full p-5 space-y-4 shadow-xl border border-slate-200">
-            <div className="flex justify-between items-center border-b border-slate-100 pb-3">
-              <h3 className="font-bold text-sm text-slate-900">Fee Receipt Info</h3>
-              <button onClick={() => setIsViewModalOpen(false)} className="text-slate-400 hover:text-slate-600 text-base font-bold">×</button>
-            </div>
-
-            <div className="space-y-2.5 text-xs text-slate-700">
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-400">Receipt No:</span>
-                <span className="font-bold font-mono text-indigo-600">{selectedTx.receipt_no || selectedTx.id}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-400">Student Name:</span>
-                <span className="font-bold text-slate-900">{selectedTx.student_name || selectedTx.name}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-400">Course:</span>
-                <span className="font-bold">{selectedTx.course_name || selectedTx.course || 'General'}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-400">Amount Paid:</span>
-                <span className="font-bold font-mono text-emerald-600">₹ {Number(selectedTx.amount || 0).toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-400">Payment Mode:</span>
-                <span className="font-bold">{selectedTx.payment_mode || selectedTx.mode || 'UPI'}</span>
-              </div>
-            </div>
-
-            <div className="pt-3 border-t border-slate-100 flex justify-end">
-              <button
-                onClick={() => setIsViewModalOpen(false)}
-                className="px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-bold text-xs"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
+      {/* View Fee Details Modal */}
+      {selectedTx && (
+        <DetailsModal
+          isOpen={isViewModalOpen}
+          onClose={() => { setIsViewModalOpen(false); setSelectedTx(null); }}
+          title="Fee Collection Details"
+          subtitle={`Receipt No: ${selectedTx.receipt_no || selectedTx.id}`}
+          badge={{
+            text: selectedTx.status || "Collected",
+            variant: "success"
+          }}
+          fields={getFeeFields(selectedTx)}
+        />
       )}
     </div>
   );
-}
+}

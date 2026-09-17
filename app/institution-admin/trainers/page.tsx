@@ -23,12 +23,13 @@ import {
 
 // Mock Data representing the metric layouts from the image
 const kpiData = [
-    { label: "Total Trainers", value: "28", subtext: "↑ 12% vs last month", icon: Users, color: "bg-indigo-50 text-indigo-600", trendColor: "text-emerald-600", hoverClass: "hover:border-indigo-300 hover:bg-indigo-50/10 hover:shadow-md hover:shadow-indigo-500/5 transition-all duration-300 cursor-pointer" },
-    { label: "Active Trainers", value: "24", subtext: "↑ 9% vs last month", icon: UserCheck, color: "bg-emerald-50 text-emerald-600", trendColor: "text-emerald-600", hoverClass: "hover:border-emerald-300 hover:bg-emerald-50/10 hover:shadow-md hover:shadow-emerald-500/5 transition-all duration-300 cursor-pointer" },
-    { label: "Courses Assigned", value: "65", subtext: "↑ 15% vs last month", icon: BookOpen, color: "bg-blue-50 text-blue-600", trendColor: "text-emerald-600", hoverClass: "hover:border-blue-300 hover:bg-blue-50/10 hover:shadow-md hover:shadow-blue-500/5 transition-all duration-300 cursor-pointer" },
-    { label: "Batches Handled", value: "42", subtext: "↑ 18% vs last month", icon: Layers, color: "bg-amber-50 text-amber-600", trendColor: "text-emerald-600", hoverClass: "hover:border-amber-300 hover:bg-amber-50/10 hover:shadow-md hover:shadow-amber-500/5 transition-all duration-300 cursor-pointer" },
-    { label: "Avg. Rating", value: "4.6 / 5", subtext: "↑ 6% vs last month", icon: Star, color: "bg-purple-50 text-purple-600", trendColor: "text-emerald-600", hoverClass: "hover:border-purple-300 hover:bg-purple-50/10 hover:shadow-md hover:shadow-purple-500/5 transition-all duration-300 cursor-pointer" },
+    { label: "Total Trainers", value: "28", subtext: "↑ 12% vs last month", icon: Users, color: "bg-indigo-50 text-indigo-600", trendColor: "text-emerald-600", hoverClass: "hover:border-indigo-300 hover:bg-indigo-50/10 transition-all duration-300 cursor-pointer" },
+    { label: "Active Trainers", value: "24", subtext: "↑ 9% vs last month", icon: UserCheck, color: "bg-emerald-50 text-emerald-600", trendColor: "text-emerald-600", hoverClass: "hover:border-emerald-300 hover:bg-emerald-50/10 transition-all duration-300 cursor-pointer" },
+    { label: "Courses Assigned", value: "65", subtext: "↑ 15% vs last month", icon: BookOpen, color: "bg-blue-50 text-blue-600", trendColor: "text-emerald-600", hoverClass: "hover:border-blue-300 hover:bg-blue-50/10 transition-all duration-300 cursor-pointer" },
+    { label: "Batches Handled", value: "42", subtext: "↑ 18% vs last month", icon: Layers, color: "bg-amber-50 text-amber-600", trendColor: "text-emerald-600", hoverClass: "hover:border-amber-300 hover:bg-amber-50/10 transition-all duration-300 cursor-pointer" },
+    { label: "Avg. Rating", value: "4.6 / 5", subtext: "↑ 6% vs last month", icon: Star, color: "bg-purple-50 text-purple-600", trendColor: "text-emerald-600", hoverClass: "hover:border-purple-300 hover:bg-purple-50/10 transition-all duration-300 cursor-pointer" },
 ];
+
 
 const trainersList = [
     { name: "Neha Sharma", email: "neha.sharma@educrm.com", dept: "Web Development", courses: 4, batches: 6, students: 128, exp: "5+ Years", rating: 4.8, status: "Active", activeText: "2 hours ago" },
@@ -106,7 +107,7 @@ export default function TrainersPage() {
                 {kpiData.map((kpi, idx) => {
                     const IconComponent = kpi.icon;
                     return (
-                        <div key={idx} className={`bg-white border border-slate-100 p-4 rounded-xl shadow-sm flex items-center gap-4 ${kpi.hoverClass}`}>
+                        <div key={idx} className={`bg-white border border-slate-200 p-4 rounded-xl flex items-center gap-4 ${kpi.hoverClass}`}>
                             <div className={`p-2.5 rounded-lg shrink-0 ${kpi.color}`}>
                                 <IconComponent className="w-5 h-5" />
                             </div>

@@ -10,11 +10,10 @@ import {
   FiMail,
   FiCalendar,
   FiPlus,
-  FiTrash2,
-  FiEye,
   FiRefreshCw
 } from "react-icons/fi";
 import { supabase } from "@/lib/supabase";
+import DetailsModal from "@/components/ui/DetailsModal";
 
 export default function LeadsPage() {
   const [leads, setLeads] = useState<any[]>([]);
@@ -40,7 +39,7 @@ export default function LeadsPage() {
       }
     } catch (err) {
       console.warn("Fetch leads exception:", err);
-    } finally {
+    } fontally {
       setLoading(false);
     }
   };
@@ -61,16 +60,6 @@ export default function LeadsPage() {
       supabase.removeChannel(channel);
     };
   }, []);
-
-  const handleDeleteLead = async (id: string | number) => {
-    if (!confirm("Are you sure you want to delete this lead?")) return;
-    try {
-      await supabase.from("leads").delete().eq("id", id);
-      fetchLeads();
-    } catch (e) {
-      console.error("Delete failed:", e);
-    }
-  };
 
   const handleExportLeads = () => {
     if (leads.length === 0) return alert("No leads to export.");
@@ -125,6 +114,32 @@ export default function LeadsPage() {
     }
   };
 
+  const getLeadFields = (lead: any) => {
+    if (!lead) return [];
+    const fields = [
+      { label: "Lead Name", value: lead.name || lead.full_name },
+      { label: "Email", value: lead.email },
+      { label: "Phone", value: lead.phone },
+      { label: "Course", value: lead.course || lead.program },
+      { label: "Source", value: lead.source },
+      { label: "Status", value: lead.status || "New" },
+      { label: "Assigned To", value: lead.assigned_to || lead.counsellor },
+      { label: "Created Date", value: lead.created_at ? new Date(lead.created_at).toLocaleString() : undefined },
+    ];
+
+    if (lead.follow_up || lead.next_followup || lead.followup_date) {
+      fields.push({ label: "Follow-Up Info", value: lead.follow_up || lead.next_followup || lead.followup_date });
+    }
+    if (lead.branch || lead.branch_name) {
+      fields.push({ label: "Branch", value: lead.branch || lead.branch_name });
+    }
+    if (lead.notes || lead.remarks) {
+      fields.push({ label: "Notes", value: lead.notes || lead.remarks, fullWidth: true });
+    }
+
+    return fields.filter(f => f.value !== undefined && f.value !== null && f.value !== "");
+  };
+
   return (
     <div className="space-y-5 text-slate-800 font-inter text-xs">
       {/* Header */}
@@ -151,7 +166,7 @@ export default function LeadsPage() {
           </button>
           <Link
             href="/institution-admin/leads/add"
-            className="flex items-center gap-1.5 bg-indigo-600 text-white px-3 py-2 rounded-lg font-bold hover:bg-indigo-700 transition shadow-sm"
+            className="flex items-center gap-1.5 bg-indigo-600 text-white px-3 py-2 rounded-lg font-bold hover:bg-indigo-700 transition"
           >
             <FiPlus className="w-4 h-4" />
             <span>Add Lead</span>
@@ -162,7 +177,7 @@ export default function LeadsPage() {
       {/* KPI Section */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
         {kpiCards.map((card) => (
-          <div key={card.id} className="bg-white border border-slate-200 rounded-xl p-3.5 flex items-start gap-3 shadow-sm hover:border-slate-300 transition">
+          <div key={card.id} className="bg-white border border-slate-200 rounded-xl p-3.5 flex items-start gap-3 hover:border-slate-300 transition">
             <div className={`p-2.5 rounded-lg ${card.iconBg} ${card.iconColor} shrink-0`}>
               <FiUser className="w-4 h-4" />
             </div>
@@ -176,7 +191,7 @@ export default function LeadsPage() {
       </div>
 
       {/* Table Workspace */}
-      <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         {/* Table Toolbar */}
         <div className="p-3.5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/50">
           <div className="relative w-full sm:max-w-[280px]">
@@ -217,17 +232,16 @@ export default function LeadsPage() {
                 <th className="py-2.5 px-4">Source</th>
                 <th className="py-2.5 px-4">Status</th>
                 <th className="py-2.5 px-4">Assigned To</th>
-                <th className="py-2.5 px-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-slate-400 font-semibold">Loading real-time leads from database...</td>
+                  <td colSpan={6} className="py-8 text-center text-slate-400 font-semibold">Loading real-time leads from database...</td>
                 </tr>
               ) : filteredLeads.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-slate-400 font-semibold">No matching leads found.</td>
+                  <td colSpan={6} className="py-8 text-center text-slate-400 font-semibold">No matching leads found.</td>
                 </tr>
               ) : (
                 filteredLeads.map((item: any) => {
@@ -235,7 +249,21 @@ export default function LeadsPage() {
                   const initial = leadName.charAt(0).toUpperCase();
 
                   return (
-                    <tr key={item.id} className="hover:bg-slate-50 transition">
+                    <tr
+                      key={item.id}
+                      tabIndex={0}
+                      role="button"
+                      aria-label={`View details for lead ${leadName}`}
+                      onClick={() => { setSelectedLead(item); setIsViewModalOpen(true); }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setSelectedLead(item);
+                          setIsViewModalOpen(true);
+                        }
+                      }}
+                      className="hover:bg-slate-50 transition cursor-pointer focus:outline-none focus:bg-slate-50"
+                    >
                       <td className="py-2.5 px-4 font-bold text-slate-900 flex items-center gap-2.5">
                         <div className="w-7 h-7 rounded-full bg-indigo-100 text-indigo-700 font-black flex items-center justify-center text-xs">
                           {initial}
@@ -276,23 +304,6 @@ export default function LeadsPage() {
                       <td className="py-2.5 px-4 font-medium text-slate-600">
                         {item.assigned_to || item.counsellor || "Unassigned"}
                       </td>
-
-                      <td className="py-2.5 px-4 text-right space-x-1">
-                        <button
-                          onClick={() => { setSelectedLead(item); setIsViewModalOpen(true); }}
-                          className="p-1.5 hover:bg-slate-100 rounded-md text-slate-600 transition"
-                          title="View Details"
-                        >
-                          <FiEye className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          onClick={() => handleDeleteLead(item.id)}
-                          className="p-1.5 hover:bg-rose-50 rounded-md text-rose-600 transition"
-                          title="Delete Lead"
-                        >
-                          <FiTrash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </td>
                     </tr>
                   );
                 })
@@ -302,53 +313,20 @@ export default function LeadsPage() {
         </div>
       </div>
 
-      {/* View Lead Modal */}
-      {isViewModalOpen && selectedLead && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl max-w-md w-full p-5 space-y-4 shadow-xl border border-slate-200">
-            <div className="flex justify-between items-center border-b border-slate-100 pb-3">
-              <h3 className="font-bold text-sm text-slate-900">Lead Information</h3>
-              <button onClick={() => setIsViewModalOpen(false)} className="text-slate-400 hover:text-slate-600 text-base font-bold">×</button>
-            </div>
-
-            <div className="space-y-2.5 text-xs text-slate-700">
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-400">Full Name:</span>
-                <span className="font-bold text-slate-900">{selectedLead.name || selectedLead.full_name}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-400">Phone:</span>
-                <span className="font-bold">{selectedLead.phone || 'N/A'}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-400">Email:</span>
-                <span className="font-bold">{selectedLead.email || 'N/A'}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-400">Interested Course:</span>
-                <span className="font-bold">{selectedLead.course || 'N/A'}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-400">Source:</span>
-                <span className="font-bold">{selectedLead.source || 'N/A'}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-400">Current Status:</span>
-                <span className="font-bold text-indigo-600">{selectedLead.status || 'New'}</span>
-              </div>
-            </div>
-
-            <div className="pt-3 border-t border-slate-100 flex justify-end">
-              <button
-                onClick={() => setIsViewModalOpen(false)}
-                className="px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-bold text-xs"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
+      {/* View Lead Details Modal */}
+      {selectedLead && (
+        <DetailsModal
+          isOpen={isViewModalOpen}
+          onClose={() => { setIsViewModalOpen(false); setSelectedLead(null); }}
+          title="Lead Details"
+          subtitle={`ID: ${selectedLead.id}`}
+          badge={{
+            text: selectedLead.status || "New",
+            variant: selectedLead.status === "Converted" ? "success" : selectedLead.status === "In Progress" ? "warning" : "info"
+          }}
+          fields={getLeadFields(selectedLead)}
+        />
       )}
     </div>
   );
-}
+}

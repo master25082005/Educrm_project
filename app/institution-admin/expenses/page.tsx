@@ -5,7 +5,6 @@ import Link from "next/link";
 import {
   Search,
   Plus,
-  Eye,
   Trash2,
   Receipt,
   CheckCircle,
@@ -15,6 +14,7 @@ import {
   Download
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import DetailsModal from "@/components/ui/DetailsModal";
 
 export default function ExpensesPage() {
   const [expenses, setExpenses] = useState<any[]>([]);
@@ -28,10 +28,19 @@ export default function ExpensesPage() {
   const fetchExpenses = async () => {
     try {
       setLoading(true);
-      const { data, error } = await supabase
-        .from("expenses")
-        .select("*")
-        .order("created_at", { ascending: false });
+      const { data: { user } } = await supabase.auth.getUser();
+      let userInstId: number | null = null;
+      if (user) {
+        const { data: profile } = await supabase.from("users").select("institute_id").eq("id", user.id).single();
+        if (profile?.institute_id) userInstId = profile.institute_id;
+      }
+
+      let query = supabase.from("expenses").select("*").order("created_at", { ascending: false });
+      if (userInstId) {
+        query = query.or(`institute_id.eq.${userInstId},institute_id.is.null`);
+      }
+
+      const { data, error } = await query;
 
       if (error) {
         console.warn("Supabase fetch error for expenses:", error);
@@ -108,6 +117,26 @@ export default function ExpensesPage() {
     { label: "Expense Records", value: expenses.length.toString(), icon: TrendingUp, color: "bg-blue-50 text-blue-600" },
   ];
 
+  const getExpenseFields = (exp: any) => {
+    if (!exp) return [];
+    const fields = [
+      { label: "Expense Date", value: exp.created_at || exp.date ? new Date(exp.created_at || exp.date).toLocaleDateString() : undefined },
+      { label: "Expense Name / Title", value: exp.title || exp.name || exp.category },
+      { label: "Expense ID / Reference", value: exp.reference_no || `EXP-${exp.id}` },
+      { label: "Category", value: exp.category },
+      { label: "Department", value: exp.department },
+      { label: "Paid To / Vendor", value: exp.paid_to || exp.vendor },
+      { label: "Amount", value: exp.amount !== undefined ? `₹ ${Number(exp.amount).toLocaleString()}` : undefined },
+      { label: "Payment Mode", value: exp.payment_mode || exp.mode },
+      { label: "Status", value: exp.status || "Approved" },
+      { label: "Approval Info", value: exp.approved_by || exp.approver },
+    ];
+    if (exp.description || exp.notes) {
+      fields.push({ label: "Description", value: exp.description || exp.notes, fullWidth: true });
+    }
+    return fields.filter(f => f.value !== undefined && f.value !== null && f.value !== "");
+  };
+
   return (
     <div className="space-y-5 text-slate-800 font-sans text-xs">
       {/* Header */}
@@ -134,7 +163,7 @@ export default function ExpensesPage() {
           </button>
           <Link
             href="/institution-admin/expenses/add"
-            className="flex items-center gap-1.5 bg-indigo-600 text-white px-3.5 py-2 rounded-lg font-bold hover:bg-indigo-700 transition shadow-sm"
+            className="flex items-center gap-1.5 bg-indigo-600 text-white px-3.5 py-2 rounded-lg font-bold hover:bg-indigo-700 transition"
           >
             <Plus className="w-4 h-4" />
             <span>Record Expense</span>
@@ -147,7 +176,7 @@ export default function ExpensesPage() {
         {kpiData.map((kpi, idx) => {
           const IconComp = kpi.icon;
           return (
-            <div key={idx} className="bg-white border border-slate-200 p-3.5 rounded-xl shadow-sm flex items-center gap-3">
+            <div key={idx} className="bg-white border border-slate-200 p-3.5 rounded-xl flex items-center gap-3">
               <div className={`p-2.5 rounded-lg shrink-0 ${kpi.color}`}>
                 <IconComp className="w-5 h-5" />
               </div>
@@ -161,7 +190,7 @@ export default function ExpensesPage() {
       </div>
 
       {/* Workspace */}
-      <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="p-3.5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/50">
           <div className="relative w-full sm:max-w-[280px]">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 w-3.5 h-3.5" />
@@ -211,7 +240,21 @@ export default function ExpensesPage() {
                 </tr>
               ) : (
                 filteredExpenses.map((exp: any) => (
-                  <tr key={exp.id} className="hover:bg-slate-50 transition">
+                  <tr
+                    key={exp.id}
+                    tabIndex={0}
+                    role="button"
+                    aria-label={`View details for expense ${exp.title || exp.category}`}
+                    onClick={() => { setSelectedExpense(exp); setIsViewModalOpen(true); }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelectedExpense(exp);
+                        setIsViewModalOpen(true);
+                      }
+                    }}
+                    className="hover:bg-slate-50 transition cursor-pointer focus:outline-none focus:bg-slate-50"
+                  >
                     <td className="py-2.5 px-4 font-bold text-slate-900">
                       {exp.title || exp.category || "Miscellaneous"}
                     </td>
@@ -229,16 +272,12 @@ export default function ExpensesPage() {
                         {exp.status || "Approved"}
                       </span>
                     </td>
-                    <td className="py-2.5 px-4 text-right space-x-1">
+                    <td className="py-2.5 px-4 text-right">
                       <button
-                        onClick={() => { setSelectedExpense(exp); setIsViewModalOpen(true); }}
-                        className="p-1.5 hover:bg-slate-100 rounded-md text-slate-600 transition"
-                        title="View Details"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={() => handleDeleteExpense(exp.id)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteExpense(exp.id);
+                        }}
                         className="p-1.5 hover:bg-rose-50 rounded-md text-rose-600 transition"
                         title="Delete Expense"
                       >
@@ -253,49 +292,20 @@ export default function ExpensesPage() {
         </div>
       </div>
 
-      {/* View Modal */}
-      {isViewModalOpen && selectedExpense && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl max-w-md w-full p-5 space-y-4 shadow-xl border border-slate-200">
-            <div className="flex justify-between items-center border-b border-slate-100 pb-3">
-              <h3 className="font-bold text-sm text-slate-900">Expense Details</h3>
-              <button onClick={() => setIsViewModalOpen(false)} className="text-slate-400 hover:text-slate-600 text-base font-bold">×</button>
-            </div>
-
-            <div className="space-y-2.5 text-xs text-slate-700">
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-400">Expense Title:</span>
-                <span className="font-bold text-slate-900">{selectedExpense.title || selectedExpense.category}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-400">Amount:</span>
-                <span className="font-bold font-mono text-rose-600">₹ {Number(selectedExpense.amount || 0).toLocaleString()}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-400">Paid To:</span>
-                <span className="font-bold">{selectedExpense.paid_to || selectedExpense.vendor || 'N/A'}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-400">Payment Mode:</span>
-                <span className="font-bold">{selectedExpense.payment_mode || selectedExpense.mode || 'UPI'}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-400">Status:</span>
-                <span className="font-bold text-emerald-600">{selectedExpense.status || 'Approved'}</span>
-              </div>
-            </div>
-
-            <div className="pt-3 border-t border-slate-100 flex justify-end">
-              <button
-                onClick={() => setIsViewModalOpen(false)}
-                className="px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-bold text-xs"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
+      {/* View Expense Details Modal */}
+      {selectedExpense && (
+        <DetailsModal
+          isOpen={isViewModalOpen}
+          onClose={() => { setIsViewModalOpen(false); setSelectedExpense(null); }}
+          title="Expense Details"
+          subtitle={`Reference: EXP-${selectedExpense.id}`}
+          badge={{
+            text: selectedExpense.status || "Approved",
+            variant: "success"
+          }}
+          fields={getExpenseFields(selectedExpense)}
+        />
       )}
     </div>
   );
-}
+}

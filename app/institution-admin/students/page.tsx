@@ -5,7 +5,6 @@ import Link from "next/link";
 import {
   Search,
   Plus,
-  Eye,
   Trash2,
   Users,
   GraduationCap,
@@ -15,6 +14,7 @@ import {
   Download
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import DetailsModal from "@/components/ui/DetailsModal";
 
 export default function StudentsManagementPage() {
   const [students, setStudents] = useState<any[]>([]);
@@ -119,6 +119,26 @@ export default function StudentsManagementPage() {
     { label: "Inactive", value: inactiveCount, icon: XCircle, color: "bg-rose-50 text-rose-600" }
   ];
 
+  const getStudentFields = (s: any) => {
+    if (!s) return [];
+    const fields = [
+      { label: "Student Name", value: s.name || s.student_name },
+      { label: "Enrollment / Student ID", value: s.roll_no || s.username || s.student_id || `STU-${s.id}` },
+      { label: "Email", value: s.email },
+      { label: "Phone", value: s.phone },
+      { label: "Course", value: s.course_name || s.course },
+      { label: "Batch", value: s.batch || s.batch_name },
+      { label: "Status", value: s.status || "Active" },
+      { label: "Admission No", value: s.admission_no || s.adm_no },
+      { label: "Admission Date", value: s.created_at || s.admission_date ? new Date(s.created_at || s.admission_date).toLocaleDateString() : undefined },
+      { label: "Branch", value: s.branch || s.branch_name },
+    ];
+    if (s.address || s.location) {
+      fields.push({ label: "Address", value: s.address || s.location, fullWidth: true });
+    }
+    return fields.filter(f => f.value !== undefined && f.value !== null && f.value !== "");
+  };
+
   return (
     <div className="space-y-5 text-slate-800 font-sans text-xs">
       {/* Header */}
@@ -151,7 +171,7 @@ export default function StudentsManagementPage() {
         {kpis.map((kpi, idx) => {
           const IconComp = kpi.icon;
           return (
-            <div key={idx} className="bg-white border border-slate-200 p-3.5 rounded-xl shadow-sm flex items-center gap-3">
+            <div key={idx} className="bg-white border border-slate-200 p-3.5 rounded-xl flex items-center gap-3">
               <div className={`p-2.5 rounded-lg shrink-0 ${kpi.color}`}>
                 <IconComp className="w-5 h-5" />
               </div>
@@ -165,7 +185,7 @@ export default function StudentsManagementPage() {
       </div>
 
       {/* Main Table Workspace */}
-      <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="p-3.5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/50">
           <div className="relative w-full sm:max-w-[280px]">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 w-3.5 h-3.5" />
@@ -216,7 +236,21 @@ export default function StudentsManagementPage() {
                 </tr>
               ) : (
                 filteredStudents.map((s: any) => (
-                  <tr key={s.id} className="hover:bg-slate-50 transition">
+                  <tr
+                    key={s.id}
+                    tabIndex={0}
+                    role="button"
+                    aria-label={`View details for student ${s.name || s.student_name}`}
+                    onClick={() => { setSelectedStudent(s); setIsViewModalOpen(true); }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelectedStudent(s);
+                        setIsViewModalOpen(true);
+                      }
+                    }}
+                    className="hover:bg-slate-50 transition cursor-pointer focus:outline-none focus:bg-slate-50"
+                  >
                     <td className="py-2.5 px-4 font-bold text-slate-900 flex items-center gap-2">
                       <div className="w-6 h-6 rounded-full bg-indigo-100 text-indigo-700 font-black flex items-center justify-center text-[11px]">
                         {(s.name || s.student_name || "S").charAt(0).toUpperCase()}
@@ -237,16 +271,12 @@ export default function StudentsManagementPage() {
                         {s.status || "Active"}
                       </span>
                     </td>
-                    <td className="py-2.5 px-4 text-right space-x-1">
+                    <td className="py-2.5 px-4 text-right">
                       <button
-                        onClick={() => { setSelectedStudent(s); setIsViewModalOpen(true); }}
-                        className="p-1.5 hover:bg-slate-100 rounded-md text-slate-600 transition"
-                        title="View Details"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={() => handleDeleteStudent(s.id)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteStudent(s.id);
+                        }}
                         className="p-1.5 hover:bg-rose-50 rounded-md text-rose-600 transition"
                         title="Delete Student"
                       >
@@ -261,49 +291,20 @@ export default function StudentsManagementPage() {
         </div>
       </div>
 
-      {/* View Modal */}
-      {isViewModalOpen && selectedStudent && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl max-w-md w-full p-5 space-y-4 shadow-xl border border-slate-200">
-            <div className="flex justify-between items-center border-b border-slate-100 pb-3">
-              <h3 className="font-bold text-sm text-slate-900">Student Info</h3>
-              <button onClick={() => setIsViewModalOpen(false)} className="text-slate-400 hover:text-slate-600 text-base font-bold">×</button>
-            </div>
-
-            <div className="space-y-2.5 text-xs text-slate-700">
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-400">Full Name:</span>
-                <span className="font-bold text-slate-900">{selectedStudent.name || selectedStudent.student_name}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-400">Roll No / ID:</span>
-                <span className="font-bold font-mono text-indigo-600">{selectedStudent.roll_no || selectedStudent.username || selectedStudent.id}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-400">Phone:</span>
-                <span className="font-bold">{selectedStudent.phone || 'N/A'}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-400">Email:</span>
-                <span className="font-bold">{selectedStudent.email || 'N/A'}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-400">Course:</span>
-                <span className="font-bold">{selectedStudent.course_name || selectedStudent.course || 'N/A'}</span>
-              </div>
-            </div>
-
-            <div className="pt-3 border-t border-slate-100 flex justify-end">
-              <button
-                onClick={() => setIsViewModalOpen(false)}
-                className="px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-bold text-xs"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
+      {/* View Student Modal */}
+      {selectedStudent && (
+        <DetailsModal
+          isOpen={isViewModalOpen}
+          onClose={() => { setIsViewModalOpen(false); setSelectedStudent(null); }}
+          title="Student Details"
+          subtitle={`Roll No / ID: ${selectedStudent.roll_no || selectedStudent.username || selectedStudent.id}`}
+          badge={{
+            text: selectedStudent.status || "Active",
+            variant: selectedStudent.status === "Completed" ? "success" : "info"
+          }}
+          fields={getStudentFields(selectedStudent)}
+        />
       )}
     </div>
   );
-}
+}

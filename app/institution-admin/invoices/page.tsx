@@ -5,9 +5,6 @@ import Link from "next/link";
 import {
     Download,
     Search,
-    SlidersHorizontal,
-    Eye,
-    Plus,
     FileText,
     CheckCircle2,
     Clock,
@@ -16,22 +13,22 @@ import {
     ChevronLeft,
     ChevronRight,
     ChevronDown,
-    Calendar,
     MoreHorizontal,
     Receipt,
     Trash2,
     Pencil,
     X
 } from "lucide-react";
+import DetailsModal from "@/components/ui/DetailsModal";
 
 // Mock Data structure matched explicitly to the exact row records in Invoices.png
 const invoiceStats = [
-    { label: "Total Invoices", value: "1,248", change: "↑ 12.5%", subtext: "vs last month", isPositive: true, icon: FileText, color: "text-blue-600 bg-blue-50", hover: "hover:border-blue-300 hover:shadow-md hover:shadow-blue-500/5 hover:-translate-y-0.5" },
-    { label: "Paid Invoices", value: "892", change: "↑ 14.3%", subtext: "vs last month", isPositive: true, icon: CheckCircle2, color: "text-emerald-600 bg-emerald-50", hover: "hover:border-emerald-300 hover:shadow-md hover:shadow-emerald-500/5 hover:-translate-y-0.5" },
-    { label: "Pending Invoices", value: "248", change: "↓ 6.7%", subtext: "vs last month", isPositive: false, icon: Clock, color: "text-amber-600 bg-amber-50", hover: "hover:border-amber-300 hover:shadow-md hover:shadow-amber-500/5 hover:-translate-y-0.5" },
-    { label: "Overdue Invoices", value: "108", change: "↓ 9.8%", subtext: "vs last month", isPositive: false, icon: AlertCircle, color: "text-rose-600 bg-rose-50", hover: "hover:border-rose-300 hover:shadow-md hover:shadow-rose-500/5 hover:-translate-y-0.5" },
-    { label: "Cancelled Invoices", value: "8", change: "↓ 3.2%", subtext: "vs last month", isPositive: false, icon: XCircle, color: "text-slate-500 bg-slate-100", hover: "hover:border-slate-300 hover:shadow-md hover:shadow-slate-500/5 hover:-translate-y-0.5" },
-    { label: "Total Amount", value: "₹ 41,23,800", change: "↑ 15.4%", subtext: "vs last month", isPositive: true, icon: Receipt, color: "text-indigo-600 bg-indigo-50", hover: "hover:border-indigo-300 hover:shadow-md hover:shadow-indigo-500/5 hover:-translate-y-0.5" }
+    { label: "Total Invoices", value: "1,248", change: "↑ 12.5%", subtext: "vs last month", isPositive: true, icon: FileText, color: "text-blue-600 bg-blue-50" },
+    { label: "Paid Invoices", value: "892", change: "↑ 14.3%", subtext: "vs last month", isPositive: true, icon: CheckCircle2, color: "text-emerald-600 bg-emerald-50" },
+    { label: "Pending Invoices", value: "248", change: "↓ 6.7%", subtext: "vs last month", isPositive: false, icon: Clock, color: "text-amber-600 bg-amber-50" },
+    { label: "Overdue Invoices", value: "108", change: "↓ 9.8%", subtext: "vs last month", isPositive: false, icon: AlertCircle, color: "text-rose-600 bg-rose-50" },
+    { label: "Cancelled Invoices", value: "8", change: "↓ 3.2%", subtext: "vs last month", isPositive: false, icon: XCircle, color: "text-slate-500 bg-slate-100" },
+    { label: "Total Amount", value: "₹ 41,23,800", change: "↑ 15.4%", subtext: "vs last month", isPositive: true, icon: Receipt, color: "text-indigo-600 bg-indigo-50" }
 ];
 
 const invoiceRows = [
@@ -81,7 +78,7 @@ export default function InvoicesPage() {
         };
     }, [activeDropdownIdx]);
 
-    const handleViewLead = (row: typeof invoiceRows[0]) => {
+    const handleViewInvoice = (row: typeof invoiceRows[0]) => {
         setSelectedInvoice(row);
         setIsViewModalOpen(true);
         setActiveDropdownIdx(null);
@@ -138,28 +135,41 @@ Status       : ${row.status}
         }
     };
 
+    const getInvoiceFields = (row: any) => {
+        if (!row) return [];
+        return [
+            { label: "Invoice Number", value: row.id },
+            { label: "Student Name", value: row.name },
+            { label: "Roll No / Student ID", value: row.roll },
+            { label: "Course", value: row.course },
+            { label: "Batch", value: row.batch },
+            { label: "Invoice Date", value: row.date },
+            { label: "Due Date", value: row.dueDate },
+            { label: "Total Amount", value: row.amount },
+            { label: "Paid Amount", value: row.paid },
+            { label: "Status", value: row.status },
+        ].filter(f => f.value !== undefined && f.value !== null && f.value !== "");
+    };
+
     return (
         <div className="space-y-6 text-black antialiased" style={{ fontFamily: "'Inter', sans-serif" }}>
 
             {/* Top Breadcrumb & Actions Bar */}
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                 <div>
-
-                    <h1 className="text-2xl font-black tracking-tight text-black" >
+                    <h1 className="text-2xl font-black tracking-tight text-black">
                         Invoices
                     </h1>
                     <p className="text-[12px] font-medium text-black/60">
                         View, manage and track all student invoices.
                     </p>
                 </div>
-
-
             </div>
 
-            {/* KPI Stats Layout Grid — Left-side icon arrangement and matching border/shadow on hover */}
+            {/* KPI Stats Layout Grid */}
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
                 {invoiceStats.map((stat, idx) => (
-                    <div key={idx} className={`bg-white border border-slate-100 rounded-xl p-4 shadow-sm flex items-center gap-3.5 transition-all duration-300 cursor-pointer ${stat.hover}`}>
+                    <div key={idx} className="bg-white border border-slate-200 rounded-xl p-4 flex items-center gap-3.5 transition-all duration-300 hover:border-slate-300">
                         {stat.icon && (
                             <div className={`p-2.5 rounded-lg shrink-0 ${stat.color}`}>
                                 <stat.icon className="w-5 h-5" />
@@ -179,11 +189,11 @@ Status       : ${row.status}
                 ))}
             </div>
 
-            {/* Main Structural Twin Columns Split Layout from Reference Image */}
+            {/* Main Structural Twin Columns Split Layout */}
             <div className="grid grid-cols-1 xl:grid-cols-4 gap-6 items-start">
 
                 {/* Left Section Grid Container: Filters Toolbar + Primary Ledger Table View */}
-                <div className="xl:col-span-3 bg-white border border-slate-100 rounded-xl shadow-sm overflow-hidden">
+                <div className="xl:col-span-3 bg-white border border-slate-200 rounded-xl overflow-hidden">
 
                     {/* Main List Top Filters Inline Menu */}
                     <div className="p-4 flex flex-wrap gap-3 items-center justify-between border-b border-slate-100 bg-white">
@@ -195,15 +205,12 @@ Status       : ${row.status}
                                 className="w-full pl-9 pr-4 py-1.5 border border-slate-200 rounded-lg text-[12px] font-normal bg-slate-50/50 focus:outline-none focus:border-indigo-500 placeholder:text-black/40 text-black"
                             />
                         </div>
-                        {/* Buttons: Inter SemiBold (600) */}
                         <div className="flex items-center gap-3 ml-auto sm:ml-0">
-                            <button className="flex items-center gap-2 bg-white border border-slate-200 rounded-lg px-4 py-2 text-[12px] font-semibold text-black shadow-sm hover:bg-slate-50 transition-colors">
+                            <button className="flex items-center gap-2 bg-white border border-slate-200 rounded-lg px-4 py-2 text-[12px] font-semibold text-black hover:bg-slate-50 transition-colors">
                                 <Download className="w-4 h-4 text-black/60" />
                                 <span>Export</span>
                             </button>
                         </div>
-
-
                     </div>
 
                     {/* Core Table Viewport Data Rendering Layer */}
@@ -224,10 +231,22 @@ Status       : ${row.status}
                             </thead>
                             <tbody className="divide-y divide-slate-100 text-[12px] font-normal text-black bg-white">
                                 {invoices.map((row, idx) => (
-                                    <tr key={idx} className="hover:bg-slate-50/40 transition-colors">
-                                        <td className="py-3.5 px-4 font-normal text-black">
-                                            <div>{row.id}</div>
-                                            <button onClick={() => handleViewLead(row)} className="text-[11px] text-blue-600 hover:underline block text-left font-medium mt-0.5">View</button>
+                                    <tr
+                                        key={idx}
+                                        tabIndex={0}
+                                        role="button"
+                                        aria-label={`View details for invoice ${row.id}`}
+                                        onClick={() => handleViewInvoice(row)}
+                                        onKeyDown={(e) => {
+                                            if (e.key === 'Enter' || e.key === ' ') {
+                                                e.preventDefault();
+                                                handleViewInvoice(row);
+                                            }
+                                        }}
+                                        className="hover:bg-slate-50/40 transition-colors cursor-pointer focus:outline-none focus:bg-slate-50"
+                                    >
+                                        <td className="py-3.5 px-4 font-bold text-indigo-600 font-mono">
+                                            {row.id}
                                         </td>
                                         <td className="py-3.5 px-4">
                                             <div className="font-semibold text-black">{row.name}</div>
@@ -265,28 +284,30 @@ Status       : ${row.status}
                                                 {activeDropdownIdx === idx && (
                                                     <div className="absolute right-12 top-10 bg-white border border-slate-200 rounded-lg shadow-lg py-1.5 w-36 z-50 text-[11px] font-medium text-slate-700 text-left">
                                                         <button
-                                                            onClick={() => handleViewLead(row)}
-                                                            className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-slate-50 text-left transition hover:text-indigo-600"
-                                                        >
-                                                            <Eye className="w-3.5 h-3.5 text-slate-400" />
-                                                            <span>Lead Info</span>
-                                                        </button>
-                                                        <button
-                                                            onClick={() => handleEditLead(row, idx)}
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                handleEditLead(row, idx);
+                                                            }}
                                                             className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-slate-50 text-left transition hover:text-amber-600"
                                                         >
                                                             <Pencil className="w-3.5 h-3.5 text-slate-400" />
                                                             <span>Edit</span>
                                                         </button>
                                                         <button
-                                                            onClick={() => handleDeleteLead(idx)}
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                handleDeleteLead(idx);
+                                                            }}
                                                             className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-slate-50 text-left transition hover:text-rose-600"
                                                         >
                                                             <Trash2 className="w-3.5 h-3.5 text-slate-400" />
                                                             <span>Delete</span>
                                                         </button>
                                                         <button
-                                                            onClick={() => handleDownloadLead(row)}
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                handleDownloadLead(row);
+                                                            }}
                                                             className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-slate-50 text-left transition hover:text-emerald-600"
                                                         >
                                                             <Download className="w-3.5 h-3.5 text-slate-400" />
@@ -302,7 +323,7 @@ Status       : ${row.status}
                         </table>
                     </div>
 
-                    {/* Standard Digital Pagination Desk Row Element */}
+                    {/* Pagination Controls */}
                     <div className="p-4 flex items-center justify-between border-t border-slate-100 bg-white text-[12px] text-black/60 font-medium">
                         <div>Showing 1 to {invoices.length} of {invoices.length} invoices</div>
                         <div className="flex items-center gap-1.5">
@@ -323,17 +344,16 @@ Status       : ${row.status}
 
                 </div>
 
-                {/* Right Section Panel Block: Persistent Vertical Sidebar Filters & Segment Summary */}
+                {/* Right Section Panel Block */}
                 <div className="space-y-6">
 
-                    {/* Card Component Header Title Locked directly to 14px, 600 weight */}
-                    <div className="bg-white border border-slate-100 rounded-xl p-4 shadow-sm space-y-4">
+                    {/* Filters Sidebar Card */}
+                    <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-4">
                         <div className="flex justify-between items-center w-full">
                             <h3 className="text-[14px] font-semibold text-black">Filters</h3>
                             <button className="text-[12px] font-semibold text-indigo-600 hover:underline">Reset</button>
                         </div>
 
-                        {/* Persistent Filter Dropdown Fields */}
                         <div className="space-y-3.5 text-[12px] font-medium text-black">
                             <div>
                                 <label className="block text-black/60 mb-1.5">Status</label>
@@ -386,13 +406,13 @@ Status       : ${row.status}
                             </div>
                         </div>
 
-                        <button className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-2 rounded-lg text-[12px] shadow-sm transition-colors mt-2">
+                        <button className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-2 rounded-lg text-[12px] transition-colors mt-2">
                             Apply Filters
                         </button>
                     </div>
 
-                    {/* Sidebar Area Summary Metrics Row Group Blocks */}
-                    <div className="bg-white border border-slate-100 rounded-xl p-4 shadow-sm space-y-4">
+                    {/* Invoice Summary Sidebar Card */}
+                    <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-4">
                         <div className="flex justify-between items-center w-full">
                             <h3 className="text-[14px] font-semibold text-black">Invoice Summary</h3>
                             <button className="text-[12px] font-semibold text-indigo-600 hover:underline">View Report</button>
@@ -408,98 +428,32 @@ Status       : ${row.status}
                                     <span className="font-semibold text-black">{item.val}</span>
                                 </div>
                             ))}
+                        </div>
                     </div>
                 </div>
             </div>
-        </div>
 
-        {/* View Modal */}
-            {isViewModalOpen && selectedInvoice && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm text-left">
-                    <div className="bg-white rounded-2xl shadow-xl border border-slate-100 max-w-md w-full overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-                        {/* Header */}
-                        <div className="px-6 py-4 bg-slate-50 border-b border-slate-100 flex items-center justify-between">
-                            <h3 className="text-[14px] font-bold text-slate-800 flex items-center gap-2">
-                                <Eye className="w-4 h-4 text-indigo-600" />
-                                <span>Invoice Details</span>
-                            </h3>
-                            <button 
-                                onClick={() => setIsViewModalOpen(false)}
-                                className="p-1 hover:bg-slate-200/60 text-slate-400 hover:text-slate-600 rounded-lg transition-colors"
-                            >
-                                <X className="w-4 h-4" />
-                            </button>
-                        </div>
-                        
-                        {/* Content */}
-                        <div className="p-6 space-y-4">
-                            <div className="flex items-center gap-3 pb-3 border-b border-slate-100">
-                                <div className="w-10 h-10 rounded-full bg-indigo-50 flex items-center justify-center font-bold text-indigo-700 text-sm">
-                                    {selectedInvoice.name.charAt(0)}
-                                </div>
-                                <div>
-                                    <h4 className="font-bold text-slate-900 text-sm">{selectedInvoice.name}</h4>
-                                    <p className="text-[11px] text-slate-500">{selectedInvoice.roll}</p>
-                                </div>
-                            </div>
-
-                            <div className="grid grid-cols-2 gap-4 text-[12px]">
-                                <div>
-                                    <span className="text-slate-400 block font-normal">Invoice No.</span>
-                                    <span className="font-semibold text-slate-700">{selectedInvoice.id}</span>
-                                </div>
-                                <div>
-                                    <span className="text-slate-400 block font-normal">Course</span>
-                                    <span className="font-semibold text-slate-800">{selectedInvoice.course} ({selectedInvoice.batch})</span>
-                                </div>
-                                <div>
-                                    <span className="text-slate-400 block font-normal">Invoice Date</span>
-                                    <span className="font-medium text-slate-800">{selectedInvoice.date}</span>
-                                </div>
-                                <div>
-                                    <span className="text-slate-400 block font-normal">Due Date</span>
-                                    <span className="font-medium text-slate-800">{selectedInvoice.dueDate}</span>
-                                </div>
-                                <div>
-                                    <span className="text-slate-400 block font-normal">Total Amount</span>
-                                    <span className="font-bold text-slate-900">{selectedInvoice.amount}</span>
-                                </div>
-                                <div>
-                                    <span className="text-slate-400 block font-normal">Paid Amount</span>
-                                    <span className="font-bold text-emerald-600">{selectedInvoice.paid}</span>
-                                </div>
-                                <div>
-                                    <span className="text-slate-400 block font-normal">Status</span>
-                                    <span className={`px-2 py-0.5 rounded text-[11px] font-semibold border inline-block ${selectedInvoice.status === "Paid" ? "bg-emerald-50 text-emerald-700 border-emerald-250" :
-                                        selectedInvoice.status === "Pending" ? "bg-amber-50 text-amber-700 border-amber-250" :
-                                            selectedInvoice.status === "Partial" ? "bg-blue-50 text-blue-700 border-blue-250" :
-                                                "bg-rose-50 text-rose-700 border-rose-250"
-                                        }`}>
-                                        {selectedInvoice.status}
-                                    </span>
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* Footer */}
-                        <div className="px-6 py-4 bg-slate-50 border-t border-slate-100 flex justify-end">
-                            <button
-                                onClick={() => setIsViewModalOpen(false)}
-                                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[12px] font-semibold transition"
-                            >
-                                Close
-                            </button>
-                        </div>
-                    </div>
-                </div>
+            {/* View Invoice Details Modal */}
+            {selectedInvoice && (
+                <DetailsModal
+                    isOpen={isViewModalOpen}
+                    onClose={() => { setIsViewModalOpen(false); setSelectedInvoice(null); }}
+                    title="Invoice Details"
+                    subtitle={`Invoice No: ${selectedInvoice.id}`}
+                    badge={{
+                        text: selectedInvoice.status,
+                        variant: selectedInvoice.status === "Paid" ? "success" : selectedInvoice.status === "Partial" ? "warning" : "danger"
+                    }}
+                    fields={getInvoiceFields(selectedInvoice)}
+                />
             )}
 
             {/* Edit Modal */}
             {isEditModalOpen && editData && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm text-left">
-                    <form onSubmit={handleSaveEdit} className="bg-white rounded-2xl shadow-xl border border-slate-100 max-w-md w-full overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs text-left">
+                    <form onSubmit={handleSaveEdit} className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden animate-in fade-in zoom-in-95 duration-200">
                         {/* Header */}
-                        <div className="px-6 py-4 bg-slate-50 border-b border-slate-100 flex items-center justify-between">
+                        <div className="px-6 py-4 bg-slate-50/50 border-b border-slate-100 flex items-center justify-between">
                             <h3 className="text-[14px] font-bold text-slate-800 flex items-center gap-2">
                                 <Pencil className="w-4 h-4 text-indigo-600" />
                                 <span>Edit Invoice Details</span>
@@ -594,7 +548,7 @@ Status       : ${row.status}
                         </div>
 
                         {/* Footer */}
-                        <div className="px-6 py-4 bg-slate-50 border-t border-slate-100 flex justify-end gap-2">
+                        <div className="px-6 py-4 bg-slate-50/50 border-t border-slate-100 flex justify-end gap-2">
                             <button
                                 type="button"
                                 onClick={() => setIsEditModalOpen(false)}
@@ -615,4 +569,4 @@ Status       : ${row.status}
 
         </div>
     );
-}
+}

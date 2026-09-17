@@ -7,12 +7,12 @@ import {
   Plus,
   Trash2,
   RefreshCw,
-  Eye,
   Calendar,
   Users,
   BookOpen
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import DetailsModal from "@/components/ui/DetailsModal";
 
 export default function BatchesPage() {
   const [batches, setBatches] = useState<any[]>([]);
@@ -80,6 +80,26 @@ export default function BatchesPage() {
     return name.includes(searchTerm.toLowerCase()) || course.includes(searchTerm.toLowerCase());
   });
 
+  const getBatchFields = (b: any) => {
+    if (!b) return [];
+    const fields = [
+      { label: "Batch Name", value: b.name || b.batch_name },
+      { label: "Batch Code", value: b.code || b.batch_code },
+      { label: "Course", value: b.course_name || b.course },
+      { label: "Start Date", value: b.start_date },
+      { label: "End Date", value: b.end_date },
+      { label: "Timing / Schedule", value: b.time || b.schedule || b.timing },
+      { label: "Trainer", value: b.trainer || b.trainer_name },
+      { label: "Branch", value: b.branch || b.branch_name },
+      { label: "Student Count", value: b.student_count || b.capacity },
+      { label: "Status", value: b.status || "Live" },
+    ];
+    if (b.description || b.notes) {
+      fields.push({ label: "Description", value: b.description || b.notes, fullWidth: true });
+    }
+    return fields.filter(f => f.value !== undefined && f.value !== null && f.value !== "");
+  };
+
   return (
     <div className="space-y-5 text-slate-800 font-sans text-xs">
       {/* Header */}
@@ -102,7 +122,7 @@ export default function BatchesPage() {
 
       {/* KPI Section */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        <div className="bg-white border border-slate-200 p-3.5 rounded-xl shadow-sm flex items-center gap-3">
+        <div className="bg-white border border-slate-200 p-3.5 rounded-xl flex items-center gap-3">
           <div className="p-2.5 rounded-lg bg-indigo-50 text-indigo-600 shrink-0">
             <BookOpen className="w-5 h-5" />
           </div>
@@ -112,7 +132,7 @@ export default function BatchesPage() {
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 p-3.5 rounded-xl shadow-sm flex items-center gap-3">
+        <div className="bg-white border border-slate-200 p-3.5 rounded-xl flex items-center gap-3">
           <div className="p-2.5 rounded-lg bg-emerald-50 text-emerald-600 shrink-0">
             <Calendar className="w-5 h-5" />
           </div>
@@ -124,7 +144,7 @@ export default function BatchesPage() {
       </div>
 
       {/* Workspace */}
-      <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="p-3.5 border-b border-slate-100 flex items-center justify-between gap-3 bg-slate-50/50">
           <div className="relative w-full sm:max-w-[280px]">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 w-3.5 h-3.5" />
@@ -160,7 +180,21 @@ export default function BatchesPage() {
                 </tr>
               ) : (
                 filteredBatches.map((b: any) => (
-                  <tr key={b.id} className="hover:bg-slate-50 transition">
+                  <tr
+                    key={b.id}
+                    tabIndex={0}
+                    role="button"
+                    aria-label={`View details for batch ${b.name || b.batch_name}`}
+                    onClick={() => { setSelectedBatch(b); setIsViewModalOpen(true); }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelectedBatch(b);
+                        setIsViewModalOpen(true);
+                      }
+                    }}
+                    className="hover:bg-slate-50 transition cursor-pointer focus:outline-none focus:bg-slate-50"
+                  >
                     <td className="py-2.5 px-4 font-bold text-slate-900">
                       {b.name || b.batch_name || "Morning Batch"}
                     </td>
@@ -175,16 +209,12 @@ export default function BatchesPage() {
                         {b.status || "Live"}
                       </span>
                     </td>
-                    <td className="py-2.5 px-4 text-right space-x-1">
+                    <td className="py-2.5 px-4 text-right">
                       <button
-                        onClick={() => { setSelectedBatch(b); setIsViewModalOpen(true); }}
-                        className="p-1.5 hover:bg-slate-100 rounded-md text-slate-600 transition"
-                        title="View Details"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={() => handleDeleteBatch(b.id)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteBatch(b.id);
+                        }}
                         className="p-1.5 hover:bg-rose-50 rounded-md text-rose-600 transition"
                         title="Delete Batch"
                       >
@@ -199,45 +229,20 @@ export default function BatchesPage() {
         </div>
       </div>
 
-      {/* View Modal */}
-      {isViewModalOpen && selectedBatch && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl max-w-md w-full p-5 space-y-4 shadow-xl border border-slate-200">
-            <div className="flex justify-between items-center border-b border-slate-100 pb-3">
-              <h3 className="font-bold text-sm text-slate-900">Batch Details</h3>
-              <button onClick={() => setIsViewModalOpen(false)} className="text-slate-400 hover:text-slate-600 text-base font-bold">×</button>
-            </div>
-
-            <div className="space-y-2.5 text-xs text-slate-700">
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-400">Batch Name:</span>
-                <span className="font-bold text-slate-900">{selectedBatch.name || selectedBatch.batch_name}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-400">Course:</span>
-                <span className="font-bold">{selectedBatch.course_name || selectedBatch.course}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-400">Schedule:</span>
-                <span className="font-bold">{selectedBatch.time || selectedBatch.schedule || 'Regular'}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-400">Status:</span>
-                <span className="font-bold text-emerald-600">{selectedBatch.status || 'Live'}</span>
-              </div>
-            </div>
-
-            <div className="pt-3 border-t border-slate-100 flex justify-end">
-              <button
-                onClick={() => setIsViewModalOpen(false)}
-                className="px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-bold text-xs"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
+      {/* View Batch Details Modal */}
+      {selectedBatch && (
+        <DetailsModal
+          isOpen={isViewModalOpen}
+          onClose={() => { setIsViewModalOpen(false); setSelectedBatch(null); }}
+          title="Batch Details"
+          subtitle={`Batch: ${selectedBatch.name || selectedBatch.batch_name}`}
+          badge={{
+            text: selectedBatch.status || "Live",
+            variant: "success"
+          }}
+          fields={getBatchFields(selectedBatch)}
+        />
       )}
     </div>
   );
-}
+}

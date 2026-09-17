@@ -9,10 +9,10 @@ import {
   GraduationCap,
   Download,
   Trash2,
-  RefreshCw,
-  Eye
+  RefreshCw
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import DetailsModal from "@/components/ui/DetailsModal";
 
 export default function CoursesPage() {
   const [courses, setCourses] = useState<any[]>([]);
@@ -115,6 +115,24 @@ export default function CoursesPage() {
     return name.includes(searchTerm.toLowerCase()) || code.includes(searchTerm.toLowerCase());
   });
 
+  const getCourseFields = (c: any) => {
+    if (!c) return [];
+    const fields = [
+      { label: "Course Name", value: c.course_name || c.name },
+      { label: "Course Code", value: c.code },
+      { label: "Category", value: c.category || c.department },
+      { label: "Duration", value: c.duration },
+      { label: "Fees", value: c.fees || c.fee_amount ? `₹${c.fees || c.fee_amount}` : undefined },
+      { label: "Status", value: c.status || "Active" },
+      { label: "Number of Students", value: c.enrollments || c.student_count },
+      { label: "Number of Batches", value: c.batch_count || c.batches_count },
+    ];
+    if (c.description || c.summary) {
+      fields.push({ label: "Description", value: c.description || c.summary, fullWidth: true });
+    }
+    return fields.filter(f => f.value !== undefined && f.value !== null && f.value !== "");
+  };
+
   return (
     <div className="space-y-5 text-slate-800 font-sans text-xs">
       {/* Header */}
@@ -141,7 +159,7 @@ export default function CoursesPage() {
           </button>
           <Link
             href="/institution-admin/courses/add"
-            className="flex items-center gap-1.5 bg-indigo-600 text-white px-3.5 py-2 rounded-lg font-bold hover:bg-indigo-700 transition shadow-sm"
+            className="flex items-center gap-1.5 bg-indigo-600 text-white px-3.5 py-2 rounded-lg font-bold hover:bg-indigo-700 transition"
           >
             <Plus className="w-4 h-4" />
             <span>Add Course</span>
@@ -151,7 +169,7 @@ export default function CoursesPage() {
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        <div className="bg-white border border-slate-200 p-3.5 rounded-xl shadow-sm flex items-center gap-3">
+        <div className="bg-white border border-slate-200 p-3.5 rounded-xl flex items-center gap-3">
           <div className="p-2.5 rounded-lg bg-indigo-50 text-indigo-600 shrink-0">
             <BookOpen className="w-5 h-5" />
           </div>
@@ -161,7 +179,7 @@ export default function CoursesPage() {
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 p-3.5 rounded-xl shadow-sm flex items-center gap-3">
+        <div className="bg-white border border-slate-200 p-3.5 rounded-xl flex items-center gap-3">
           <div className="p-2.5 rounded-lg bg-emerald-50 text-emerald-600 shrink-0">
             <GraduationCap className="w-5 h-5" />
           </div>
@@ -173,7 +191,7 @@ export default function CoursesPage() {
       </div>
 
       {/* Workspace */}
-      <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="p-3.5 border-b border-slate-100 flex items-center justify-between gap-3 bg-slate-50/50">
           <div className="relative w-full sm:max-w-[280px]">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 w-3.5 h-3.5" />
@@ -209,7 +227,21 @@ export default function CoursesPage() {
                 </tr>
               ) : (
                 filteredCourses.map((c: any) => (
-                  <tr key={c.id} className="hover:bg-slate-50 transition">
+                  <tr
+                    key={c.id}
+                    tabIndex={0}
+                    role="button"
+                    aria-label={`View details for course ${c.course_name || c.name}`}
+                    onClick={() => { setSelectedCourse(c); setIsViewModalOpen(true); }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelectedCourse(c);
+                        setIsViewModalOpen(true);
+                      }
+                    }}
+                    className="hover:bg-slate-50 transition cursor-pointer focus:outline-none focus:bg-slate-50"
+                  >
                     <td className="py-2.5 px-4 font-bold text-slate-900">
                       {c.course_name || c.name || "Course Program"}
                     </td>
@@ -224,16 +256,12 @@ export default function CoursesPage() {
                         {c.status || "Active"}
                       </span>
                     </td>
-                    <td className="py-2.5 px-4 text-right space-x-1">
+                    <td className="py-2.5 px-4 text-right">
                       <button
-                        onClick={() => { setSelectedCourse(c); setIsViewModalOpen(true); }}
-                        className="p-1.5 hover:bg-slate-100 rounded-md text-slate-600 transition"
-                        title="View Details"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={() => handleDeleteCourse(c.id)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteCourse(c.id);
+                        }}
                         className="p-1.5 hover:bg-rose-50 rounded-md text-rose-600 transition"
                         title="Delete Course"
                       >
@@ -248,45 +276,20 @@ export default function CoursesPage() {
         </div>
       </div>
 
-      {/* View Modal */}
-      {isViewModalOpen && selectedCourse && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl max-w-md w-full p-5 space-y-4 shadow-xl border border-slate-200">
-            <div className="flex justify-between items-center border-b border-slate-100 pb-3">
-              <h3 className="font-bold text-sm text-slate-900">Course Info</h3>
-              <button onClick={() => setIsViewModalOpen(false)} className="text-slate-400 hover:text-slate-600 text-base font-bold">×</button>
-            </div>
-
-            <div className="space-y-2.5 text-xs text-slate-700">
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-400">Course Name:</span>
-                <span className="font-bold text-slate-900">{selectedCourse.course_name || selectedCourse.name}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-400">Code:</span>
-                <span className="font-bold font-mono text-indigo-600">{selectedCourse.code}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-400">Duration:</span>
-                <span className="font-bold">{selectedCourse.duration || '1 Year'}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-400">Status:</span>
-                <span className="font-bold text-emerald-600">{selectedCourse.status || 'Active'}</span>
-              </div>
-            </div>
-
-            <div className="pt-3 border-t border-slate-100 flex justify-end">
-              <button
-                onClick={() => setIsViewModalOpen(false)}
-                className="px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-bold text-xs"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
+      {/* View Course Details Modal */}
+      {selectedCourse && (
+        <DetailsModal
+          isOpen={isViewModalOpen}
+          onClose={() => { setIsViewModalOpen(false); setSelectedCourse(null); }}
+          title="Course Details"
+          subtitle={`Code: ${selectedCourse.code || selectedCourse.id}`}
+          badge={{
+            text: selectedCourse.status || "Active",
+            variant: "success"
+          }}
+          fields={getCourseFields(selectedCourse)}
+        />
       )}
     </div>
   );
-}
+}

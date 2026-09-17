@@ -2,15 +2,14 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
+import DetailsModal from "@/components/ui/DetailsModal";
 import {
   Building2,
   CheckCircle2,
-  Users,
   Plus,
   Search,
   Trash2,
   RefreshCw,
-  Eye,
   MapPin
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
@@ -26,13 +25,37 @@ export default function BranchesPage() {
   const fetchBranches = async () => {
     try {
       setLoading(true);
-      const { data, error } = await supabase
-        .from("institutes")
-        .select("*")
-        .order("created_at", { ascending: false });
+      
+      // Get current authenticated user profile to filter by institute_id
+      const { data: { user } } = await supabase.auth.getUser();
+      let userInstituteId: number | null = null;
+
+      if (user?.id) {
+        const { data: profile } = await supabase
+          .from("users")
+          .select("institute_id")
+          .eq("id", user.id)
+          .maybeSingle();
+        userInstituteId = profile?.institute_id || null;
+      }
+
+      // Query public.branches first
+      let query = supabase.from("branches").select("*").order("id", { ascending: false });
+      if (userInstituteId) {
+        query = query.eq("institute_id", userInstituteId);
+      }
+
+      const { data, error } = await query;
 
       if (error) {
-        console.warn("Error fetching institutes/branches:", error);
+        console.warn("Error fetching branches, checking institutes fallback:", error);
+        // Fallback to institutes table if branches is empty/errored
+        let instQuery = supabase.from("institutes").select("*").order("created_at", { ascending: false });
+        if (userInstituteId) {
+          instQuery = instQuery.eq("id", userInstituteId);
+        }
+        const { data: instData } = await instQuery;
+        setBranches(instData || []);
       } else if (data) {
         setBranches(data);
       }
@@ -48,7 +71,7 @@ export default function BranchesPage() {
 
     const channel = supabase
       .channel("inst-admin-branches")
-      .on("postgres_changes", { event: "*", schema: "public", table: "institutes" }, () => fetchBranches())
+      .on("postgres_changes", { event: "*", schema: "public", table: "branches" }, () => fetchBranches())
       .subscribe();
 
     return () => {
@@ -56,21 +79,33 @@ export default function BranchesPage() {
     };
   }, []);
 
-  const handleDeleteBranch = async (id: string | number) => {
+  const handleDeleteBranch = async (e: React.MouseEvent, id: string | number) => {
+    e.stopPropagation();
     if (!confirm("Are you sure you want to delete this campus / branch?")) return;
     try {
-      await supabase.from("institutes").delete().eq("id", id);
+      await supabase.from("branches").delete().eq("id", id);
       fetchBranches();
     } catch (e) {
       console.error("Delete branch error:", e);
     }
   };
 
+  const handleRowClick = (b: any) => {
+    setSelectedBranch(b);
+    setIsViewModalOpen(true);
+  };
+
   const filteredBranches = branches.filter((b: any) => {
     const name = (b.name || "").toLowerCase();
     const code = (b.code || "").toLowerCase();
-    const address = (b.address || "").toLowerCase();
-    return name.includes(searchQuery.toLowerCase()) || code.includes(searchQuery.toLowerCase()) || address.includes(searchQuery.toLowerCase());
+    const address = (b.address || b.location || "").toLowerCase();
+    const manager = (b.head_name || b.contact_person || b.manager || "").toLowerCase();
+    return (
+      name.includes(searchQuery.toLowerCase()) ||
+      code.includes(searchQuery.toLowerCase()) ||
+      address.includes(searchQuery.toLowerCase()) ||
+      manager.includes(searchQuery.toLowerCase())
+    );
   });
 
   const activeCount = branches.filter(b => b.status === "Active" || !b.status).length;
@@ -87,14 +122,14 @@ export default function BranchesPage() {
         <div className="flex items-center gap-2">
           <button
             onClick={() => fetchBranches()}
-            className="flex items-center gap-1.5 border border-slate-200 bg-slate-50 px-3 py-2 rounded-lg font-semibold hover:bg-slate-100 transition"
+            className="flex items-center gap-1.5 border border-slate-200 bg-slate-50 px-3 py-2 rounded-lg font-semibold hover:bg-slate-100 transition cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
             <span>Sync</span>
           </button>
           <Link
             href="/institution-admin/branches/add"
-            className="flex items-center gap-1.5 bg-indigo-600 text-white px-3.5 py-2 rounded-lg font-bold hover:bg-indigo-700 transition shadow-sm"
+            className="flex items-center gap-1.5 bg-indigo-600 text-white px-3.5 py-2 rounded-lg font-bold hover:bg-indigo-700 transition shadow-xs"
           >
             <Plus className="w-4 h-4" />
             <span>Add Branch</span>
@@ -104,7 +139,7 @@ export default function BranchesPage() {
 
       {/* KPI Section */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        <div className="bg-white border border-slate-200 p-3.5 rounded-xl shadow-none flex items-center gap-3 transition-all duration-200 hover:border-indigo-500 cursor-pointer">
+        <div className="bg-white border border-slate-200 p-3.5 rounded-xl flex items-center gap-3 transition-all duration-200 hover:border-indigo-500 cursor-pointer">
           <div className="p-2.5 rounded-lg bg-indigo-50 text-indigo-600 shrink-0">
             <Building2 className="w-5 h-5" />
           </div>
@@ -114,7 +149,7 @@ export default function BranchesPage() {
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 p-3.5 rounded-xl shadow-none flex items-center gap-3 transition-all duration-200 hover:border-emerald-500 cursor-pointer">
+        <div className="bg-white border border-slate-200 p-3.5 rounded-xl flex items-center gap-3 transition-all duration-200 hover:border-emerald-500 cursor-pointer">
           <div className="p-2.5 rounded-lg bg-emerald-50 text-emerald-600 shrink-0">
             <CheckCircle2 className="w-5 h-5" />
           </div>
@@ -126,13 +161,13 @@ export default function BranchesPage() {
       </div>
 
       {/* Workspace */}
-      <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+      <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
         <div className="p-3.5 border-b border-slate-100 flex items-center justify-between gap-3 bg-slate-50/50">
           <div className="relative w-full sm:max-w-[280px]">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 w-3.5 h-3.5" />
             <input
               type="text"
-              placeholder="Search by campus name, code..."
+              placeholder="Search by campus name, code, manager..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full bg-white border border-slate-200 rounded-lg pl-9 pr-3 py-1.5 text-xs focus:outline-none focus:border-indigo-500 font-medium"
@@ -146,7 +181,7 @@ export default function BranchesPage() {
               <tr className="border-b border-slate-100 bg-slate-50 text-[10px] font-extrabold uppercase text-slate-400">
                 <th className="py-2.5 px-4">Campus Name</th>
                 <th className="py-2.5 px-4">Code</th>
-                <th className="py-2.5 px-4">Contact Person / Manager</th>
+                <th className="py-2.5 px-4">Branch Manager</th>
                 <th className="py-2.5 px-4">Status</th>
                 <th className="py-2.5 px-4 text-right">Actions</th>
               </tr>
@@ -162,38 +197,31 @@ export default function BranchesPage() {
                 </tr>
               ) : (
                 filteredBranches.map((b: any) => (
-                  <tr key={b.id} className="hover:bg-slate-50 transition">
+                  <tr key={b.id} onClick={() => handleRowClick(b)} className="hover:bg-slate-50 transition cursor-pointer">
                     <td className="py-2.5 px-4 font-bold text-slate-900">
                       <div>{b.name}</div>
-                      {b.address && (
-                        <div className="flex items-center gap-1 text-[10px] text-slate-400 font-normal">
-                          <MapPin className="w-3 h-3" />
-                          <span>{b.address}</span>
+                      {(b.address || b.location) && (
+                        <div className="flex items-center gap-1 text-[10px] text-slate-400 font-normal mt-0.5">
+                          <MapPin className="w-3 h-3 text-slate-400" />
+                          <span>{b.address || b.location}</span>
                         </div>
                       )}
                     </td>
                     <td className="py-2.5 px-4 font-mono font-bold text-indigo-600">
                       {b.code}
                     </td>
-                    <td className="py-2.5 px-4 font-medium text-slate-700">
-                      {b.contact_person || b.manager || "Branch Manager"}
+                    <td className="py-2.5 px-4 font-semibold text-slate-800">
+                      {b.head_name || b.contact_person || b.manager || "Branch Manager"}
                     </td>
                     <td className="py-2.5 px-4">
                       <span className="px-2 py-0.5 rounded-md font-bold text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200">
                         {b.status || "Active"}
                       </span>
                     </td>
-                    <td className="py-2.5 px-4 text-right space-x-1">
+                    <td className="py-2.5 px-4 text-right">
                       <button
-                        onClick={() => { setSelectedBranch(b); setIsViewModalOpen(true); }}
-                        className="p-1.5 hover:bg-slate-100 rounded-md text-slate-600 transition"
-                        title="View Details"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={() => handleDeleteBranch(b.id)}
-                        className="p-1.5 hover:bg-rose-50 rounded-md text-rose-600 transition"
+                        onClick={(e) => handleDeleteBranch(e, b.id)}
+                        className="p-1.5 hover:bg-rose-50 rounded-md text-rose-600 transition cursor-pointer"
                         title="Delete Branch"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -207,44 +235,23 @@ export default function BranchesPage() {
         </div>
       </div>
 
-      {/* View Modal */}
-      {isViewModalOpen && selectedBranch && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl max-w-md w-full p-5 space-y-4 shadow-xl border border-slate-200">
-            <div className="flex justify-between items-center border-b border-slate-100 pb-3">
-              <h3 className="font-bold text-sm text-slate-900">Campus Branch Info</h3>
-              <button onClick={() => setIsViewModalOpen(false)} className="text-slate-400 hover:text-slate-600 text-base font-bold">×</button>
-            </div>
-
-            <div className="space-y-2.5 text-xs text-slate-700">
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-400">Campus Name:</span>
-                <span className="font-bold text-slate-900">{selectedBranch.name}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-400">Branch Code:</span>
-                <span className="font-bold font-mono text-indigo-600">{selectedBranch.code}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-400">Contact / Manager:</span>
-                <span className="font-bold">{selectedBranch.contact_person || 'N/A'}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="font-semibold text-slate-400">Email:</span>
-                <span className="font-bold">{selectedBranch.email || 'N/A'}</span>
-              </div>
-            </div>
-
-            <div className="pt-3 border-t border-slate-100 flex justify-end">
-              <button
-                onClick={() => setIsViewModalOpen(false)}
-                className="px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-bold text-xs"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
+      {/* Details Overlay Modal */}
+      {selectedBranch && (
+        <DetailsModal
+          isOpen={isViewModalOpen}
+          onClose={() => setIsViewModalOpen(false)}
+          title="Campus Branch & Manager Info"
+          subtitle={`Branch ID: #${selectedBranch.id}`}
+          details={[
+            { label: "Campus Name", value: selectedBranch.name },
+            { label: "Branch Code", value: selectedBranch.code },
+            { label: "Branch Manager", value: selectedBranch.head_name || selectedBranch.contact_person || "N/A" },
+            { label: "Branch Email", value: selectedBranch.email || "N/A" },
+            { label: "Phone Number", value: selectedBranch.phone || "N/A" },
+            { label: "Status", value: selectedBranch.status || "Active", badge: true, badgeColor: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+            { label: "Address Location", value: selectedBranch.address || selectedBranch.location || "N/A" },
+          ]}
+        />
       )}
     </div>
   );

@@ -61,14 +61,6 @@ const ROLE_OPTIONS: RoleOption[] = [
     desc: "Manage fee collection, invoices & financial logs"
   },
   {
-    id: "Branch Manager",
-    label: "Branch Manager",
-    targetPath: "/branch-manager/dashboard",
-    icon: Briefcase,
-    color: "from-amber-500 to-orange-600",
-    desc: "Oversee branch admissions, batches & attendance"
-  },
-  {
     id: "Super Admin",
     label: "Super Admin",
     targetPath: "/super-admin/dashboard",
@@ -110,8 +102,8 @@ export default function SignUpPage() {
     const cleanPhone = phone.trim();
     const dbRole = normalizeRoleForDb(selectedRole);
 
-    if (dbRole === "Institute Owner" || dbRole === "Institute Admin" || dbRole === "Telecaller" || dbRole === "Student") {
-      setError(`${selectedRole} accounts cannot be registered publicly. Institute Admin creation is managed strictly by your Institute Owner.`);
+    if (dbRole === "Institute Owner" || dbRole === "Institute Admin" || dbRole === "Branch Manager" || dbRole === "Telecaller" || dbRole === "Student") {
+      setError(`${selectedRole} accounts cannot be registered publicly. Branch Manager creation is managed strictly by your Institution Admin during branch creation.`);
       return;
     }
 

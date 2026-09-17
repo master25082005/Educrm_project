@@ -8,17 +8,13 @@ import {
     Clock,
     UserMinus,
     Search,
-    SlidersHorizontal,
     Download,
-    MoreVertical,
     ChevronLeft,
     ChevronRight,
-    UserCheck,
-    RefreshCw,
-    FileBarChart,
-    Upload
+    RefreshCw
 } from "lucide-react";
 import { ResponsiveContainer, PieChart, Pie, Cell } from "recharts";
+import DetailsModal from "@/components/ui/DetailsModal";
 
 // ----------------------------------------------------------------------
 // Mock Data (Replicated closely from image layout and optimized)
@@ -163,7 +159,9 @@ export default function AttendanceDashboard() {
     const [currentPage, setCurrentPage] = useState(1);
     const [pageSize, setPageSize] = useState(10);
     const [isMoreOpen, setIsMoreOpen] = useState(false);
-    const [selectedStudents, setSelectedStudents] = useState<string[]>([]);
+
+    const [selectedStudentRec, setSelectedStudentRec] = useState<any | null>(null);
+    const [isViewModalOpen, setIsViewModalOpen] = useState(false);
 
     // Calculate stats and records dynamically based on activeTab
     let currentClassData: { 
@@ -304,11 +302,11 @@ export default function AttendanceDashboard() {
 
     // KPI Metric Data
     const kpiData = [
-        { title: "Total Students", value: stats.total.toString(), label: "0%", icon: Users, color: "text-indigo-600", bg: "bg-indigo-50", labelColor: "text-indigo-600", hoverClass: "hover:border-indigo-300 hover:shadow-md hover:shadow-indigo-500/5 hover:-translate-y-0.5", type: "all" },
-        { title: "Present", value: stats.present.toString(), label: stats.total > 0 ? ((stats.present / stats.total) * 100).toFixed(2) + "%" : "0%", icon: CheckCircle2, color: "text-emerald-600", bg: "bg-emerald-50", labelColor: "text-emerald-600", hoverClass: "hover:border-emerald-300 hover:shadow-md hover:shadow-emerald-500/5 hover:-translate-y-0.5", type: "Present" },
-        { title: "Absent", value: stats.absent.toString(), label: stats.total > 0 ? ((stats.absent / stats.total) * 100).toFixed(2) + "%" : "0%", icon: XCircle, color: "text-orange-500", bg: "bg-orange-50", labelColor: "text-orange-500", hoverClass: "hover:border-orange-300 hover:shadow-md hover:shadow-orange-500/5 hover:-translate-y-0.5", type: "Absent" },
-        { title: "Late", value: stats.late.toString(), label: stats.total > 0 ? ((stats.late / stats.total) * 100).toFixed(2) + "%" : "0%", icon: Clock, color: "text-rose-500", bg: "bg-rose-50", labelColor: "text-rose-500", hoverClass: "hover:border-rose-300 hover:shadow-md hover:shadow-rose-500/5 hover:-translate-y-0.5", type: "Late" },
-        { title: "Excused", value: stats.excused.toString(), label: stats.total > 0 ? ((stats.excused / stats.total) * 100).toFixed(2) + "%" : "0%", icon: UserMinus, color: "text-slate-400", bg: "bg-slate-50", labelColor: "text-slate-400", hoverClass: "hover:border-slate-300 hover:shadow-md hover:shadow-slate-500/5 hover:-translate-y-0.5", type: "Excused" },
+        { title: "Total Students", value: stats.total.toString(), label: "0%", icon: Users, color: "text-indigo-600", bg: "bg-indigo-50", labelColor: "text-indigo-600", type: "all" },
+        { title: "Present", value: stats.present.toString(), label: stats.total > 0 ? ((stats.present / stats.total) * 100).toFixed(2) + "%" : "0%", icon: CheckCircle2, color: "text-emerald-600", bg: "bg-emerald-50", labelColor: "text-emerald-600", type: "Present" },
+        { title: "Absent", value: stats.absent.toString(), label: stats.total > 0 ? ((stats.absent / stats.total) * 100).toFixed(2) + "%" : "0%", icon: XCircle, color: "text-orange-500", bg: "bg-orange-50", labelColor: "text-orange-500", type: "Absent" },
+        { title: "Late", value: stats.late.toString(), label: stats.total > 0 ? ((stats.late / stats.total) * 100).toFixed(2) + "%" : "0%", icon: Clock, color: "text-rose-500", bg: "bg-rose-50", labelColor: "text-rose-500", type: "Late" },
+        { title: "Excused", value: stats.excused.toString(), label: stats.total > 0 ? ((stats.excused / stats.total) * 100).toFixed(2) + "%" : "0%", icon: UserMinus, color: "text-slate-400", bg: "bg-slate-50", labelColor: "text-slate-400", type: "Excused" },
     ];
 
     const attendanceSummaryData = [
@@ -356,34 +354,25 @@ export default function AttendanceDashboard() {
         setCurrentPage(1);
     };
 
-    // Selection handlers
-    const isAllSelected = paginatedStudents.length > 0 && paginatedStudents.every(student => selectedStudents.includes(student.id));
-    const toggleSelectAll = () => {
-        if (isAllSelected) {
-            setSelectedStudents(prev => prev.filter(id => !paginatedStudents.some(student => student.id === id)));
-        } else {
-            setSelectedStudents(prev => {
-                const newSelection = [...prev];
-                paginatedStudents.forEach(student => {
-                    if (!newSelection.includes(student.id)) {
-                        newSelection.push(student.id);
-                    }
-                });
-                return newSelection;
-            });
-        }
-    };
-    const toggleSelectStudent = (id: string) => {
-        setSelectedStudents(prev => 
-            prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]
-        );
-    };
-
-    // Page buttons calculation
+    // Page numbers
     const pageNumbers = [];
     for (let i = 1; i <= totalPages; i++) {
         pageNumbers.push(i);
     }
+
+    const getAttendanceFields = (rec: any) => {
+        if (!rec) return [];
+        return [
+            { label: "Student Name", value: rec.name },
+            { label: "Enrollment ID", value: rec.id },
+            { label: "Batch", value: rec.batch },
+            { label: "Course", value: rec.course },
+            { label: "Attendance Status", value: rec.status },
+            { label: "Check-in Time", value: rec.checkIn },
+            { label: "Duration", value: rec.duration },
+            { label: "Remarks / Reason", value: rec.remarks, fullWidth: true },
+        ].filter(f => f.value !== undefined && f.value !== null && f.value !== "");
+    };
 
     return (
         <div className="space-y-6 text-[#000000] font-sans antialiased">
@@ -402,10 +391,10 @@ export default function AttendanceDashboard() {
                         <div
                             key={idx}
                             onClick={() => handleKpiClick(kpi.type)}
-                            className={`bg-white border shadow-xs rounded-xl p-4 flex items-start gap-4 transition-all duration-300 ease-out cursor-pointer ${
+                            className={`bg-white border rounded-xl p-4 flex items-start gap-4 transition-all duration-300 ease-out cursor-pointer ${
                                 isActive 
                                     ? "border-indigo-500 ring-2 ring-indigo-500/20" 
-                                    : `border-slate-100 ${kpi.hoverClass}`
+                                    : "border-slate-200 hover:border-indigo-300"
                             }`}
                         >
                             <div className={`p-2.5 rounded-xl shrink-0 ${kpi.bg} ${kpi.color}`}>
@@ -495,7 +484,7 @@ export default function AttendanceDashboard() {
                 {/* Left Side: Dynamic Controls & Attendance Log Table Layout */}
                 <div className="lg:col-span-3 space-y-4">
                     {/* Action Filter Bars Row */}
-                    <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-3 rounded-xl border border-slate-100 shadow-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-3 rounded-xl border border-slate-200">
                         <div className="flex flex-wrap items-center gap-2">
                             <div className="relative">
                                 <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -528,39 +517,30 @@ export default function AttendanceDashboard() {
                         </div>
 
                         <div className="flex items-center gap-2">
-                            <button className="flex items-center gap-1.5 bg-indigo-600 text-white text-[11px] font-semibold px-3 py-1.5 rounded-lg hover:bg-indigo-700 shadow-sm font-inter">
+                            <button className="flex items-center gap-1.5 bg-indigo-600 text-white text-[11px] font-semibold px-3 py-1.5 rounded-lg hover:bg-indigo-700 font-inter">
                                 <Download size={12} /> Export
                             </button>
                         </div>
                     </div>
 
                     {/* Roster Log Sheet Layout Container */}
-                    <div className="bg-white border border-slate-100 shadow-sm rounded-xl overflow-hidden">
+                    <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
                         <div className="overflow-x-auto">
                             <table className="w-full text-left border-collapse text-[11px] font-medium">
                                 <thead>
                                     <tr className="bg-slate-50/70 border-b border-slate-100 text-slate-400 uppercase tracking-wider text-[10px] font-inter">
-                                        <th className="py-2.5 pl-4 w-10">
-                                            <input 
-                                                type="checkbox" 
-                                                className="rounded text-indigo-600 focus:ring-indigo-500 cursor-pointer" 
-                                                checked={isAllSelected}
-                                                onChange={toggleSelectAll}
-                                            />
-                                        </th>
-                                        <th className="py-2.5 font-semibold">Student</th>
+                                        <th className="py-2.5 pl-4 font-semibold">Student</th>
                                         <th className="py-2.5 font-semibold">Batch & Course</th>
                                         <th className="py-2.5 font-semibold">Status</th>
                                         <th className="py-2.5 font-semibold">Check-in Time</th>
                                         <th className="py-2.5 font-semibold">Duration</th>
-                                        <th className="py-2.5 font-semibold">Remarks</th>
-                                        <th className="py-2.5 pr-4 text-center font-semibold">Actions</th>
+                                        <th className="py-2.5 pr-4 font-semibold">Remarks</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-slate-100">
                                     {paginatedStudents.length === 0 ? (
                                         <tr>
-                                            <td colSpan={8} className="py-8 text-center text-slate-400 font-inter">
+                                            <td colSpan={6} className="py-8 text-center text-slate-400 font-inter">
                                                 No student records found matching the filters.
                                             </td>
                                         </tr>
@@ -568,16 +548,22 @@ export default function AttendanceDashboard() {
                                         paginatedStudents.map((row, index) => {
                                             const statusVal = activeTab === "All Classes" ? row.statusCategory : row.status;
                                             return (
-                                                <tr key={index} className="hover:bg-slate-50/40 transition-colors">
+                                                <tr
+                                                    key={index}
+                                                    tabIndex={0}
+                                                    role="button"
+                                                    aria-label={`View attendance details for ${row.name}`}
+                                                    onClick={() => { setSelectedStudentRec(row); setIsViewModalOpen(true); }}
+                                                    onKeyDown={(e) => {
+                                                        if (e.key === 'Enter' || e.key === ' ') {
+                                                            e.preventDefault();
+                                                            setSelectedStudentRec(row);
+                                                            setIsViewModalOpen(true);
+                                                        }
+                                                    }}
+                                                    className="hover:bg-slate-50/60 transition-colors cursor-pointer focus:outline-none focus:bg-slate-50"
+                                                >
                                                     <td className="py-3 pl-4">
-                                                        <input 
-                                                            type="checkbox" 
-                                                            className="rounded text-indigo-600 focus:ring-indigo-500 cursor-pointer" 
-                                                            checked={selectedStudents.includes(row.id)}
-                                                            onChange={() => toggleSelectStudent(row.id)}
-                                                        />
-                                                    </td>
-                                                    <td className="py-3">
                                                         <div className="flex items-center gap-2.5">
                                                             <img src={row.avatar} alt={row.name} className="w-7 h-7 rounded-full object-cover border border-slate-100" />
                                                             <div>
@@ -601,12 +587,7 @@ export default function AttendanceDashboard() {
                                                     </td>
                                                     <td className="py-3 text-slate-600">{row.checkIn}</td>
                                                     <td className="py-3 text-slate-500">{row.duration}</td>
-                                                    <td className="py-3 text-slate-400 italic">{row.remarks}</td>
-                                                    <td className="py-3 pr-4 text-center">
-                                                        <button className="text-slate-400 hover:text-slate-600 p-1 rounded-md hover:bg-slate-50">
-                                                            <MoreVertical size={14} />
-                                                        </button>
-                                                    </td>
+                                                    <td className="py-3 pr-4 text-slate-400 italic">{row.remarks}</td>
                                                 </tr>
                                             );
                                         })
@@ -670,7 +651,7 @@ export default function AttendanceDashboard() {
                 {/* Right Side Column Panels Modules */}
                 <div className="space-y-5">
                     {/* Attendance Overview Target Distribution Panel */}
-                    <div className="bg-white border border-slate-100 shadow-sm rounded-xl p-4 flex flex-col">
+                    <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col">
                         <h3 className="text-[13px] font-semibold font-inter mb-3">Attendance Summary</h3>
                         <div className="flex items-center justify-center gap-4 flex-1 py-1">
                             <div className="w-[110px] h-[110px] relative shrink-0 flex items-center justify-center">
@@ -714,7 +695,7 @@ export default function AttendanceDashboard() {
                     </div>
 
                     {/* Class Module Metric Breakdown Stack */}
-                    <div className="bg-white border border-slate-100 shadow-sm rounded-xl p-4 flex flex-col">
+                    <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col">
                         <div className="flex justify-between items-center mb-3">
                             <h3 className="text-[13px] font-semibold font-inter">Class Attendance Overview</h3>
                             <button className="text-[11px] font-semibold text-indigo-600 hover:underline font-inter">View All</button>
@@ -747,55 +728,23 @@ export default function AttendanceDashboard() {
                             ))}
                         </div>
                     </div>
-
-                    {/* Operations Shortcuts Actions Grid */}
-                    <div className="bg-white border border-slate-100 shadow-sm rounded-xl p-4">
-                        <h3 className="text-[14px] font-semibold text-[#000000] font-inter mb-3">Quick Actions</h3>
-
-                        <div className="grid grid-cols-2 gap-2">
-                            <button className="flex flex-col items-center justify-center p-3 rounded-lg bg-slate-50 hover:bg-slate-100 text-[#000000] font-semibold font-inter transition-colors group text-center">
-                                <div className="p-1.5 bg-indigo-50 text-indigo-600 rounded-md mb-1.5">
-                                    <UserCheck size={14} />
-                                </div>
-                                <div>
-                                    <span className="block text-[12px] font-medium text-[#000000] font-inter">Mark Attendance</span>
-                                    <span className="block text-[12px] text-[#000000]/40 font-medium font-inter mt-0.5 leading-tight">Mark attendance for a class</span>
-                                </div>
-                            </button>
-
-                            <button className="flex flex-col items-center justify-center p-3 rounded-lg bg-slate-50 hover:bg-slate-100 text-[#000000] font-semibold font-inter transition-colors group text-center">
-                                <div className="p-1.5 bg-blue-50 text-blue-600 rounded-md mb-1.5">
-                                    <RefreshCw size={14} />
-                                </div>
-                                <div>
-                                    <span className="block text-[12px] font-medium text-[#000000] font-inter">Bulk Update</span>
-                                    <span className="block text-[12px] text-[#000000]/40 font-medium font-inter mt-0.5 leading-tight">Update attendance in bulk</span>
-                                </div>
-                            </button>
-
-                            <button className="flex flex-col items-center justify-center p-3 rounded-lg bg-slate-50 hover:bg-slate-100 text-[#000000] font-semibold font-inter transition-colors group text-center">
-                                <div className="p-1.5 bg-emerald-50 text-emerald-600 rounded-md mb-1.5">
-                                    <FileBarChart size={14} />
-                                </div>
-                                <div>
-                                    <span className="block text-[12px] font-medium text-[#000000] font-inter">Attendance Report</span>
-                                    <span className="block text-[12px] text-[#000000]/40 font-medium font-inter mt-0.5 leading-tight">View detailed report</span>
-                                </div>
-                            </button>
-
-                            <button className="flex flex-col items-center justify-center p-3 rounded-lg bg-slate-50 hover:bg-slate-100 text-[#000000] font-semibold font-inter transition-colors group text-center">
-                                <div className="p-1.5 bg-rose-50 text-rose-600 rounded-md mb-1.5">
-                                    <Upload size={14} />
-                                </div>
-                                <div>
-                                    <span className="block text-[12px] font-medium text-[#000000] font-inter">Import Data</span>
-                                    <span className="block text-[12px] text-[#000000]/40 font-medium font-inter mt-0.5 leading-tight">Import from CSV / Excel</span>
-                                </div>
-                            </button>
-                        </div>
-                    </div>
                 </div>
             </div>
+
+            {/* Attendance Details Modal */}
+            {selectedStudentRec && (
+                <DetailsModal
+                    isOpen={isViewModalOpen}
+                    onClose={() => { setIsViewModalOpen(false); setSelectedStudentRec(null); }}
+                    title="Attendance Details"
+                    subtitle={`Enrollment ID: ${selectedStudentRec.id}`}
+                    badge={{
+                        text: selectedStudentRec.status,
+                        variant: selectedStudentRec.status.includes("Present") ? "success" : selectedStudentRec.status.includes("Absent") ? "danger" : "warning"
+                    }}
+                    fields={getAttendanceFields(selectedStudentRec)}
+                />
+            )}
         </div>
     );
-}
+}
