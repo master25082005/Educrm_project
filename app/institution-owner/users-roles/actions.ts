@@ -45,15 +45,36 @@ export async function toggleAccountHoldAction(
 
     const admin = createSupabaseServiceRoleClient();
 
-    // 2. Fetch target user profile
-    const rawTargetId = targetUserId.replace(/^USR-/, "");
-    const { data: targetUser, error: fetchErr } = await admin
+    // 2. Fetch target user profile by canonical UUID
+    const rawTargetId = targetUserId.replace(/^USR-/, "").trim();
+    let targetUser: any = null;
+    let fetchErr: any = null;
+
+    const { data: fullTarget, error: initialErr } = await admin
       .from("users")
       .select("id, name, email, role, institute_id, account_status")
-      .or(`id.eq.${rawTargetId},id.eq.${targetUserId}`)
+      .eq("id", rawTargetId)
       .maybeSingle();
 
+    if (initialErr && (initialErr.code === "42703" || initialErr.message?.includes("account_status"))) {
+      const { data: coreTarget, error: coreErr } = await admin
+        .from("users")
+        .select("id, name, email, role, institute_id")
+        .eq("id", rawTargetId)
+        .maybeSingle();
+      targetUser = coreTarget;
+      fetchErr = coreErr;
+    } else {
+      targetUser = fullTarget;
+      fetchErr = initialErr;
+    }
+
     if (fetchErr || !targetUser) {
+      console.error("[toggleAccountHoldAction] Target user lookup error:", {
+        rawTargetId,
+        targetUserId,
+        fetchErr
+      });
       return {
         success: false,
         message: "Target user profile not found in database.",

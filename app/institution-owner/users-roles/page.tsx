@@ -854,8 +854,7 @@ export default function UsersRolesPage() {
                     <th className="py-2.5 px-3 min-w-[200px]">Role Name</th>
                     <th className="py-2.5 px-3 min-w-[300px]">Description</th>
                     <th className="py-2.5 px-3 w-[120px] text-center">Users Count</th>
-                    <th className="py-2.5 px-3 w-[100px] text-center">Status</th>
-                    <th className="py-2.5 px-3 text-center w-[60px] rounded-tr-2xl">Actions</th>
+                    <th className="py-2.5 px-3 w-[100px] text-center rounded-tr-2xl">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -865,10 +864,7 @@ export default function UsersRolesPage() {
                       <tr key={role.id} className="hover:bg-[#F8FAFC] transition-colors duration-150 text-[12px]">
                         <td className="py-3 px-4 text-center text-slate-400 font-semibold">{absoluteIndex}</td>
                         <td className="py-3 px-3 font-bold text-slate-800">
-                          <span className="flex items-center gap-2">
-                            <span className={cn("w-2 h-2 rounded-full", role.status === "Active" ? "bg-indigo-500" : "bg-slate-300")} />
-                            <span>{role.name}</span>
-                          </span>
+                          <span>{role.name}</span>
                         </td>
                         <td className="py-3 px-3 text-slate-500 font-semibold">
                           {role.description}
@@ -886,18 +882,6 @@ export default function UsersRolesPage() {
                           }`}>
                             {role.status}
                           </span>
-                        </td>
-                        <td className="py-3 px-3 text-center" onClick={(e) => e.stopPropagation()}>
-                          <button
-                            onClick={(e) => handleToggleActions(e, role.id)}
-                            className={`p-1 border rounded-lg cursor-pointer bg-white transition-all ${
-                              activeActionsId === role.id 
-                                ? "border-[#613AF5] text-[#613AF5] bg-violet-50/50" 
-                                : "border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-700"
-                            }`}
-                          >
-                            <MoreVertical className="w-3.5 h-3.5" />
-                          </button>
                         </td>
                       </tr>
                     );
@@ -1013,34 +997,7 @@ export default function UsersRolesPage() {
                   </>
                 );
               })()
-            ) : (
-              (() => {
-                const role = roles.find((r) => r.id === activeActionsId);
-                if (!role) return null;
-                return (
-                  <>
-                    <button onClick={() => {
-                      handleToggleRoleStatus(role);
-                      setActiveActionsId(null);
-                      setDropdownCoords(null);
-                    }}
-                      className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors text-left font-sans">
-                      <Shield className="w-4 h-4 text-indigo-500" />
-                      <span>{role.status === "Active" ? "Set Inactive" : "Set Active"}</span>
-                    </button>
-                    <div className="border-t border-slate-100 my-1" />
-                    <button onClick={() => {
-                      handleDeleteRole(role);
-                      setActiveActionsId(null);
-                      setDropdownCoords(null);
-                    }}
-                      className="w-full flex items-center gap-2 px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors text-left font-bold font-sans">
-                      <Trash2 className="w-4 h-4 text-rose-500" /><span>Delete Role</span>
-                    </button>
-                  </>
-                );
-              })()
-            )}
+            ) : null}
           </div>
         </>,
         document.body

@@ -66,10 +66,10 @@ export async function createInstituteAdminAction(
       };
     }
 
-    if (cleanPhone && (cleanPhone.length < 7 || cleanPhone.length > 15)) {
+    if (!cleanPhone || cleanPhone.length !== 10) {
       return {
         success: false,
-        message: "Phone number must be valid digits.",
+        message: "Phone number must be exactly 10 digits.",
       };
     }
 

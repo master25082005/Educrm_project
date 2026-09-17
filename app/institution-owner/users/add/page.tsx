@@ -33,9 +33,16 @@ export default function AddUserPage() {
   const [successMsg, setSuccessMsg] = useState("");
 
   const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    // Only accept numeric characters
-    const numericValue = e.target.value.replace(/\D/g, "");
+    // Only accept numeric characters, max 10 digits
+    const numericValue = e.target.value.replace(/\D/g, "").slice(0, 10);
     setPhone(numericValue);
+  };
+
+  const handlePhonePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    e.preventDefault();
+    const pastedText = e.clipboardData.getData("text");
+    const cleaned = pastedText.replace(/\D/g, "").slice(0, 10);
+    setPhone(cleaned);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -46,6 +53,7 @@ export default function AddUserPage() {
     const cleanName = name.trim();
     const cleanEmail = email.trim().toLowerCase();
     const cleanPassword = password.trim();
+    const cleanPhone = phone.replace(/\D/g, "");
 
     if (!cleanName) {
       setErrorMsg("Please enter the user's full name.");
@@ -67,13 +75,18 @@ export default function AddUserPage() {
       return;
     }
 
+    if (!cleanPhone || cleanPhone.length !== 10) {
+      setErrorMsg("Phone number must be exactly 10 digits.");
+      return;
+    }
+
     try {
       setSubmitting(true);
       const res = await createInstituteAdminAction({
         name: cleanName,
         email: cleanEmail,
         password: cleanPassword,
-        phone: phone.trim(),
+        phone: cleanPhone,
       });
 
       if (!res.success) {
@@ -246,7 +259,7 @@ export default function AddUserPage() {
               {/* Phone Number Field */}
               <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                  Phone Number
+                  Phone Number <span className="text-rose-500">*</span>
                 </label>
                 <div className="relative">
                   <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
@@ -254,12 +267,18 @@ export default function AddUserPage() {
                   </div>
                   <input
                     type="text"
+                    required
+                    maxLength={10}
                     value={phone}
                     onChange={handlePhoneChange}
-                    placeholder="Numeric characters only"
+                    onPaste={handlePhonePaste}
+                    placeholder="Enter 10-digit phone number"
                     className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/10 transition font-mono"
                   />
                 </div>
+                <p className="text-[11px] text-slate-400 font-medium mt-1">
+                  Must contain exactly 10 numeric digits.
+                </p>
               </div>
 
             </div>
