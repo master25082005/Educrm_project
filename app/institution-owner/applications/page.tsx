@@ -83,7 +83,15 @@ export default function ApplicationsPage() {
   const fetchApplications = async () => {
     try {
       setLoading(true);
-      const { data, error } = await supabase.from("admissions").select("*").order("id", { ascending: false });
+      const { data: { user } } = await supabase.auth.getUser();
+      let query = supabase.from("admissions").select("*").order("id", { ascending: false });
+      if (user) {
+        const { data: profile } = await supabase.from("users").select("institute_id").eq("id", user.id).maybeSingle();
+        if (profile?.institute_id) {
+          query = query.eq("institute_id", profile.institute_id);
+        }
+      }
+      const { data, error } = await query;
       if (error) {
         console.error("Supabase error fetching applications:", error);
         setApplications([]);
@@ -481,8 +489,7 @@ export default function ApplicationsPage() {
                   <th className="py-2.5 px-3 w-[120px]">Source</th>
                   <th className="py-2.5 px-3 w-[110px] text-center">Status</th>
                   <th className="py-2.5 px-3 min-w-[140px]">Assigned To</th>
-                  <th className="py-2.5 px-3 w-[110px]">Applied On</th>
-                  <th className="py-2.5 px-3 w-[80px] text-center rounded-tr-2xl">Actions</th>
+                  <th className="py-2.5 px-3 w-[110px] rounded-tr-2xl">Applied On</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 bg-white">
@@ -490,7 +497,14 @@ export default function ApplicationsPage() {
                   paginatedApps.map((app, index) => {
                     const absoluteIndex = (currentPage - 1) * pageSize + index + 1;
                     return (
-                      <tr key={app.id} className="hover:bg-[#F8FAFC] transition-colors duration-150 text-[12px] h-[47px] align-middle">
+                      <tr
+                        key={app.id}
+                        onClick={() => {
+                          setCurrentApp(app);
+                          setIsViewModalOpen(true);
+                        }}
+                        className="hover:bg-[#F8FAFC] transition-colors duration-150 text-[12px] h-[47px] align-middle cursor-pointer"
+                      >
                         <td className="py-3 px-4 text-center text-slate-400 font-semibold">{absoluteIndex}</td>
                         <td className="py-3 px-3 font-semibold text-slate-700 font-mono">
                           <span className="text-[#613AF5] font-bold">{app.applicationNo}</span>
@@ -543,25 +557,12 @@ export default function ApplicationsPage() {
                         <td className="py-3 px-3 text-[12px] font-medium text-slate-600">
                           {app.applicationDate}
                         </td>
-                        <td className="py-3 px-3 text-center" onClick={(e) => e.stopPropagation()}>
-                          <button
-                            onClick={(e) => handleToggleActions(e, app)}
-                            className={cn(
-                              "p-1 border rounded-lg cursor-pointer bg-white transition-all",
-                              activeDropdownId === app.id
-                                ? "border-[#613AF5] text-[#613AF5] bg-violet-50/50"
-                                : "border-slate-200 text-slate-500 hover:bg-slate-55 hover:text-slate-700"
-                            )}
-                          >
-                            <MoreVertical className="w-3.5 h-3.5" />
-                          </button>
-                        </td>
                       </tr>
                     );
                   })
                 ) : loading ? (
                   <tr>
-                    <td colSpan={9} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
+                    <td colSpan={8} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
                       <div className="flex items-center justify-center gap-2">
                         <svg className="animate-spin w-4 h-4 text-[#613AF5]" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/></svg>
                         <span>Loading applications...</span>
@@ -570,7 +571,7 @@ export default function ApplicationsPage() {
                   </tr>
                 ) : (
                   <tr>
-                    <td colSpan={9} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
+                    <td colSpan={8} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
                       No application records found.
                     </td>
                   </tr>

@@ -64,7 +64,15 @@ export default function PlacementPage() {
   const fetchDrives = async () => {
     try {
       setLoading(true);
-      const { data, error } = await supabase.from("placements").select("*").order("id", { ascending: false });
+      const { data: { user } } = await supabase.auth.getUser();
+      let query = supabase.from("placements").select("*").order("id", { ascending: false });
+      if (user) {
+        const { data: profile } = await supabase.from("users").select("institute_id").eq("id", user.id).maybeSingle();
+        if (profile?.institute_id) {
+          query = query.eq("institute_id", profile.institute_id);
+        }
+      }
+      const { data, error } = await query;
       if (error) {
         console.error("Supabase error fetching placements:", error);
         setDrives([]);
@@ -362,8 +370,7 @@ export default function PlacementPage() {
                   <th className="py-2.5 px-3 min-w-[140px]">Last Date to Apply</th>
                   <th className="py-2.5 px-3 min-w-[110px]">Drive Date</th>
                   <th className="py-2.5 px-3 min-w-[100px]">Applications</th>
-                  <th className="py-2.5 px-3 w-[88px]">Status</th>
-                  <th className="py-2.5 px-3 text-center w-[60px] rounded-tr-2xl">Actions</th>
+                  <th className="py-2.5 px-3 w-[88px] rounded-tr-2xl">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 bg-white">
@@ -371,7 +378,14 @@ export default function PlacementPage() {
                   paginatedDrives.map((item, index) => {
                     const absoluteIndex = (currentPage - 1) * pageSize + index + 1;
                     return (
-                      <tr key={item.id} className="hover:bg-[#F8FAFC] transition-colors duration-150 text-[12px]">
+                      <tr
+                        key={item.id}
+                        onClick={() => {
+                          setCurrentDrive(item);
+                          setIsViewModalOpen(true);
+                        }}
+                        className="hover:bg-[#F8FAFC] transition-colors duration-150 text-[12px] cursor-pointer"
+                      >
                         <td className="py-3 px-4 text-center text-slate-400 font-semibold">{absoluteIndex}</td>
                         <td className="py-3 px-3">
                           <div className="flex items-center gap-2">
@@ -405,24 +419,12 @@ export default function PlacementPage() {
                             {item.status}
                           </span>
                         </td>
-                        <td className="py-3 px-3 text-center relative" onClick={(e) => e.stopPropagation()}>
-                          <button
-                            onClick={(e) => handleToggleActions(e, item)}
-                            className={`p-1 border rounded-lg cursor-pointer bg-white transition-all ${
-                              activeActionsId === item.id 
-                                ? "border-[#613AF5] text-[#613AF5] bg-violet-50/50" 
-                                : "border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-700"
-                            }`}
-                          >
-                            <MoreVertical className="w-3.5 h-3.5" />
-                          </button>
-                        </td>
                       </tr>
                     );
                   })
                 ) : loading ? (
                   <tr>
-                    <td colSpan={10} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
+                    <td colSpan={9} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
                       <div className="flex items-center justify-center gap-2">
                         <Loader2 className="w-4 h-4 animate-spin text-[#613AF5]" />
                         <span>Loading placement drives...</span>
@@ -431,7 +433,7 @@ export default function PlacementPage() {
                   </tr>
                 ) : (
                   <tr>
-                    <td colSpan={10} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
+                    <td colSpan={9} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
                       No placement drives found matching search query.
                     </td>
                   </tr>

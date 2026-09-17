@@ -25,7 +25,8 @@ import {
   Download,
   FileCheck,
   CheckCircle,
-  Loader2
+  Loader2,
+  X
 } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 import {
@@ -61,6 +62,9 @@ export default function ExpensesPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [filterDropdownOpen, setFilterDropdownOpen] = useState(false);
 
+  const [isViewModalOpen, setIsViewModalOpen] = useState(false);
+  const [selectedExpense, setSelectedExpense] = useState<ExpenseItem | null>(null);
+
   useEffect(() => {
     setCurrentPage(1);
   }, [selectedStatusTab, searchQuery]);
@@ -68,7 +72,15 @@ export default function ExpensesPage() {
   const fetchExpenses = async () => {
     try {
       setLoading(true);
-      const { data, error } = await supabase.from("expenses").select("*").order("id", { ascending: false });
+      const { data: { user } } = await supabase.auth.getUser();
+      let query = supabase.from("expenses").select("*").order("id", { ascending: false });
+      if (user) {
+        const { data: profile } = await supabase.from("users").select("institute_id").eq("id", user.id).maybeSingle();
+        if (profile?.institute_id) {
+          query = query.eq("institute_id", profile.institute_id);
+        }
+      }
+      const { data, error } = await query;
       if (error) {
         console.error("Supabase error fetching expenses:", error);
         setExpenses([]);
@@ -504,14 +516,20 @@ export default function ExpensesPage() {
                   <th className="w-[140px] py-1">Paid To</th>
                   <th className="w-[100px] py-1 text-right">Amount</th>
                   <th className="w-[110px] py-1 text-center">Payment Mode</th>
-                  <th className="w-[95px] py-1 text-center">Status</th>
-                  <th className="w-[75px] pr-3 py-1 text-center">Actions</th>
+                  <th className="w-[95px] pr-3 py-1 text-center">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 bg-white">
                 {paginatedExpenses.length > 0 ? (
                   paginatedExpenses.map((exp, idx) => (
-                    <tr key={exp.id || idx} className="h-12 hover:bg-slate-50/50 transition-colors text-[12px] font-semibold text-slate-700 align-middle">
+                    <tr
+                      key={exp.id || idx}
+                      onClick={() => {
+                        setSelectedExpense(exp);
+                        setIsViewModalOpen(true);
+                      }}
+                      className="h-12 hover:bg-slate-50/50 transition-colors text-[12px] font-semibold text-slate-700 align-middle cursor-pointer"
+                    >
                       <td className="pl-3 font-mono text-slate-500 text-[11px]">{exp.date}</td>
                       <td>
                         <div className="flex flex-col text-left truncate">
@@ -528,7 +546,7 @@ export default function ExpensesPage() {
                       <td className="truncate text-slate-800 font-bold">{exp.paidTo}</td>
                       <td className="text-right font-mono font-bold text-slate-900">₹{exp.amount.toLocaleString()}</td>
                       <td className="text-center font-semibold text-slate-600 text-[11px]">{exp.paymentMode}</td>
-                      <td className="text-center">
+                      <td className="text-center pr-3">
                         <span
                           className={cn(
                             "inline-block px-2.5 py-0.5 rounded-full text-[10px] font-semibold border leading-none uppercase tracking-wide",
@@ -540,38 +558,11 @@ export default function ExpensesPage() {
                           {exp.status}
                         </span>
                       </td>
-                      <td className="pr-3 text-center" onClick={(e) => e.stopPropagation()}>
-                        <div className="relative flex items-center justify-center">
-                          <button
-                            onClick={() => setActiveDropdownId(activeDropdownId === exp.id ? null : exp.id)}
-                            className="p-1 border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-500 transition-colors"
-                          >
-                            <MoreVertical className="w-3.5 h-3.5" />
-                          </button>
-                          {activeDropdownId === exp.id && (
-                            <>
-                              <div className="fixed inset-0 z-20 cursor-default" onClick={() => setActiveDropdownId(null)} />
-                              <div className="absolute right-0 top-full mt-1 w-32 bg-white border border-slate-200 rounded-xl shadow-lg z-30 py-1 text-left text-xs font-semibold animate-in fade-in zoom-in-95 duration-150">
-                                <button
-                                  onClick={() => {
-                                    handleDelete(exp.rawId, exp.id, exp.name);
-                                    setActiveDropdownId(null);
-                                  }}
-                                  className="w-full text-left px-3 py-1.5 hover:bg-rose-50 text-rose-600 flex items-center gap-1.5"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5 text-rose-500" />
-                                  <span>Delete</span>
-                                </button>
-                              </div>
-                            </>
-                          )}
-                        </div>
-                      </td>
                     </tr>
                   ))
                 ) : loading ? (
                   <tr>
-                    <td colSpan={9} className="py-12 text-center text-slate-400 font-semibold text-[13px]">
+                    <td colSpan={8} className="py-12 text-center text-slate-400 font-semibold text-[13px]">
                       <div className="flex items-center justify-center gap-2">
                         <Loader2 className="w-4 h-4 animate-spin text-[#613AF5]" />
                         <span>Loading expenses...</span>
@@ -580,7 +571,7 @@ export default function ExpensesPage() {
                   </tr>
                 ) : (
                   <tr>
-                    <td colSpan={9} className="py-12 text-center text-slate-400 font-semibold text-[13px]">
+                    <td colSpan={8} className="py-12 text-center text-slate-400 font-semibold text-[13px]">
                       No expenses found matching the criteria.
                     </td>
                   </tr>
@@ -615,6 +606,86 @@ export default function ExpensesPage() {
         </div>
 
       </div>
+
+      {/* Expense Details Overlay Modal */}
+      {isViewModalOpen && selectedExpense && (
+        <div className="fixed inset-0 z-[9995] flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh] animate-in fade-in zoom-in-95 duration-200">
+            <div className="flex items-center justify-between p-4 border-b border-slate-100 bg-slate-50/50">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-violet-50 text-[#613AF5] flex items-center justify-center font-bold">
+                  <DollarSign className="w-5 h-5" />
+                </div>
+                <div className="text-left">
+                  <h4 className="text-[15px] font-bold text-slate-800">{selectedExpense.name}</h4>
+                  <p className="text-[11px] text-slate-400 font-semibold font-mono">Expense ID: {selectedExpense.id}</p>
+                </div>
+              </div>
+              <button
+                onClick={() => {
+                  setIsViewModalOpen(false);
+                  setSelectedExpense(null);
+                }}
+                className="w-7 h-7 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition-colors flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-4 text-left text-[12.5px] text-slate-600">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
+                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Expense Date</span>
+                  <span className="font-bold text-slate-800 mt-0.5 block font-mono">{selectedExpense.date}</span>
+                </div>
+                <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
+                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Amount</span>
+                  <span className="font-extrabold text-slate-900 mt-0.5 block font-mono text-[14px]">₹{selectedExpense.amount.toLocaleString()}</span>
+                </div>
+                <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
+                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Category</span>
+                  <span className="font-bold text-slate-800 mt-0.5 block">{selectedExpense.category}</span>
+                </div>
+                <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
+                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Department</span>
+                  <span className="font-bold text-slate-800 mt-0.5 block">{selectedExpense.department}</span>
+                </div>
+                <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
+                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Paid To</span>
+                  <span className="font-bold text-slate-800 mt-0.5 block">{selectedExpense.paidTo}</span>
+                </div>
+                <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
+                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Payment Mode</span>
+                  <span className="font-bold text-slate-800 mt-0.5 block">{selectedExpense.paymentMode}</span>
+                </div>
+                <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 col-span-2">
+                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Approval Status</span>
+                  <span className={cn(
+                    "inline-block px-2.5 py-0.5 rounded-full text-[10.5px] font-bold border mt-1 uppercase tracking-wide",
+                    selectedExpense.status === "Approved" && "bg-emerald-50 text-emerald-700 border-emerald-200",
+                    selectedExpense.status === "Pending" && "bg-amber-50 text-amber-700 border-amber-200",
+                    selectedExpense.status === "Overdue" && "bg-rose-50 text-rose-700 border-rose-200"
+                  )}>
+                    {selectedExpense.status}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="p-3.5 border-t border-slate-100 bg-slate-50/50 flex justify-end">
+              <button
+                onClick={() => {
+                  setIsViewModalOpen(false);
+                  setSelectedExpense(null);
+                }}
+                className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-sm"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

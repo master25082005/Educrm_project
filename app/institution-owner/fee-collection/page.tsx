@@ -109,11 +109,20 @@ export default function FeeCollectionPage() {
       setLoading(true);
       setErrorMessage(null);
 
-      // Query real fee_collections table from Supabase
-      let { data, error } = await supabase
+      const { data: { user } } = await supabase.auth.getUser();
+      let query = supabase
         .from("fee_collections")
         .select("*")
         .order("created_at", { ascending: false });
+
+      if (user) {
+        const { data: profile } = await supabase.from("users").select("institute_id").eq("id", user.id).maybeSingle();
+        if (profile?.institute_id) {
+          query = query.eq("institute_id", profile.institute_id);
+        }
+      }
+
+      let { data, error } = await query;
 
       // Fallback ordering if created_at column is missing
       if (error && (error.code === "42703" || error.message?.includes("created_at"))) {
@@ -706,14 +715,20 @@ export default function FeeCollectionPage() {
                   <th className="w-[120px] py-1">Payment Mode</th>
                   <th className="w-[100px] py-1 text-right">Amount</th>
                   <th className="w-[110px] py-1 text-center">Payment Date</th>
-                  <th className="w-[95px] py-1 text-center">Status</th>
-                  <th className="w-[75px] pr-3 py-1 text-center">Actions</th>
+                  <th className="w-[95px] pr-3 py-1 text-center">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 bg-white">
                 {paginatedTransactions.length > 0 ? (
                   paginatedTransactions.map((t, idx) => (
-                    <tr key={t.id || idx} className="h-12 hover:bg-slate-50/50 transition-colors text-[12px] font-semibold text-slate-700 align-middle">
+                    <tr
+                      key={t.id || idx}
+                      onClick={() => {
+                        setSelectedViewTransaction(t);
+                        setIsViewModalOpen(true);
+                      }}
+                      className="h-12 hover:bg-slate-50/50 transition-colors text-[12px] font-semibold text-slate-700 align-middle cursor-pointer"
+                    >
                       <td className="pl-3 font-mono font-bold text-[#613AF5] truncate">{t.receiptNo}</td>
                       <td>
                         <div className="flex flex-col text-left truncate">
@@ -731,7 +746,7 @@ export default function FeeCollectionPage() {
                       </td>
                       <td className="text-right font-mono font-bold text-slate-900">₹{t.amount.toLocaleString()}</td>
                       <td className="text-center font-mono text-slate-500 text-[11px]">{t.paymentDate}</td>
-                      <td className="text-center">
+                      <td className="text-center pr-3">
                         <span
                           className={cn(
                             "inline-block px-2.5 py-0.5 rounded-full text-[10px] font-semibold border leading-none uppercase tracking-wide",
@@ -743,59 +758,11 @@ export default function FeeCollectionPage() {
                           {t.status}
                         </span>
                       </td>
-                      <td className="pr-3 text-center" onClick={(e) => e.stopPropagation()}>
-                        <div className="relative flex items-center justify-center">
-                          <button
-                            onClick={() => setActiveDropdownId(activeDropdownId === String(t.id) ? null : String(t.id))}
-                            className="p-1 border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-500 transition-colors"
-                          >
-                            <MoreVertical className="w-3.5 h-3.5" />
-                          </button>
-                          {activeDropdownId === String(t.id) && (
-                            <>
-                              <div className="fixed inset-0 z-20 cursor-default" onClick={() => setActiveDropdownId(null)} />
-                              <div className="absolute right-0 top-full mt-1 w-32 bg-white border border-slate-200 rounded-xl shadow-lg z-30 py-1 text-left text-xs font-semibold animate-in fade-in zoom-in-95 duration-150">
-                               <button
-                                  onClick={() => {
-                                    setSelectedViewTransaction(t);
-                                    setIsViewModalOpen(true);
-                                    setActiveDropdownId(null);
-                                  }}
-                                  className="w-full text-left px-3 py-1.5 hover:bg-slate-50 text-slate-700 flex items-center gap-1.5 font-semibold"
-                                >
-                                  <Eye className="w-3.5 h-3.5 text-slate-400" />
-                                  <span>View</span>
-                                </button>
-                                <button
-                                  onClick={() => {
-                                    handleRefund(t.receiptNo, t.studentName);
-                                    setActiveDropdownId(null);
-                                  }}
-                                  className="w-full text-left px-3 py-1.5 hover:bg-slate-50 text-slate-700 flex items-center gap-1.5 font-semibold"
-                                >
-                                  <RefreshCw className="w-3.5 h-3.5 text-slate-400" />
-                                  <span>Refund</span>
-                                </button>
-                                <button
-                                  onClick={() => {
-                                    if (t.id) handleDelete(t.id, t.receiptNo, t.studentName);
-                                    setActiveDropdownId(null);
-                                  }}
-                                  className="w-full text-left px-3 py-1.5 hover:bg-rose-50 text-rose-600 flex items-center gap-1.5 font-semibold"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5 text-rose-500" />
-                                  <span>Delete</span>
-                                </button>
-                              </div>
-                            </>
-                          )}
-                        </div>
-                      </td>
                     </tr>
                   ))
                 ) : loading ? (
                   <tr>
-                    <td colSpan={9} className="py-12 text-center text-slate-400 font-semibold text-[13px]">
+                    <td colSpan={8} className="py-12 text-center text-slate-400 font-semibold text-[13px]">
                       <div className="flex items-center justify-center gap-2">
                         <Loader2 className="w-4 h-4 animate-spin text-[#613AF5]" />
                         <span>Loading fee collections...</span>
@@ -804,7 +771,7 @@ export default function FeeCollectionPage() {
                   </tr>
                 ) : (
                   <tr>
-                    <td colSpan={9} className="py-12 text-center text-slate-400 font-semibold text-[13px]">
+                    <td colSpan={8} className="py-12 text-center text-slate-400 font-semibold text-[13px]">
                       No transactions found matching the filter criteria.
                     </td>
                   </tr>

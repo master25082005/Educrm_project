@@ -478,8 +478,7 @@ export default function LeadsPage() {
                   <th className="py-2.5 px-3 w-[100px]">Source</th>
                   <th className="py-2.5 px-3 w-[100px] text-center">Status</th>
                   <th className="py-2.5 px-3 min-w-[135px]">Assigned To</th>
-                  <th className="py-2.5 px-3 w-[110px]">Created On</th>
-                  <th className="py-2.5 px-3 w-[80px] text-center rounded-tr-2xl">Actions</th>
+                  <th className="py-2.5 px-3 w-[110px] rounded-tr-2xl">Created On</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 bg-white">
@@ -487,7 +486,14 @@ export default function LeadsPage() {
                   paginatedLeads.map((lead, index) => {
                     const absoluteIndex = (currentPage - 1) * pageSize + index + 1;
                     return (
-                      <tr key={lead.id} className="hover:bg-[#F8FAFC] transition-colors duration-150 text-[12px] h-[47px] align-middle">
+                      <tr
+                        key={lead.id}
+                        onClick={() => {
+                          setCurrentLead(lead);
+                          setIsViewModalOpen(true);
+                        }}
+                        className="hover:bg-[#F8FAFC] transition-colors duration-150 text-[12px] h-[47px] align-middle cursor-pointer"
+                      >
                         <td className="py-3 px-4 text-center text-slate-400 font-semibold">{absoluteIndex}</td>
                         <td className="py-3 px-3">
                           <div className="flex items-center gap-3">
@@ -540,25 +546,12 @@ export default function LeadsPage() {
                         <td className="py-3 px-3 text-[12px] font-medium text-slate-600">
                           {lead.createdOn}
                         </td>
-                        <td className="py-3 px-3 text-center" onClick={(e) => e.stopPropagation()}>
-                          <button
-                            onClick={(e) => handleToggleActions(e, lead)}
-                            className={cn(
-                              "p-1 border rounded-lg cursor-pointer bg-white transition-all",
-                              activeDropdownId === lead.id
-                                ? "border-[#613AF5] text-[#613AF5] bg-violet-50/50"
-                                : "border-slate-200 text-slate-500 hover:bg-slate-50 hover:text-slate-700"
-                            )}
-                          >
-                            <MoreVertical className="w-3.5 h-3.5" />
-                          </button>
-                        </td>
                       </tr>
                     );
                   })
                 ) : loading ? (
                   <tr>
-                    <td colSpan={9} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
+                    <td colSpan={8} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
                       <div className="flex items-center justify-center gap-2">
                         <svg className="animate-spin w-4 h-4 text-[#613AF5]" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/></svg>
                         <span>Loading leads...</span>
@@ -567,7 +560,7 @@ export default function LeadsPage() {
                   </tr>
                 ) : (
                   <tr>
-                    <td colSpan={9} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
+                    <td colSpan={8} className="py-10 text-center text-slate-400 font-semibold text-[13px]">
                       No lead records found.
                     </td>
                   </tr>
