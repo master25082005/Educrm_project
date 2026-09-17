@@ -8,9 +8,7 @@ export interface CreateBranchAndManagerInput {
   name: string;
   code?: string;
   phone?: string;
-  email?: string;
   address?: string;
-  status?: string;
   managerName: string;
   managerEmail: string;
   managerPassword: string;
@@ -21,6 +19,7 @@ export interface CreateBranchAndManagerResult {
   message?: string;
   branchId?: string | number;
   managerUserId?: string;
+  generatedCode?: string;
 }
 
 /**
@@ -47,11 +46,8 @@ export async function createBranchAndManagerAction(
 
     // 3. Clean and validate inputs
     const cleanBranchName = (input.name || "").trim();
-    const cleanBranchCode = (input.code || "").trim() || `BR-${Math.floor(1000 + Math.random() * 9000)}`;
     const cleanBranchPhone = (input.phone || "").trim();
-    const cleanBranchEmail = (input.email || "").trim().toLowerCase();
     const cleanBranchAddress = (input.address || "").trim();
-    const cleanBranchStatus = input.status || "Active";
 
     const cleanManagerName = (input.managerName || "").trim();
     const cleanManagerEmail = (input.managerEmail || "").trim().toLowerCase();
@@ -88,7 +84,33 @@ export async function createBranchAndManagerAction(
     // 4. Create Service Role client for privileged administrative operations
     const admin = createSupabaseServiceRoleClient();
 
-    // 5. Check if Branch Manager email already exists in public.users
+    // 5. Ensure Unique Branch Code (handling collisions safely)
+    let candidateCode = (input.code || "").trim();
+    if (!candidateCode) {
+      candidateCode = `BR-${Math.floor(1000 + Math.random() * 9000)}`;
+    }
+
+    let isUnique = false;
+    let attempts = 0;
+
+    while (!isUnique && attempts < 10) {
+      const { data: existingBranch } = await admin
+        .from("branches")
+        .select("id")
+        .eq("code", candidateCode)
+        .maybeSingle();
+
+      if (!existingBranch) {
+        isUnique = true;
+      } else {
+        attempts++;
+        candidateCode = `BR-${Math.floor(1000 + Math.random() * 9000)}`;
+      }
+    }
+
+    const finalBranchCode = candidateCode;
+
+    // 6. Check if Branch Manager email already exists in public.users
     const { data: existingPublicUser } = await admin
       .from("users")
       .select("id, email")
@@ -118,7 +140,7 @@ export async function createBranchAndManagerAction(
       };
     }
 
-    // 6. Create Branch Manager Auth user in Supabase Auth
+    // 7. Create Branch Manager Auth user in Supabase Auth
     const { data: authData, error: authErr } = await admin.auth.admin.createUser({
       email: cleanManagerEmail,
       password: cleanManagerPassword,
@@ -147,7 +169,9 @@ export async function createBranchAndManagerAction(
 
     const authUserId = authData.user.id;
 
-    // 7. Create public.users profile for Branch Manager (id MUST equal authUserId)
+    // 8. Create public.users profile for Branch Manager (id MUST equal authUserId)
+    // Account status is set to Active (required for portal access clearance),
+    // and last_login is set to "Never" to track that user has not logged in yet.
     const { error: profileErr } = await admin.from("users").upsert(
       {
         id: authUserId,
@@ -156,6 +180,7 @@ export async function createBranchAndManagerAction(
         phone: cleanBranchPhone || null,
         role: "Branch Manager", // Canonical DB role string
         status: "Active",
+        last_login: "Never",
         institute_id: adminInstituteId,
       },
       { onConflict: "id" }
@@ -170,15 +195,16 @@ export async function createBranchAndManagerAction(
       };
     }
 
-    // 8. Create the Branch record in public.branches
+    // 9. Create the Branch record in public.branches
+    // Branch Manager Email (cleanManagerEmail) is mapped as the branch official email
     const branchRecordPayload = {
       institute_id: adminInstituteId,
       name: cleanBranchName,
-      code: cleanBranchCode,
+      code: finalBranchCode,
       phone: cleanBranchPhone || null,
-      email: cleanBranchEmail || cleanManagerEmail,
+      email: cleanManagerEmail,
       address: cleanBranchAddress || null,
-      status: cleanBranchStatus,
+      status: "Active",
       manager_user_id: authUserId,
       head_name: cleanManagerName,
       contact_person: cleanManagerName,
@@ -202,7 +228,7 @@ export async function createBranchAndManagerAction(
 
     const createdBranchId = branchData?.id;
 
-    // 9. Write Audit Log
+    // 10. Write Audit Log
     try {
       await admin.from("system_logs").insert([
         {
@@ -211,7 +237,7 @@ export async function createBranchAndManagerAction(
           module: "Branches",
           action: "Created",
           action_status: "success",
-          details: `Created branch "${cleanBranchName}" (${cleanBranchCode}) and Branch Manager "${cleanManagerName}" (${cleanManagerEmail}) for institute ID ${adminInstituteId}`,
+          details: `Created branch "${cleanBranchName}" (${finalBranchCode}) and Branch Manager "${cleanManagerName}" (${cleanManagerEmail}) for institute ID ${adminInstituteId}`,
           ip_address: "127.0.0.1",
           log_level: "Info",
         },
@@ -225,6 +251,7 @@ export async function createBranchAndManagerAction(
       message: "Branch and Branch Manager created successfully.",
       branchId: createdBranchId,
       managerUserId: authUserId,
+      generatedCode: finalBranchCode,
     };
   } catch (err: any) {
     console.error("[createBranchAndManagerAction] Exception:", err);

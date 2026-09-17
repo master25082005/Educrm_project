@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Save, Eye, EyeOff, AlertCircle, CheckCircle2, UserCheck, Building2 } from "lucide-react";
+import { ArrowLeft, Save, Eye, EyeOff, AlertCircle, CheckCircle2, UserCheck, Building2, Lock } from "lucide-react";
 import { createBranchAndManagerAction } from "./actions";
 
 export default function AddBranchPage() {
@@ -15,18 +15,24 @@ export default function AddBranchPage() {
 
   const [formData, setFormData] = useState({
     name: "",
-    code: `BR-${Math.floor(1000 + Math.random() * 9000)}`,
+    code: "",
     phone: "",
-    email: "",
     address: "",
-    status: "Active",
     managerName: "",
     managerEmail: "",
     managerPassword: ""
   });
 
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
+  // Automatically generate Branch Code on component mount
+  useEffect(() => {
+    const generatedCode = `BR-${Math.floor(1000 + Math.random() * 9000)}`;
+    setFormData(prev => ({ ...prev, code: generatedCode }));
+  }, []);
+
+  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target;
+    // Guard: Prevent editing of auto-generated branch code
+    if (name === "code") return;
     setFormData(prev => ({ ...prev, [name]: value }));
     if (errorMsg) setErrorMsg("");
   };
@@ -62,9 +68,7 @@ export default function AddBranchPage() {
         name: formData.name,
         code: formData.code,
         phone: formData.phone,
-        email: formData.email,
         address: formData.address,
-        status: formData.status,
         managerName: formData.managerName,
         managerEmail: formData.managerEmail,
         managerPassword: formData.managerPassword,
@@ -107,7 +111,7 @@ export default function AddBranchPage() {
         </Link>
       </div>
 
-      {/* Error & Success Messages */}
+      {/* Error & Success Banners */}
       {errorMsg && (
         <div className="bg-rose-50 border border-rose-200 text-rose-800 p-3.5 rounded-xl flex items-start gap-2.5 max-w-2xl font-semibold text-xs animate-in fade-in">
           <AlertCircle className="w-4 h-4 text-rose-600 flex-shrink-0 mt-0.5" />
@@ -148,16 +152,22 @@ export default function AddBranchPage() {
 
             <div>
               <label className="block font-bold text-slate-700 mb-1">Branch Code</label>
-              <input
-                type="text"
-                name="code"
-                value={formData.code}
-                onChange={handleInputChange}
-                className="w-full px-3 py-2 border border-slate-200 rounded-lg font-mono font-bold bg-slate-50 text-indigo-600"
-              />
+              <div className="relative font-mono font-bold">
+                <input
+                  type="text"
+                  name="code"
+                  value={formData.code}
+                  readOnly
+                  tabIndex={-1}
+                  onKeyDown={(e) => e.preventDefault()}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg font-mono font-bold bg-slate-100/80 text-indigo-600 cursor-not-allowed select-none pr-9 focus:outline-none"
+                />
+                <Lock className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              </div>
+              <p className="text-[11px] text-slate-400 font-medium mt-1">Automatically generated — cannot be edited</p>
             </div>
 
-            <div>
+            <div className="md:col-span-2">
               <label className="block font-bold text-slate-700 mb-1">Phone Number</label>
               <input
                 type="text"
@@ -165,33 +175,8 @@ export default function AddBranchPage() {
                 value={formData.phone}
                 onChange={handleInputChange}
                 placeholder="Enter branch contact number"
-                className="w-full px-3 py-2 border border-slate-200 rounded-lg font-medium focus:outline-none focus:border-indigo-500"
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg font-medium focus:outline-none focus:border-indigo-500 max-w-md"
               />
-            </div>
-
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">Branch Contact Email</label>
-              <input
-                type="email"
-                name="email"
-                value={formData.email}
-                onChange={handleInputChange}
-                placeholder="Enter branch official email"
-                className="w-full px-3 py-2 border border-slate-200 rounded-lg font-medium focus:outline-none focus:border-indigo-500"
-              />
-            </div>
-
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">Status</label>
-              <select
-                name="status"
-                value={formData.status}
-                onChange={handleInputChange}
-                className="w-full px-3 py-2 border border-slate-200 rounded-lg font-medium bg-white focus:outline-none"
-              >
-                <option value="Active">Active</option>
-                <option value="Inactive">Inactive</option>
-              </select>
             </div>
           </div>
 
@@ -263,7 +248,7 @@ export default function AddBranchPage() {
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
-              <p className="text-[11px] text-slate-400 font-normal mt-1">This password creates the manager's real Supabase Auth credentials for portal sign-in.</p>
+              <p className="text-[11px] text-slate-400 font-normal mt-1">This password creates the manager's real Supabase Auth credentials.</p>
             </div>
           </div>
         </div>
