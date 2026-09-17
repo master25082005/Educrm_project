@@ -39,7 +39,7 @@ export default function LeadsPage() {
       }
     } catch (err) {
       console.warn("Fetch leads exception:", err);
-    } fontally {
+    } finally {
       setLoading(false);
     }
   };
