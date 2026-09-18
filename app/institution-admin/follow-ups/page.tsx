@@ -59,7 +59,7 @@ export default function FollowUpsPage() {
                 {metricCards.map((kpi) => {
                     const Icon = kpi.icon;
                     return (
-                        <div key={kpi.id} className={`bg-white border border-slate-200 rounded-xl p-3 flex items-start gap-3 transition-all duration-300 ease-out cursor-pointer ${kpi.hoverClass}`}>
+                        <div key={kpi.id} className={`bg-white border border-slate-300 rounded-xl p-3 flex items-start gap-3 transition-all duration-300 ease-out cursor-pointer ${kpi.hoverClass}`}>
                             <div className={`p-2 rounded-lg ${kpi.bg} ${kpi.color}`}>
                                 <Icon className="w-4 h-4" />
                             </div>

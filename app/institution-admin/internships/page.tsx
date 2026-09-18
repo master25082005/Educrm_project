@@ -161,7 +161,7 @@ export default function InternshipPage() {
             {/* Dynamic KPI Cards */}
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
                 {/* Active Internships */}
-                <div className="bg-white border border-slate-200/80 rounded-xl p-3 flex items-center gap-3 shadow-none transition-all duration-200 hover:border-purple-500 cursor-pointer">
+                <div className="bg-white border border-slate-300 rounded-xl p-3 flex items-center gap-3 shadow-none transition-all duration-200 hover:border-purple-500 cursor-pointer">
                     <div className="w-9 h-9 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center flex-shrink-0">
                         <Briefcase className="w-4 h-4" />
                     </div>
@@ -172,7 +172,7 @@ export default function InternshipPage() {
                 </div>
 
                 {/* Partner Companies */}
-                <div className="bg-white border border-slate-200/80 rounded-xl p-3 flex items-center gap-3 shadow-none transition-all duration-200 hover:border-emerald-500 cursor-pointer">
+                <div className="bg-white border border-slate-300 rounded-xl p-3 flex items-center gap-3 shadow-none transition-all duration-200 hover:border-emerald-500 cursor-pointer">
                     <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center flex-shrink-0">
                         <Building2 className="w-4 h-4" />
                     </div>
@@ -183,7 +183,7 @@ export default function InternshipPage() {
                 </div>
 
                 {/* Students Applied */}
-                <div className="bg-white border border-slate-200/80 rounded-xl p-3 flex items-center gap-3 shadow-none transition-all duration-200 hover:border-blue-500 cursor-pointer">
+                <div className="bg-white border border-slate-300 rounded-xl p-3 flex items-center gap-3 shadow-none transition-all duration-200 hover:border-blue-500 cursor-pointer">
                     <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center flex-shrink-0">
                         <Users className="w-4 h-4" />
                     </div>
@@ -194,7 +194,7 @@ export default function InternshipPage() {
                 </div>
 
                 {/* Students Selected */}
-                <div className="bg-white border border-slate-200/80 rounded-xl p-3 flex items-center gap-3 shadow-none transition-all duration-200 hover:border-amber-500 cursor-pointer">
+                <div className="bg-white border border-slate-300 rounded-xl p-3 flex items-center gap-3 shadow-none transition-all duration-200 hover:border-amber-500 cursor-pointer">
                     <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center flex-shrink-0">
                         <UserCheck className="w-4 h-4" />
                     </div>
@@ -205,7 +205,7 @@ export default function InternshipPage() {
                 </div>
 
                 {/* Completion Rate */}
-                <div className="bg-white border border-slate-200/80 rounded-xl p-3 flex items-center gap-3 shadow-none transition-all duration-200 hover:border-indigo-500 cursor-pointer">
+                <div className="bg-white border border-slate-300 rounded-xl p-3 flex items-center gap-3 shadow-none transition-all duration-200 hover:border-indigo-500 cursor-pointer">
                     <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center flex-shrink-0">
                         <Percent className="w-4 h-4" />
                     </div>

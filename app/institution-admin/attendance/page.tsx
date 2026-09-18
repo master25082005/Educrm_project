@@ -153,129 +153,94 @@ function getAttendanceDataForClass(className: string) {
 }
 
 export default function AttendanceDashboard() {
-    const [activeTab, setActiveTab] = useState("All Classes");
     const [searchQuery, setSearchQuery] = useState("");
     const [statusFilter, setStatusFilter] = useState<string | null>(null);
     const [currentPage, setCurrentPage] = useState(1);
     const [pageSize, setPageSize] = useState(10);
-    const [isMoreOpen, setIsMoreOpen] = useState(false);
 
     const [selectedStudentRec, setSelectedStudentRec] = useState<any | null>(null);
     const [isViewModalOpen, setIsViewModalOpen] = useState(false);
 
-    // Calculate stats and records dynamically based on activeTab
-    let currentClassData: { 
-        records: any[]; 
-        stats: { total: number; present: number; absent: number; late: number; excused: number } 
-    };
+    // Calculate overall stats and records across all classes
+    const allClassNames = [
+        "Python Basics",
+        "Data Types in Python",
+        "Control Flow",
+        "Functions in Python",
+        "File Handling",
+        "OOP Concepts",
+        "Exception Handling"
+    ];
+    let sumTotal = 0, sumPresent = 0, sumAbsent = 0, sumLate = 0, sumExcused = 0;
+    allClassNames.forEach(cName => {
+        const d = getAttendanceDataForClass(cName);
+        sumTotal += d.stats.total;
+        sumPresent += d.stats.present;
+        sumAbsent += d.stats.absent;
+        sumLate += d.stats.late;
+        sumExcused += d.stats.excused;
+    });
+    
+    const numClasses = allClassNames.length;
+    const total = Math.round(sumTotal / numClasses);
+    const present = Math.round(sumPresent / numClasses);
+    const absent = Math.round(sumAbsent / numClasses);
+    const late = Math.round(sumLate / numClasses);
+    const excused = Math.round(sumExcused / numClasses);
 
-    if (activeTab === "All Classes") {
-        const allClassNames = [
-            "Python Basics",
-            "Data Types in Python",
-            "Control Flow",
-            "Functions in Python",
-            "File Handling",
-            "OOP Concepts",
-            "Exception Handling"
-        ];
-        let sumTotal = 0, sumPresent = 0, sumAbsent = 0, sumLate = 0, sumExcused = 0;
+    const allRecords = ALL_STUDENTS.map(student => {
+        let presentCount = 0;
+        let lateCount = 0;
+        let absentCount = 0;
+
         allClassNames.forEach(cName => {
-            const d = getAttendanceDataForClass(cName);
-            sumTotal += d.stats.total;
-            sumPresent += d.stats.present;
-            sumAbsent += d.stats.absent;
-            sumLate += d.stats.late;
-            sumExcused += d.stats.excused;
-        });
-        
-        const numClasses = allClassNames.length;
-        const total = Math.round(sumTotal / numClasses);
-        const present = Math.round(sumPresent / numClasses);
-        const absent = Math.round(sumAbsent / numClasses);
-        const late = Math.round(sumLate / numClasses);
-        const excused = Math.round(sumExcused / numClasses);
-
-        const allRecords = ALL_STUDENTS.map(student => {
-            let presentCount = 0;
-            let absentCount = 0;
-            let lateCount = 0;
-            let excusedCount = 0;
-            let totalClasses = 0;
-            let checkInMinutesSum = 0;
-            let checkInCount = 0;
-            
-            allClassNames.forEach(cName => {
-                const data = getAttendanceDataForClass(cName);
-                const rec = data.records.find(r => r.id === student.id);
-                if (rec) {
-                    totalClasses++;
-                    if (rec.status === "Present") {
-                        presentCount++;
-                        const m = parseInt(rec.checkIn.split(":")[1]);
-                        if (!isNaN(m)) {
-                            checkInMinutesSum += m;
-                            checkInCount++;
-                        }
-                    } else if (rec.status === "Late") {
-                        lateCount++;
-                        const m = parseInt(rec.checkIn.split(":")[1]);
-                        if (!isNaN(m)) {
-                            checkInMinutesSum += m;
-                            checkInCount++;
-                        }
-                    } else if (rec.status === "Absent") {
-                        absentCount++;
-                    } else if (rec.status === "Excused") {
-                        excusedCount++;
-                    }
-                }
-            });
-            
-            const rate = totalClasses > 0 ? Math.round(((presentCount + lateCount) / totalClasses) * 100) : 100;
-            
-            let statusCategory = "Present";
-            let statusLabel = `${rate}% Present`;
-            if (rate < 60) {
-                statusCategory = "Absent";
-                statusLabel = `${rate}% Poor`;
-            } else if (rate < 85) {
-                statusCategory = "Late";
-                statusLabel = `${rate}% Average`;
+            const classData = getAttendanceDataForClass(cName);
+            const match = classData.records.find(r => r.id === student.id);
+            if (match) {
+                if (match.status === "Present") presentCount++;
+                else if (match.status === "Late") lateCount++;
+                else if (match.status === "Absent") absentCount++;
             }
-            
-            const avgMin = checkInCount > 0 ? Math.round(checkInMinutesSum / checkInCount) : 0;
-            const checkIn = checkInCount > 0 ? `09:${avgMin < 10 ? "0" + avgMin : avgMin} AM` : "—";
-            const duration = checkInCount > 0 ? `1h ${30 - avgMin}m` : "—";
-            
-            const remarksArr = [];
-            if (presentCount > 0) remarksArr.push(`${presentCount} present`);
-            if (lateCount > 0) remarksArr.push(`${lateCount} late`);
-            if (absentCount > 0) remarksArr.push(`${absentCount} absent`);
-            
-            return {
-                id: student.id,
-                name: student.name,
-                batch: "PY-2025-01",
-                course: "Python Programming",
-                status: statusLabel,
-                statusCategory,
-                checkIn,
-                duration,
-                remarks: remarksArr.join(", ") || "—",
-                avatar: student.avatar
-            };
         });
 
-        currentClassData = {
-            records: allRecords,
-            stats: { total, present, absent, late, excused }
-        };
-    } else {
-        currentClassData = getAttendanceDataForClass(activeTab);
-    }
+        let statusLabel = "Present";
+        let statusCategory = "Present";
+        let checkIn = "09:00 AM";
+        let duration = "1h 30m";
+        
+        if (absentCount > presentCount) {
+            statusLabel = "Absent";
+            statusCategory = "Absent";
+            checkIn = "—";
+            duration = "—";
+        } else if (lateCount > 0) {
+            statusLabel = "Late";
+            statusCategory = "Late";
+            checkIn = "09:15 AM";
+            duration = "1h 15m";
+        }
 
-    const { records, stats } = currentClassData;
+        const remarksArr = [];
+        if (presentCount > 0) remarksArr.push(`${presentCount} present`);
+        if (lateCount > 0) remarksArr.push(`${lateCount} late`);
+        if (absentCount > 0) remarksArr.push(`${absentCount} absent`);
+        
+        return {
+            id: student.id,
+            name: student.name,
+            batch: "PY-2025-01",
+            course: "Python Programming",
+            status: statusLabel,
+            statusCategory,
+            checkIn,
+            duration,
+            remarks: remarksArr.join(", ") || "—",
+            avatar: student.avatar
+        };
+    });
+
+    const records = allRecords;
+    const stats = { total, present, absent, late, excused };
 
     // Filter by search query & status filters
     const filteredStudents = records.filter((student) => {
@@ -283,12 +248,7 @@ export default function AttendanceDashboard() {
                               student.id.toLowerCase().includes(searchQuery.toLowerCase());
         
         if (!statusFilter) return matchesSearch;
-        
-        if (activeTab === "All Classes") {
-            return matchesSearch && student.statusCategory === statusFilter;
-        } else {
-            return matchesSearch && student.status === statusFilter;
-        }
+        return matchesSearch && (student.statusCategory === statusFilter || student.status === statusFilter);
     });
 
     // Pagination clamping
@@ -394,7 +354,7 @@ export default function AttendanceDashboard() {
                             className={`bg-white border rounded-xl p-4 flex items-start gap-4 transition-all duration-300 ease-out cursor-pointer ${
                                 isActive 
                                     ? "border-indigo-500 ring-2 ring-indigo-500/20" 
-                                    : "border-slate-200 hover:border-indigo-300"
+                                    : "border-slate-300 hover:border-indigo-300"
                             }`}
                         >
                             <div className={`p-2.5 rounded-xl shrink-0 ${kpi.bg} ${kpi.color}`}>
@@ -416,68 +376,7 @@ export default function AttendanceDashboard() {
                 })}
             </div>
 
-            {/* Module Navigation Tabs */}
-            <div className="flex items-center gap-1 border-b border-slate-200 overflow-x-auto whitespace-nowrap">
-                {tabs.map((tab) => (
-                    <button
-                        key={tab.name}
-                        onClick={() => {
-                            setActiveTab(tab.name);
-                            setStatusFilter(null);
-                            setCurrentPage(1);
-                        }}
-                        className={`px-4 py-2 text-[12px] font-medium transition-all border-b-2 -mb-[2px] font-inter ${
-                            activeTab === tab.name
-                                ? "border-indigo-600 text-indigo-600 font-semibold"
-                                : "border-transparent text-slate-500 hover:text-slate-800"
-                        }`}
-                    >
-                        {tab.name} {tab.count !== null && <span className="text-[10px] text-slate-400 font-normal">({tab.count})</span>}
-                    </button>
-                ))}
-                
-                {/* More Dropdown Wrapper */}
-                <div className="relative inline-block">
-                    <button 
-                        onClick={() => setIsMoreOpen(!isMoreOpen)}
-                        className={`px-4 py-2 text-[12px] font-medium transition-all border-b-2 -mb-[2px] font-inter flex items-center gap-1 ${
-                            extraClasses.some(c => c.name === activeTab)
-                                ? "border-indigo-600 text-indigo-600 font-semibold"
-                                : "border-transparent text-indigo-600 hover:text-indigo-700"
-                        }`}
-                    >
-                        {extraClasses.some(c => c.name === activeTab) ? `${activeTab} ▾` : "More ▾"}
-                    </button>
-                    
-                    {isMoreOpen && (
-                        <>
-                            {/* Backdrop for click outside */}
-                            <div className="fixed inset-0 z-10" onClick={() => setIsMoreOpen(false)} />
-                            <div className="absolute left-0 mt-1 w-48 bg-white border border-slate-200 rounded-lg shadow-lg py-1 z-20 transition-all duration-150 ease-out origin-top-right">
-                                {extraClasses.map((item) => (
-                                    <button
-                                        key={item.name}
-                                        onClick={() => {
-                                            setActiveTab(item.name);
-                                            setStatusFilter(null);
-                                            setCurrentPage(1);
-                                            setIsMoreOpen(false);
-                                        }}
-                                        className={`w-full text-left px-4 py-2 text-[12px] font-inter transition-colors flex justify-between items-center ${
-                                            activeTab === item.name
-                                                ? "bg-slate-50 text-indigo-600 font-semibold"
-                                                : "text-slate-600 hover:bg-slate-50 hover:text-slate-800"
-                                        }`}
-                                    >
-                                        <span>{item.name}</span>
-                                        <span className="text-[10px] text-slate-400">({item.count})</span>
-                                    </button>
-                                ))}
-                            </div>
-                        </>
-                    )}
-                </div>
-            </div>
+
 
             {/* Primary Context Container splitting Controls Table and Panels */}
             <div className="grid grid-cols-1 lg:grid-cols-4 gap-5 items-start">
@@ -546,7 +445,7 @@ export default function AttendanceDashboard() {
                                         </tr>
                                     ) : (
                                         paginatedStudents.map((row, index) => {
-                                            const statusVal = activeTab === "All Classes" ? row.statusCategory : row.status;
+                                            const statusVal = row.statusCategory || row.status;
                                             return (
                                                 <tr
                                                     key={index}
@@ -705,7 +604,6 @@ export default function AttendanceDashboard() {
                                 <div 
                                     key={idx} 
                                     onClick={() => {
-                                        setActiveTab(item.topic);
                                         setStatusFilter(null);
                                         setCurrentPage(1);
                                     }}

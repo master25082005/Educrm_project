@@ -61,7 +61,7 @@ export default function SMSCampaigns() {
             {/* KPI METRIC CARDS (Icon updated to the left side and made larger) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
                 {kpiData.map((kpi) => (
-                    <div key={kpi.id} className={`bg-white p-4 rounded-xl border border-slate-100 shadow-sm flex items-center gap-4 transition-all duration-300 cursor-pointer ${kpi.hover}`}>
+                    <div key={kpi.id} className={`bg-white p-4 rounded-xl border border-slate-300 shadow-sm flex items-center gap-4 transition-all duration-300 cursor-pointer ${kpi.hover}`}>
                         <span className={`p-3 rounded-xl ${kpi.bg} ${kpi.color} flex-shrink-0`}>
                             {kpi.id === 1 && <MessageSquare size={22} />}
                             {kpi.id === 2 && <Send size={22} />}

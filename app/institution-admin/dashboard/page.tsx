@@ -335,7 +335,7 @@ export default function DashboardPage() {
           return (
             <div
               key={index}
-              className={`bg-white border border-slate-200/80 rounded-xl p-3 transition-all duration-300 shadow-sm flex flex-col gap-1.5 ${stat.hoverClass}`}
+              className={`bg-white border border-slate-300 rounded-xl p-3 transition-all duration-300 shadow-sm flex flex-col gap-1.5 ${stat.hoverClass}`}
             >
               <span className="text-[10px] font-bold text-slate-400 tracking-wider uppercase block truncate">
                 {stat.label}

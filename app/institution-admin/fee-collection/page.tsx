@@ -5,7 +5,6 @@ import Link from "next/link";
 import {
   Search,
   Plus,
-  Trash2,
   Receipt,
   DollarSign,
   CreditCard,
@@ -14,7 +13,7 @@ import {
   Download
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import DetailsModal from "@/components/ui/DetailsModal";
+import DetailsModal, { DetailField } from "@/components/ui/DetailsModal";
 
 export default function FeeCollectionPage() {
   const [feeCollections, setFeeCollections] = useState<any[]>([]);
@@ -71,16 +70,6 @@ export default function FeeCollectionPage() {
     };
   }, []);
 
-  const handleDeleteFee = async (id: string | number) => {
-    if (!confirm("Are you sure you want to delete this fee collection record?")) return;
-    try {
-      await supabase.from("fee_collections").delete().eq("id", id);
-      fetchFeeCollections();
-    } catch (e) {
-      console.error("Delete fee record failed:", e);
-    }
-  };
-
   const handleExport = () => {
     if (feeCollections.length === 0) return alert("No fee collection records to export.");
     const content = feeCollections.map(f =>
@@ -117,9 +106,9 @@ export default function FeeCollectionPage() {
     { label: "Total Transactions", value: feeCollections.length.toString(), icon: TrendingUp, color: "bg-purple-50 text-purple-600" },
   ];
 
-  const getFeeFields = (f: any) => {
+  const getFeeFields = (f: any): DetailField[] => {
     if (!f) return [];
-    const fields = [
+    const fields: DetailField[] = [
       { label: "Receipt Number", value: f.receipt_no || f.receipt_number || `RCPT-${f.id}` },
       { label: "Student Name", value: f.student_name || f.name },
       { label: "Student ID / Admission No", value: f.student_id || f.admission_no || f.roll_no },
@@ -177,7 +166,7 @@ export default function FeeCollectionPage() {
         {kpis.map((kpi, idx) => {
           const IconComp = kpi.icon;
           return (
-            <div key={idx} className="bg-white border border-slate-200 p-3.5 rounded-xl flex items-center gap-3">
+            <div key={idx} className="bg-white border border-slate-300 p-3.5 rounded-xl flex items-center gap-3">
               <div className={`p-2.5 rounded-lg shrink-0 ${kpi.color}`}>
                 <IconComp className="w-5 h-5" />
               </div>
@@ -229,17 +218,16 @@ export default function FeeCollectionPage() {
                 <th className="py-2.5 px-4">Amount</th>
                 <th className="py-2.5 px-4">Payment Mode</th>
                 <th className="py-2.5 px-4">Status</th>
-                <th className="py-2.5 px-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-slate-400 font-semibold">Loading real-time fee transactions...</td>
+                  <td colSpan={6} className="py-8 text-center text-slate-400 font-semibold">Loading real-time fee transactions...</td>
                 </tr>
               ) : filteredFeeCollections.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-slate-400 font-semibold">No fee collection records found.</td>
+                  <td colSpan={6} className="py-8 text-center text-slate-400 font-semibold">No fee collection records found.</td>
                 </tr>
               ) : (
                 filteredFeeCollections.map((tx: any) => (
@@ -277,18 +265,6 @@ export default function FeeCollectionPage() {
                       <span className="px-2 py-0.5 rounded-md font-bold text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200">
                         {tx.status || "Collected"}
                       </span>
-                    </td>
-                    <td className="py-2.5 px-4 text-right">
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleDeleteFee(tx.id);
-                        }}
-                        className="p-1.5 hover:bg-rose-50 rounded-md text-rose-600 transition"
-                        title="Delete Record"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
                     </td>
                   </tr>
                 ))

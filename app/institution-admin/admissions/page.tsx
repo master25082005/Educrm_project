@@ -6,7 +6,6 @@ import {
   Search,
   Download,
   Plus,
-  Trash2,
   UserPlus,
   Users,
   XCircle,
@@ -14,7 +13,7 @@ import {
   RefreshCw
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import DetailsModal from "@/components/ui/DetailsModal";
+import DetailsModal, { DetailField } from "@/components/ui/DetailsModal";
 
 export default function AdmissionsPage() {
   const [admissions, setAdmissions] = useState<any[]>([]);
@@ -110,9 +109,9 @@ export default function AdmissionsPage() {
     { label: "Completed", value: completedAdm, subtext: "Graduated", icon: ClipboardCheck, color: "bg-green-50 text-green-600" },
   ];
 
-  const getAdmissionFields = (adm: any) => {
+  const getAdmissionFields = (adm: any): DetailField[] => {
     if (!adm) return [];
-    const fields = [
+    const fields: DetailField[] = [
       { label: "Admission Number", value: adm.adm_no || `ADM-${adm.id}` },
       { label: "Student Name", value: adm.student_name || adm.name },
       { label: "Student ID", value: adm.student_id || adm.enrollment_id },
@@ -170,7 +169,7 @@ export default function AdmissionsPage() {
         {kpiData.map((kpi, idx) => {
           const IconComponent = kpi.icon;
           return (
-            <div key={idx} className="bg-white border border-slate-200 p-3.5 rounded-xl flex items-center gap-3">
+            <div key={idx} className="bg-white border border-slate-300 p-3.5 rounded-xl flex items-center gap-3">
               <div className={`p-2.5 rounded-lg shrink-0 ${kpi.color}`}>
                 <IconComponent className="w-5 h-5" />
               </div>
@@ -223,17 +222,16 @@ export default function AdmissionsPage() {
                 <th className="py-2.5 px-4">Batch</th>
                 <th className="py-2.5 px-4">Fee Status</th>
                 <th className="py-2.5 px-4">Status</th>
-                <th className="py-2.5 px-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-slate-400 font-semibold">Loading real-time admissions...</td>
+                  <td colSpan={6} className="py-8 text-center text-slate-400 font-semibold">Loading real-time admissions...</td>
                 </tr>
               ) : filteredAdmissions.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-slate-400 font-semibold">No admission records found.</td>
+                  <td colSpan={6} className="py-8 text-center text-slate-400 font-semibold">No admission records found.</td>
                 </tr>
               ) : (
                 filteredAdmissions.map((adm: any) => (
@@ -273,18 +271,6 @@ export default function AdmissionsPage() {
                       <span className="px-2 py-0.5 rounded-md font-bold text-[10px] bg-indigo-50 text-indigo-700 border border-indigo-200">
                         {adm.status || "Pending"}
                       </span>
-                    </td>
-                    <td className="py-2.5 px-4 text-right">
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleDeleteAdmission(adm.id);
-                        }}
-                        className="p-1.5 hover:bg-rose-50 rounded-md text-rose-600 transition"
-                        title="Delete Admission"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
                     </td>
                   </tr>
                 ))

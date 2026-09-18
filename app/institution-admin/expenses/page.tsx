@@ -5,7 +5,6 @@ import Link from "next/link";
 import {
   Search,
   Plus,
-  Trash2,
   Receipt,
   CheckCircle,
   Wallet,
@@ -14,7 +13,7 @@ import {
   Download
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import DetailsModal from "@/components/ui/DetailsModal";
+import DetailsModal, { DetailField } from "@/components/ui/DetailsModal";
 
 export default function ExpensesPage() {
   const [expenses, setExpenses] = useState<any[]>([]);
@@ -71,16 +70,6 @@ export default function ExpensesPage() {
     };
   }, []);
 
-  const handleDeleteExpense = async (id: string | number) => {
-    if (!confirm("Are you sure you want to delete this expense record?")) return;
-    try {
-      await supabase.from("expenses").delete().eq("id", id);
-      fetchExpenses();
-    } catch (e) {
-      console.error("Delete expense failed:", e);
-    }
-  };
-
   const handleExport = () => {
     if (expenses.length === 0) return alert("No expenses to export.");
     const content = expenses.map(e =>
@@ -117,9 +106,9 @@ export default function ExpensesPage() {
     { label: "Expense Records", value: expenses.length.toString(), icon: TrendingUp, color: "bg-blue-50 text-blue-600" },
   ];
 
-  const getExpenseFields = (exp: any) => {
+  const getExpenseFields = (exp: any): DetailField[] => {
     if (!exp) return [];
-    const fields = [
+    const fields: DetailField[] = [
       { label: "Expense Date", value: exp.created_at || exp.date ? new Date(exp.created_at || exp.date).toLocaleDateString() : undefined },
       { label: "Expense Name / Title", value: exp.title || exp.name || exp.category },
       { label: "Expense ID / Reference", value: exp.reference_no || `EXP-${exp.id}` },
@@ -176,7 +165,7 @@ export default function ExpensesPage() {
         {kpiData.map((kpi, idx) => {
           const IconComp = kpi.icon;
           return (
-            <div key={idx} className="bg-white border border-slate-200 p-3.5 rounded-xl flex items-center gap-3">
+            <div key={idx} className="bg-white border border-slate-300 p-3.5 rounded-xl flex items-center gap-3">
               <div className={`p-2.5 rounded-lg shrink-0 ${kpi.color}`}>
                 <IconComp className="w-5 h-5" />
               </div>
@@ -226,17 +215,16 @@ export default function ExpensesPage() {
                 <th className="py-2.5 px-4">Amount</th>
                 <th className="py-2.5 px-4">Payment Mode</th>
                 <th className="py-2.5 px-4">Status</th>
-                <th className="py-2.5 px-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-slate-400 font-semibold">Loading real-time expenses...</td>
+                  <td colSpan={5} className="py-8 text-center text-slate-400 font-semibold">Loading real-time expenses...</td>
                 </tr>
               ) : filteredExpenses.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-slate-400 font-semibold">No expense records found.</td>
+                  <td colSpan={5} className="py-8 text-center text-slate-400 font-semibold">No expense records found.</td>
                 </tr>
               ) : (
                 filteredExpenses.map((exp: any) => (
@@ -271,18 +259,6 @@ export default function ExpensesPage() {
                       <span className="px-2 py-0.5 rounded-md font-bold text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200">
                         {exp.status || "Approved"}
                       </span>
-                    </td>
-                    <td className="py-2.5 px-4 text-right">
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleDeleteExpense(exp.id);
-                        }}
-                        className="p-1.5 hover:bg-rose-50 rounded-md text-rose-600 transition"
-                        title="Delete Expense"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
                     </td>
                   </tr>
                 ))

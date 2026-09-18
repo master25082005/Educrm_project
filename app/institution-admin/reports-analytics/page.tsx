@@ -119,7 +119,7 @@ Active Academic Programs: ${metrics.totalCourses}
 
       {/* Metrics Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-        <div className="bg-white p-4 border border-slate-200 rounded-xl shadow-sm flex items-center gap-3">
+        <div className="bg-white p-4 border border-slate-300 rounded-xl shadow-sm flex items-center gap-3">
           <div className="p-2.5 rounded-lg bg-indigo-50 text-indigo-600 shrink-0">
             <Users className="w-5 h-5" />
           </div>
@@ -129,7 +129,7 @@ Active Academic Programs: ${metrics.totalCourses}
           </div>
         </div>
 
-        <div className="bg-white p-4 border border-slate-200 rounded-xl shadow-sm flex items-center gap-3">
+        <div className="bg-white p-4 border border-slate-300 rounded-xl shadow-sm flex items-center gap-3">
           <div className="p-2.5 rounded-lg bg-emerald-50 text-emerald-600 shrink-0">
             <UserPlus className="w-5 h-5" />
           </div>
@@ -139,7 +139,7 @@ Active Academic Programs: ${metrics.totalCourses}
           </div>
         </div>
 
-        <div className="bg-white p-4 border border-slate-200 rounded-xl shadow-sm flex items-center gap-3">
+        <div className="bg-white p-4 border border-slate-300 rounded-xl shadow-sm flex items-center gap-3">
           <div className="p-2.5 rounded-lg bg-blue-50 text-blue-600 shrink-0">
             <IndianRupee className="w-5 h-5" />
           </div>
@@ -149,7 +149,7 @@ Active Academic Programs: ${metrics.totalCourses}
           </div>
         </div>
 
-        <div className="bg-white p-4 border border-slate-200 rounded-xl shadow-sm flex items-center gap-3">
+        <div className="bg-white p-4 border border-slate-300 rounded-xl shadow-sm flex items-center gap-3">
           <div className="p-2.5 rounded-lg bg-rose-50 text-rose-600 shrink-0">
             <CreditCard className="w-5 h-5" />
           </div>
@@ -159,7 +159,7 @@ Active Academic Programs: ${metrics.totalCourses}
           </div>
         </div>
 
-        <div className="bg-white p-4 border border-slate-200 rounded-xl shadow-sm flex items-center gap-3">
+        <div className="bg-white p-4 border border-slate-300 rounded-xl shadow-sm flex items-center gap-3">
           <div className="p-2.5 rounded-lg bg-purple-50 text-purple-600 shrink-0">
             <BookOpen className="w-5 h-5" />
           </div>

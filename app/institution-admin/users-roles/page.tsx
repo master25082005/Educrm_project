@@ -157,7 +157,7 @@ export default function UsersRolesPage() {
 
       {/* KPI Section */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-white border border-slate-200 p-3.5 rounded-xl shadow-sm flex items-center gap-3">
+        <div className="bg-white border border-slate-300 p-3.5 rounded-xl shadow-sm flex items-center gap-3">
           <div className="p-2.5 rounded-lg bg-indigo-50 text-indigo-600 shrink-0">
             <Users className="w-5 h-5" />
           </div>
@@ -167,7 +167,7 @@ export default function UsersRolesPage() {
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 p-3.5 rounded-xl shadow-sm flex items-center gap-3">
+        <div className="bg-white border border-slate-300 p-3.5 rounded-xl shadow-sm flex items-center gap-3">
           <div className="p-2.5 rounded-lg bg-indigo-100 text-indigo-700 shrink-0">
             <Building2 className="w-5 h-5" />
           </div>
@@ -177,7 +177,7 @@ export default function UsersRolesPage() {
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 p-3.5 rounded-xl shadow-sm flex items-center gap-3">
+        <div className="bg-white border border-slate-300 p-3.5 rounded-xl shadow-sm flex items-center gap-3">
           <div className="p-2.5 rounded-lg bg-emerald-100 text-emerald-700 shrink-0">
             <Calculator className="w-5 h-5" />
           </div>
@@ -187,7 +187,7 @@ export default function UsersRolesPage() {
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 p-3.5 rounded-xl shadow-sm flex items-center gap-3">
+        <div className="bg-white border border-slate-300 p-3.5 rounded-xl shadow-sm flex items-center gap-3">
           <div className="p-2.5 rounded-lg bg-purple-50 text-purple-600 shrink-0">
             <Shield className="w-5 h-5" />
           </div>

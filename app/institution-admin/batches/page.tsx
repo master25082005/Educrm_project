@@ -5,14 +5,13 @@ import Link from "next/link";
 import {
   Search,
   Plus,
-  Trash2,
   RefreshCw,
   Calendar,
   Users,
   BookOpen
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import DetailsModal from "@/components/ui/DetailsModal";
+import DetailsModal, { DetailField } from "@/components/ui/DetailsModal";
 
 export default function BatchesPage() {
   const [batches, setBatches] = useState<any[]>([]);
@@ -80,9 +79,9 @@ export default function BatchesPage() {
     return name.includes(searchTerm.toLowerCase()) || course.includes(searchTerm.toLowerCase());
   });
 
-  const getBatchFields = (b: any) => {
+  const getBatchFields = (b: any): DetailField[] => {
     if (!b) return [];
-    const fields = [
+    const fields: DetailField[] = [
       { label: "Batch Name", value: b.name || b.batch_name },
       { label: "Batch Code", value: b.code || b.batch_code },
       { label: "Course", value: b.course_name || b.course },
@@ -122,7 +121,7 @@ export default function BatchesPage() {
 
       {/* KPI Section */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        <div className="bg-white border border-slate-200 p-3.5 rounded-xl flex items-center gap-3">
+        <div className="bg-white border border-slate-300 p-3.5 rounded-xl flex items-center gap-3">
           <div className="p-2.5 rounded-lg bg-indigo-50 text-indigo-600 shrink-0">
             <BookOpen className="w-5 h-5" />
           </div>
@@ -132,7 +131,7 @@ export default function BatchesPage() {
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 p-3.5 rounded-xl flex items-center gap-3">
+        <div className="bg-white border border-slate-300 p-3.5 rounded-xl flex items-center gap-3">
           <div className="p-2.5 rounded-lg bg-emerald-50 text-emerald-600 shrink-0">
             <Calendar className="w-5 h-5" />
           </div>
@@ -166,17 +165,16 @@ export default function BatchesPage() {
                 <th className="py-2.5 px-4">Course</th>
                 <th className="py-2.5 px-4">Schedule / Time</th>
                 <th className="py-2.5 px-4">Status</th>
-                <th className="py-2.5 px-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={5} className="py-8 text-center text-slate-400 font-semibold">Loading batches from database...</td>
+                  <td colSpan={4} className="py-8 text-center text-slate-400 font-semibold">Loading batches from database...</td>
                 </tr>
               ) : filteredBatches.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-8 text-center text-slate-400 font-semibold">No active batches found.</td>
+                  <td colSpan={4} className="py-8 text-center text-slate-400 font-semibold">No active batches found.</td>
                 </tr>
               ) : (
                 filteredBatches.map((b: any) => (
@@ -208,18 +206,6 @@ export default function BatchesPage() {
                       <span className="px-2 py-0.5 rounded-md font-bold text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200">
                         {b.status || "Live"}
                       </span>
-                    </td>
-                    <td className="py-2.5 px-4 text-right">
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleDeleteBatch(b.id);
-                        }}
-                        className="p-1.5 hover:bg-rose-50 rounded-md text-rose-600 transition"
-                        title="Delete Batch"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
                     </td>
                   </tr>
                 ))

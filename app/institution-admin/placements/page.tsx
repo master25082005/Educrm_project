@@ -161,7 +161,7 @@ export default function PlacementPage() {
             {/* Dynamic Overview Cards Grid */}
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
                 {/* Total Drives */}
-                <div className="bg-white border border-slate-200/80 rounded-xl p-3 flex items-center gap-3 shadow-none transition-all duration-200 hover:border-purple-500 cursor-pointer">
+                <div className="bg-white border border-slate-300 rounded-xl p-3 flex items-center gap-3 shadow-none transition-all duration-200 hover:border-purple-500 cursor-pointer">
                     <div className="w-9 h-9 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center flex-shrink-0">
                         <Briefcase className="w-4 h-4" />
                     </div>
@@ -172,7 +172,7 @@ export default function PlacementPage() {
                 </div>
 
                 {/* Active Drives */}
-                <div className="bg-white border border-slate-200/80 rounded-xl p-3 flex items-center gap-3 shadow-none transition-all duration-200 hover:border-emerald-500 cursor-pointer">
+                <div className="bg-white border border-slate-300 rounded-xl p-3 flex items-center gap-3 shadow-none transition-all duration-200 hover:border-emerald-500 cursor-pointer">
                     <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center flex-shrink-0">
                         <CheckCircle2 className="w-4 h-4" />
                     </div>
@@ -183,7 +183,7 @@ export default function PlacementPage() {
                 </div>
 
                 {/* Companies */}
-                <div className="bg-white border border-slate-200/80 rounded-xl p-3 flex items-center gap-3 shadow-none transition-all duration-200 hover:border-blue-500 cursor-pointer">
+                <div className="bg-white border border-slate-300 rounded-xl p-3 flex items-center gap-3 shadow-none transition-all duration-200 hover:border-blue-500 cursor-pointer">
                     <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center flex-shrink-0">
                         <Building2 className="w-4 h-4" />
                     </div>
@@ -194,7 +194,7 @@ export default function PlacementPage() {
                 </div>
 
                 {/* Students Eligible */}
-                <div className="bg-white border border-slate-200/80 rounded-xl p-3 flex items-center gap-3 shadow-none transition-all duration-200 hover:border-amber-500 cursor-pointer">
+                <div className="bg-white border border-slate-300 rounded-xl p-3 flex items-center gap-3 shadow-none transition-all duration-200 hover:border-amber-500 cursor-pointer">
                     <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center flex-shrink-0">
                         <Users className="w-4 h-4" />
                     </div>
@@ -205,7 +205,7 @@ export default function PlacementPage() {
                 </div>
 
                 {/* Students Placed */}
-                <div className="bg-white border border-slate-200/80 rounded-xl p-3 flex items-center gap-3 shadow-none transition-all duration-200 hover:border-rose-500 cursor-pointer">
+                <div className="bg-white border border-slate-300 rounded-xl p-3 flex items-center gap-3 shadow-none transition-all duration-200 hover:border-rose-500 cursor-pointer">
                     <div className="w-9 h-9 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center flex-shrink-0">
                         <UserCheck className="w-4 h-4" />
                     </div>
@@ -216,7 +216,7 @@ export default function PlacementPage() {
                 </div>
 
                 {/* Placement Rate */}
-                <div className="bg-white border border-slate-200/80 rounded-xl p-3 flex items-center gap-3 shadow-none transition-all duration-200 hover:border-indigo-500 cursor-pointer">
+                <div className="bg-white border border-slate-300 rounded-xl p-3 flex items-center gap-3 shadow-none transition-all duration-200 hover:border-indigo-500 cursor-pointer">
                     <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center flex-shrink-0">
                         <Percent className="w-4 h-4" />
                     </div>

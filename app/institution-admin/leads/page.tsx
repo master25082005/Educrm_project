@@ -13,7 +13,7 @@ import {
   FiRefreshCw
 } from "react-icons/fi";
 import { supabase } from "@/lib/supabase";
-import DetailsModal from "@/components/ui/DetailsModal";
+import DetailsModal, { DetailField } from "@/components/ui/DetailsModal";
 
 export default function LeadsPage() {
   const [leads, setLeads] = useState<any[]>([]);
@@ -114,9 +114,9 @@ export default function LeadsPage() {
     }
   };
 
-  const getLeadFields = (lead: any) => {
+  const getLeadFields = (lead: any): DetailField[] => {
     if (!lead) return [];
-    const fields = [
+    const fields: DetailField[] = [
       { label: "Lead Name", value: lead.name || lead.full_name },
       { label: "Email", value: lead.email },
       { label: "Phone", value: lead.phone },
@@ -177,7 +177,7 @@ export default function LeadsPage() {
       {/* KPI Section */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
         {kpiCards.map((card) => (
-          <div key={card.id} className="bg-white border border-slate-200 rounded-xl p-3.5 flex items-start gap-3 hover:border-slate-300 transition">
+          <div key={card.id} className="bg-white border border-slate-300 rounded-xl p-3.5 flex items-start gap-3 hover:border-slate-400 transition">
             <div className={`p-2.5 rounded-lg ${card.iconBg} ${card.iconColor} shrink-0`}>
               <FiUser className="w-4 h-4" />
             </div>

@@ -4,9 +4,7 @@ import React, { useState, useEffect } from "react";
 import {
     Search,
     SlidersHorizontal,
-    Plus,
     Eye,
-    Pencil,
     MoreHorizontal,
     ChevronLeft,
     ChevronRight,
@@ -42,8 +40,6 @@ export default function TrainersPage() {
     const [trainers, setTrainers] = useState(trainersList);
     const [activeDropdownIdx, setActiveDropdownIdx] = useState<number | null>(null);
     const [viewingTrainer, setViewingTrainer] = useState<any | null>(null);
-    const [editingTrainer, setEditingTrainer] = useState<any | null>(null);
-    const [editTrainerIndex, setEditTrainerIndex] = useState<number | null>(null);
 
     useEffect(() => {
         const handleClickOutside = () => {
@@ -107,7 +103,7 @@ export default function TrainersPage() {
                 {kpiData.map((kpi, idx) => {
                     const IconComponent = kpi.icon;
                     return (
-                        <div key={idx} className={`bg-white border border-slate-200 p-4 rounded-xl flex items-center gap-4 ${kpi.hoverClass}`}>
+                        <div key={idx} className={`bg-white border border-slate-300 p-4 rounded-xl flex items-center gap-4 ${kpi.hoverClass}`}>
                             <div className={`p-2.5 rounded-lg shrink-0 ${kpi.color}`}>
                                 <IconComponent className="w-5 h-5" />
                             </div>
@@ -134,10 +130,6 @@ export default function TrainersPage() {
                             className="w-full pl-9 pr-4 py-1.5 border border-slate-200 rounded-lg text-[12px] font-medium focus:outline-none focus:ring-1 focus:ring-indigo-500 bg-slate-50/50"
                         />
                     </div>
-                    <button className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 rounded-lg text-[12px] font-semibold text-white hover:bg-indigo-700 transition shadow-sm">
-                        <Plus className="w-3.5 h-3.5" />
-                        Add New Trainer
-                    </button>
                 </div>
 
                 {/* --- DATATABLE GRID VIEWPORT --- */}

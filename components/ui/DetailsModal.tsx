@@ -7,6 +7,8 @@ export interface DetailField {
   label: string;
   value: React.ReactNode;
   fullWidth?: boolean;
+  badge?: boolean;
+  badgeColor?: string;
 }
 
 export interface DetailSection {
@@ -25,6 +27,7 @@ export interface DetailsModalProps {
   };
   sections?: DetailSection[];
   fields?: DetailField[];
+  details?: DetailField[];
   actions?: React.ReactNode;
 }
 
@@ -36,6 +39,7 @@ export default function DetailsModal({
   badge,
   sections,
   fields,
+  details,
   actions,
 }: DetailsModalProps) {
   useEffect(() => {
@@ -50,10 +54,12 @@ export default function DetailsModal({
 
   if (!isOpen) return null;
 
+  const actualFields = fields || details;
+
   const normalizedSections: DetailSection[] = sections
     ? sections
-    : fields
-    ? [{ fields }]
+    : actualFields
+    ? [{ fields: actualFields }]
     : [];
 
   const getBadgeStyle = (variant?: string) => {

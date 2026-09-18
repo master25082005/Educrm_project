@@ -97,7 +97,7 @@ export default function WhatsAppPage() {
 
       {/* Metric Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div className="bg-white border border-slate-200 rounded-xl p-3.5 flex items-center gap-3 shadow-sm">
+        <div className="bg-white border border-slate-300 rounded-xl p-3.5 flex items-center gap-3 shadow-sm">
           <div className="p-2.5 rounded-lg bg-indigo-50 text-indigo-600 shrink-0">
             <MessageSquare className="w-5 h-5" />
           </div>
@@ -107,7 +107,7 @@ export default function WhatsAppPage() {
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl p-3.5 flex items-center gap-3 shadow-sm">
+        <div className="bg-white border border-slate-300 rounded-xl p-3.5 flex items-center gap-3 shadow-sm">
           <div className="p-2.5 rounded-lg bg-emerald-50 text-emerald-600 shrink-0">
             <CheckCircle2 className="w-5 h-5" />
           </div>

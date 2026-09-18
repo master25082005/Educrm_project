@@ -1,7 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import Link from "next/link";
+import React, { useState } from "react";
 import {
     Download,
     Search,
@@ -13,13 +12,9 @@ import {
     ChevronLeft,
     ChevronRight,
     ChevronDown,
-    MoreHorizontal,
-    Receipt,
-    Trash2,
-    Pencil,
-    X
+    Receipt
 } from "lucide-react";
-import DetailsModal from "@/components/ui/DetailsModal";
+import DetailsModal, { DetailField } from "@/components/ui/DetailsModal";
 
 // Mock Data structure matched explicitly to the exact row records in Invoices.png
 const invoiceStats = [
@@ -53,89 +48,18 @@ const summaryMetrics = [
 ];
 
 export default function InvoicesPage() {
-    const [invoices, setInvoices] = useState(invoiceRows);
-    const [activeDropdownIdx, setActiveDropdownIdx] = useState<number | null>(null);
+    const [invoices] = useState(invoiceRows);
 
     // View Modal State
     const [isViewModalOpen, setIsViewModalOpen] = useState(false);
     const [selectedInvoice, setSelectedInvoice] = useState<typeof invoiceRows[0] | null>(null);
 
-    // Edit Modal State
-    const [isEditModalOpen, setIsEditModalOpen] = useState(false);
-    const [editIndex, setEditIndex] = useState<number | null>(null);
-    const [editData, setEditData] = useState<typeof invoiceRows[0] | null>(null);
-
-    // Close dropdown on click outside
-    useEffect(() => {
-        const handleClickOutside = () => {
-            if (activeDropdownIdx !== null) {
-                setActiveDropdownIdx(null);
-            }
-        };
-        document.addEventListener("click", handleClickOutside);
-        return () => {
-            document.removeEventListener("click", handleClickOutside);
-        };
-    }, [activeDropdownIdx]);
-
     const handleViewInvoice = (row: typeof invoiceRows[0]) => {
         setSelectedInvoice(row);
         setIsViewModalOpen(true);
-        setActiveDropdownIdx(null);
     };
 
-    const handleEditLead = (row: typeof invoiceRows[0], idx: number) => {
-        setEditIndex(idx);
-        setEditData({ ...row });
-        setIsEditModalOpen(true);
-        setActiveDropdownIdx(null);
-    };
-
-    const handleDeleteLead = (idx: number) => {
-        const row = invoices[idx];
-        if (window.confirm(`Are you sure you want to delete invoice "${row.id}" for student "${row.name}"?`)) {
-            setInvoices(invoices.filter((_, i) => i !== idx));
-        }
-        setActiveDropdownIdx(null);
-    };
-
-    const handleDownloadLead = (row: typeof invoiceRows[0]) => {
-        const textContent = `
-=== INVOICE DETAILS ===
-Invoice No.  : ${row.id}
-Student Name : ${row.name}
-Roll No.     : ${row.roll}
-Course       : ${row.course}
-Batch        : ${row.batch}
-Invoice Date : ${row.date}
-Due Date     : ${row.dueDate}
-Amount       : ${row.amount}
-Paid Amount  : ${row.paid}
-Status       : ${row.status}
-=======================
-`;
-        const blob = new Blob([textContent.trim()], { type: "text/plain;charset=utf-8" });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = url;
-        link.setAttribute("download", `${row.id}_details.txt`);
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        setActiveDropdownIdx(null);
-    };
-
-    const handleSaveEdit = (e: React.FormEvent) => {
-        e.preventDefault();
-        if (editIndex !== null && editData) {
-            const updated = [...invoices];
-            updated[editIndex] = editData;
-            setInvoices(updated);
-            setIsEditModalOpen(false);
-        }
-    };
-
-    const getInvoiceFields = (row: any) => {
+    const getInvoiceFields = (row: any): DetailField[] => {
         if (!row) return [];
         return [
             { label: "Invoice Number", value: row.id },
@@ -152,7 +76,7 @@ Status       : ${row.status}
     };
 
     return (
-        <div className="space-y-6 text-black antialiased" style={{ fontFamily: "'Inter', sans-serif" }}>
+        <div className="space-y-6 text-black antialiased font-sans">
 
             {/* Top Breadcrumb & Actions Bar */}
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -169,7 +93,7 @@ Status       : ${row.status}
             {/* KPI Stats Layout Grid */}
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
                 {invoiceStats.map((stat, idx) => (
-                    <div key={idx} className="bg-white border border-slate-200 rounded-xl p-4 flex items-center gap-3.5 transition-all duration-300 hover:border-slate-300">
+                    <div key={idx} className="bg-white border border-slate-300 rounded-xl p-4 flex items-center gap-3.5 transition-all duration-300 hover:border-slate-400">
                         {stat.icon && (
                             <div className={`p-2.5 rounded-lg shrink-0 ${stat.color}`}>
                                 <stat.icon className="w-5 h-5" />
@@ -226,7 +150,6 @@ Status       : ${row.status}
                                     <th className="py-3 px-4">Amount (₹)</th>
                                     <th className="py-3 px-4">Paid (₹)</th>
                                     <th className="py-3 px-4">Status</th>
-                                    <th className="py-3 px-4 text-center">Actions</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-100 text-[12px] font-normal text-black bg-white">
@@ -268,54 +191,6 @@ Status       : ${row.status}
                                                 }`}>
                                                 {row.status}
                                             </span>
-                                        </td>
-                                        <td className="py-3.5 px-4 relative text-center">
-                                            <div className="flex items-center justify-center text-slate-400">
-                                                <button
-                                                    onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        setActiveDropdownIdx(activeDropdownIdx === idx ? null : idx);
-                                                    }}
-                                                    className="p-1 border border-slate-200 hover:bg-slate-50 text-black/50 hover:text-black rounded-md transition-colors"
-                                                >
-                                                    <MoreHorizontal className="w-3.5 h-3.5" />
-                                                </button>
-                                                
-                                                {activeDropdownIdx === idx && (
-                                                    <div className="absolute right-12 top-10 bg-white border border-slate-200 rounded-lg shadow-lg py-1.5 w-36 z-50 text-[11px] font-medium text-slate-700 text-left">
-                                                        <button
-                                                            onClick={(e) => {
-                                                                e.stopPropagation();
-                                                                handleEditLead(row, idx);
-                                                            }}
-                                                            className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-slate-50 text-left transition hover:text-amber-600"
-                                                        >
-                                                            <Pencil className="w-3.5 h-3.5 text-slate-400" />
-                                                            <span>Edit</span>
-                                                        </button>
-                                                        <button
-                                                            onClick={(e) => {
-                                                                e.stopPropagation();
-                                                                handleDeleteLead(idx);
-                                                            }}
-                                                            className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-slate-50 text-left transition hover:text-rose-600"
-                                                        >
-                                                            <Trash2 className="w-3.5 h-3.5 text-slate-400" />
-                                                            <span>Delete</span>
-                                                        </button>
-                                                        <button
-                                                            onClick={(e) => {
-                                                                e.stopPropagation();
-                                                                handleDownloadLead(row);
-                                                            }}
-                                                            className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-slate-50 text-left transition hover:text-emerald-600"
-                                                        >
-                                                            <Download className="w-3.5 h-3.5 text-slate-400" />
-                                                            <span>Download</span>
-                                                        </button>
-                                                    </div>
-                                                )}
-                                            </div>
                                         </td>
                                     </tr>
                                 ))}
@@ -446,125 +321,6 @@ Status       : ${row.status}
                     }}
                     fields={getInvoiceFields(selectedInvoice)}
                 />
-            )}
-
-            {/* Edit Modal */}
-            {isEditModalOpen && editData && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs text-left">
-                    <form onSubmit={handleSaveEdit} className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-                        {/* Header */}
-                        <div className="px-6 py-4 bg-slate-50/50 border-b border-slate-100 flex items-center justify-between">
-                            <h3 className="text-[14px] font-bold text-slate-800 flex items-center gap-2">
-                                <Pencil className="w-4 h-4 text-indigo-600" />
-                                <span>Edit Invoice Details</span>
-                            </h3>
-                            <button 
-                                type="button"
-                                onClick={() => setIsEditModalOpen(false)}
-                                className="p-1 hover:bg-slate-200/60 text-slate-400 hover:text-slate-600 rounded-lg transition-colors"
-                            >
-                                <X className="w-4 h-4" />
-                            </button>
-                        </div>
-                        
-                        {/* Content */}
-                        <div className="p-6 space-y-4 text-[12px]">
-                            <div>
-                                <label className="block text-slate-600 font-semibold mb-1">Student Name</label>
-                                <input 
-                                    type="text" 
-                                    value={editData.name} 
-                                    onChange={(e) => setEditData({ ...editData, name: e.target.value })}
-                                    className="w-full bg-white border border-slate-200 px-3 py-2 rounded-lg text-slate-800 font-medium focus:outline-none focus:ring-1 focus:ring-indigo-500" 
-                                />
-                            </div>
-
-                            <div className="grid grid-cols-2 gap-4">
-                                <div>
-                                    <label className="block text-slate-600 font-semibold mb-1">Total Amount</label>
-                                    <input 
-                                        type="text" 
-                                        value={editData.amount} 
-                                        onChange={(e) => setEditData({ ...editData, amount: e.target.value })}
-                                        className="w-full bg-white border border-slate-200 px-3 py-2 rounded-lg text-slate-800 font-semibold focus:outline-none focus:ring-1 focus:ring-indigo-500" 
-                                    />
-                                </div>
-                                <div>
-                                    <label className="block text-slate-600 font-semibold mb-1">Paid Amount</label>
-                                    <input 
-                                        type="text" 
-                                        value={editData.paid} 
-                                        onChange={(e) => setEditData({ ...editData, paid: e.target.value })}
-                                        className="w-full bg-white border border-slate-200 px-3 py-2 rounded-lg text-slate-800 font-semibold focus:outline-none focus:ring-1 focus:ring-indigo-500" 
-                                    />
-                                </div>
-                            </div>
-
-                            <div className="grid grid-cols-2 gap-4">
-                                <div>
-                                    <label className="block text-slate-600 font-semibold mb-1">Status</label>
-                                    <select 
-                                        value={editData.status}
-                                        onChange={(e) => setEditData({ ...editData, status: e.target.value })}
-                                        className="w-full bg-white border border-slate-200 px-3 py-2 rounded-lg text-slate-800 font-medium focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                                    >
-                                        <option value="Paid">Paid</option>
-                                        <option value="Pending">Pending</option>
-                                        <option value="Partial">Partial</option>
-                                        <option value="Overdue">Overdue</option>
-                                    </select>
-                                </div>
-                                <div>
-                                    <label className="block text-slate-600 font-semibold mb-1">Due Date</label>
-                                    <input 
-                                        type="text" 
-                                        value={editData.dueDate} 
-                                        onChange={(e) => setEditData({ ...editData, dueDate: e.target.value })}
-                                        className="w-full bg-white border border-slate-200 px-3 py-2 rounded-lg text-slate-800 font-medium focus:outline-none focus:ring-1 focus:ring-indigo-500" 
-                                    />
-                                </div>
-                            </div>
-
-                            <div className="grid grid-cols-2 gap-4">
-                                <div>
-                                    <label className="block text-slate-600 font-semibold mb-1">Course</label>
-                                    <input 
-                                        type="text" 
-                                        value={editData.course} 
-                                        onChange={(e) => setEditData({ ...editData, course: e.target.value })}
-                                        className="w-full bg-white border border-slate-200 px-3 py-2 rounded-lg text-slate-800 font-medium focus:outline-none focus:ring-1 focus:ring-indigo-500" 
-                                    />
-                                </div>
-                                <div>
-                                    <label className="block text-slate-600 font-semibold mb-1">Batch</label>
-                                    <input 
-                                        type="text" 
-                                        value={editData.batch} 
-                                        onChange={(e) => setEditData({ ...editData, batch: e.target.value })}
-                                        className="w-full bg-white border border-slate-200 px-3 py-2 rounded-lg text-slate-800 font-medium focus:outline-none focus:ring-1 focus:ring-indigo-500" 
-                                    />
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* Footer */}
-                        <div className="px-6 py-4 bg-slate-50/50 border-t border-slate-100 flex justify-end gap-2">
-                            <button
-                                type="button"
-                                onClick={() => setIsEditModalOpen(false)}
-                                className="px-4 py-2 border border-slate-200 rounded-lg text-[12px] font-semibold text-slate-600 hover:bg-slate-50 transition"
-                            >
-                                Cancel
-                            </button>
-                            <button
-                                type="submit"
-                                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-[12px] font-semibold transition"
-                            >
-                                Save Changes
-                            </button>
-                        </div>
-                    </form>
-                </div>
             )}
 
         </div>
