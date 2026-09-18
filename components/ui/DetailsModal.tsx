@@ -164,3 +164,5 @@ export default function DetailsModal({
     </div>
   );
 }
+
+export { DetailsModal };

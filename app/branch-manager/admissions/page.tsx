@@ -1,118 +1,84 @@
 "use client";
 
 import React, { useState, useMemo, useEffect } from "react";
-import { createPortal } from "react-dom";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import EduSelect from "@/components/ui/EduSelect";
 import {
   Search,
   ChevronLeft,
   ChevronRight,
-  Eye,
-  Pencil,
-  MoreVertical,
-  Trash2,
-  X,
-  Check,
   Clock,
   FileText,
   Users,
   CheckCircle2,
-  XCircle,
-  Filter,
-  Sliders
+  XCircle
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import DetailsModal, { DetailField } from "@/components/ui/DetailsModal";
 
 interface Admission {
   admNo: string;
   name: string;
   email: string;
+  phone?: string;
   course: string;
   batch: string;
   admDate: string;
-  feeStatus: "Paid" | "Partial" | "Pending";
-  status: "Confirmed" | "In Process" | "Pending Docs" | "Completed" | "Cancelled";
-  assignedTo: string;
-  avatar: string;
-}
-
-interface Toast {
-  id: number;
-  message: string;
-  type: "success" | "info" | "error";
+  feeStatus: string;
+  status: string;
+  assignedTo?: string;
+  branch?: string;
+  notes?: string;
+  rawRecord?: any;
 }
 
 export default function AdmissionsPage() {
-  const router = useRouter();
-
   const [admissions, setAdmissions] = useState<Admission[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedStatus, setSelectedStatus] = useState("All Status");
   const [currentPage, setCurrentPage] = useState(1);
-  const [rowsPerPage, setRowsPerPage] = useState(10);
+  const rowsPerPage = 10;
   
-  // Modals & Menu Portal State
-  const [activeActionsAdmNo, setActiveActionsAdmNo] = useState<string | null>(null);
-  const [menuCoords, setMenuCoords] = useState<{ top: number; left: number } | null>(null);
-  const [mounted, setMounted] = useState(false);
-  const [activeModal, setActiveModal] = useState<"view" | "edit" | null>(null);
+  // Read-only Details Modal State
   const [selectedAdm, setSelectedAdm] = useState<Admission | null>(null);
-
-  const [formState, setFormState] = useState({
-    admNo: "",
-    name: "",
-    email: "",
-    course: "B.Tech (CSE)",
-    batch: "2025-26 A",
-    admDate: "",
-    feeStatus: "Paid" as Admission["feeStatus"],
-    status: "Confirmed" as Admission["status"],
-    assignedTo: "Neha Sharma"
-  });
-
-  const [toasts, setToasts] = useState<Toast[]>([]);
-  const showToast = (message: string, type: Toast["type"] = "success") => {
-    const id = Date.now();
-    setToasts((prev) => [...prev, { id, message, type }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3000);
-  };
-
-  useEffect(() => {
-    setMounted(true);
-    const handleScrollOrResize = () => {
-      setActiveActionsAdmNo(null);
-      setMenuCoords(null);
-    };
-    window.addEventListener("scroll", handleScrollOrResize, true);
-    window.addEventListener("resize", handleScrollOrResize);
-    return () => {
-      window.removeEventListener("scroll", handleScrollOrResize, true);
-      window.removeEventListener("resize", handleScrollOrResize);
-    };
-  }, []);
+  const [isViewModalOpen, setIsViewModalOpen] = useState(false);
 
   const fetchAdmissions = async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase.from("admissions").select("*").order("created_at", { ascending: false });
-      if (error) console.warn("Supabase fetch notice:", error);
+      const { data: { user } } = await supabase.auth.getUser();
+      let userInstId: number | null = null;
+      let userBranchId: number | null = null;
+      if (user) {
+        const { data: profile } = await supabase.from("users").select("institute_id, branch_id").eq("id", user.id).single();
+        if (profile?.institute_id) userInstId = profile.institute_id;
+        if (profile?.branch_id) userBranchId = profile.branch_id;
+      }
+
+      let query = supabase.from("admissions").select("*").order("created_at", { ascending: false });
+      if (userInstId) {
+        query = query.or(`institute_id.eq.${userInstId},institute_id.is.null`);
+      }
+
+      const { data, error } = await query;
+      if (error) console.warn("Supabase fetch notice for admissions:", error);
+      
       if (data) {
         setAdmissions(data.map((item: any) => ({
           admNo: item.adm_no || item.id || `ADM-${item.id}`,
-          name: item.student_name || item.name || "",
-          email: item.email || "",
-          course: item.course || "B.Tech",
-          batch: item.batch || "Batch A",
-          admDate: item.admission_date || (item.created_at ? new Date(item.created_at).toLocaleDateString() : ""),
+          name: item.student_name || item.name || "Student",
+          email: item.email || "N/A",
+          phone: item.phone || item.contact || "N/A",
+          course: item.course_name || item.course || "General Course",
+          batch: item.batch_name || item.batch || "Default Batch",
+          admDate: item.admission_date || (item.created_at ? new Date(item.created_at).toLocaleDateString() : "N/A"),
           feeStatus: item.fee_status || "Pending",
           status: item.status || "In Process",
-          assignedTo: item.assigned_to || "Unassigned",
-          avatar: (item.student_name || "A").substring(0, 2).toUpperCase()
+          assignedTo: item.assigned_to || item.counsellor || "Unassigned",
+          branch: item.branch || item.branch_name,
+          notes: item.notes || item.remarks,
+          rawRecord: item
         })));
       }
     } catch (err) {
@@ -126,7 +92,7 @@ export default function AdmissionsPage() {
     fetchAdmissions();
 
     const channel = supabase
-      .channel("admissions-channel")
+      .channel("bm-admissions-channel")
       .on("postgres_changes", { event: "*", schema: "public", table: "admissions" }, () => {
         fetchAdmissions();
       })
@@ -153,14 +119,13 @@ export default function AdmissionsPage() {
     });
   }, [admissions, searchQuery, selectedStatus]);
 
-  // Reset page when search or filters change
   useEffect(() => {
     setCurrentPage(1);
   }, [searchQuery, selectedStatus]);
 
   const statsSummary = useMemo(() => {
     const total = filteredAdmissions.length;
-    const confirmed = filteredAdmissions.filter((a) => a.status === "Confirmed").length;
+    const confirmed = filteredAdmissions.filter((a) => a.status === "Confirmed" || a.status === "Admitted").length;
     const inProcess = filteredAdmissions.filter((a) => a.status === "In Process" || a.status === "Pending Docs").length;
     const completed = filteredAdmissions.filter((a) => a.status === "Completed").length;
     const cancelled = filteredAdmissions.filter((a) => a.status === "Cancelled").length;
@@ -180,90 +145,10 @@ export default function AdmissionsPage() {
     return filteredAdmissions.slice(startIndex, startIndex + rowsPerPage);
   }, [filteredAdmissions, currentPage, rowsPerPage]);
 
-  const handleMenuToggle = (e: React.MouseEvent<HTMLButtonElement>, admNo: string) => {
-    e.stopPropagation();
-    if (activeActionsAdmNo === admNo) {
-      setActiveActionsAdmNo(null);
-      setMenuCoords(null);
-    } else {
-      const rect = e.currentTarget.getBoundingClientRect();
-      const popoverWidth = 130;
-      const popoverHeight = 114;
-      const left = Math.min(rect.right - popoverWidth, window.innerWidth - popoverWidth - 12);
-      const top = rect.bottom + popoverHeight > window.innerHeight
-        ? rect.top - popoverHeight - 4
-        : rect.bottom + 4;
-      setMenuCoords({ top, left });
-      setActiveActionsAdmNo(admNo);
-    }
-  };
-
-  const handleView = (adm: Admission) => {
-    setSelectedAdm(adm);
-    setActiveModal("view");
-    setActiveActionsAdmNo(null);
-  };
-
-  const handleEdit = (adm: Admission) => {
-    setSelectedAdm(adm);
-    setFormState({
-      admNo: adm.admNo,
-      name: adm.name,
-      email: adm.email,
-      course: adm.course,
-      batch: adm.batch,
-      admDate: adm.admDate,
-      feeStatus: adm.feeStatus,
-      status: adm.status,
-      assignedTo: adm.assignedTo
-    });
-    setActiveModal("edit");
-    setActiveActionsAdmNo(null);
-  };
-
-  const handleDelete = async (admNo: string) => {
-    try {
-      await supabase.from("admissions").delete().eq("adm_no", admNo);
-    } catch (err) {
-      console.warn("Delete error:", err);
-    }
-    setAdmissions((prev) => prev.filter((a) => a.admNo !== admNo));
-    showToast(`Deleted admission record ${admNo}`, "success");
-    setActiveActionsAdmNo(null);
-  };
-
-  const handleSaveForm = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (activeModal === "edit" && selectedAdm) {
-      try {
-        await supabase.from("admissions").update({
-          student_name: formState.name,
-          email: formState.email,
-          course: formState.course,
-          batch: formState.batch,
-          fee_status: formState.feeStatus,
-          status: formState.status,
-          assigned_to: formState.assignedTo
-        }).eq("adm_no", selectedAdm.admNo);
-      } catch (err) {
-        console.warn("Update error:", err);
-      }
-
-      setAdmissions((prev) =>
-        prev.map((a) =>
-          a.admNo === selectedAdm.admNo
-            ? { ...a, name: formState.name, email: formState.email, course: formState.course, batch: formState.batch, feeStatus: formState.feeStatus, status: formState.status, assignedTo: formState.assignedTo }
-            : a
-        )
-      );
-      showToast(`Updated record ${selectedAdm.admNo}!`, "success");
-    }
-    setActiveModal(null);
-  };
-
-  const getStatusBadgeStyle = (status: Admission["status"]) => {
+  const getStatusBadgeStyle = (status: string) => {
     switch (status) {
       case "Confirmed":
+      case "Admitted":
         return "bg-emerald-50 text-emerald-700 border-emerald-200";
       case "In Process":
       case "Pending Docs":
@@ -277,22 +162,32 @@ export default function AdmissionsPage() {
     }
   };
 
+  const getAdmissionFields = (adm: Admission): DetailField[] => {
+    if (!adm) return [];
+    const fields: DetailField[] = [
+      { label: "Admission Number", value: adm.admNo },
+      { label: "Student Name", value: adm.name },
+      { label: "Student Email", value: adm.email },
+      { label: "Phone Number", value: adm.phone },
+      { label: "Course", value: adm.course },
+      { label: "Batch", value: adm.batch },
+      { label: "Fee Status", value: adm.feeStatus },
+      { label: "Admission Status", value: adm.status },
+      { label: "Admission Date", value: adm.admDate },
+      { label: "Assigned Counselor", value: adm.assignedTo },
+      { label: "Branch", value: adm.branch }
+    ];
+    if (adm.notes) {
+      fields.push({ label: "Remarks / Notes", value: adm.notes, fullWidth: true });
+    }
+    return fields.filter(f => f.value !== undefined && f.value !== null && f.value !== "" && f.value !== "N/A");
+  };
+
   return (
     <div className="w-full bg-slate-50/40 relative font-sans">
-      {/* Toast Notification */}
-      {toasts.map((toast) => (
-        <div
-          key={toast.id}
-          className="flex items-center gap-2 px-3 py-2 rounded-xl shadow-md border text-xs font-bold pointer-events-auto bg-emerald-50 border-emerald-200 text-emerald-800"
-        >
-          <Check className="h-3.5 w-3.5 bg-emerald-500 text-white rounded-full p-0.5" />
-          <span>{toast.message}</span>
-        </div>
-      ))}
-
       <div className="p-4 md:p-6 flex flex-col space-y-4 w-full max-w-7xl mx-auto">
         
-        {/* ── 1. Page Header (No background card) ───────────────────────── */}
+        {/* ── 1. Page Header ────────────────────────────────────────────── */}
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 py-1 text-left">
           <div className="flex-1 min-w-0">
             <nav aria-label="Breadcrumb" className="flex items-center gap-1 mb-1.5 flex-wrap">
@@ -305,18 +200,18 @@ export default function AdmissionsPage() {
               <span className="text-[10px] font-bold text-[#64748B]">Admissions</span>
             </nav>
             <h1 className="text-[20px] font-black text-[#07104d] tracking-tight leading-none">
-              Admissions
+              Admissions Directory
             </h1>
             <p className="text-[12px] font-semibold text-[#64748B] mt-1.5">
-              Manage and track student admissions with Supabase realtime integration.
+              View and monitor student admissions across your branch in real-time.
             </p>
           </div>
         </div>
 
         {/* ── 2. KPI Cards ───────────────────────────────────────────────── */}
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 flex-shrink-0">
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 flex-shrink-0">
+          <div className="bg-white border border-slate-300 rounded-2xl py-3 px-3.5 flex items-center gap-3 transition-all">
+            <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100 flex-shrink-0">
               <Users className="w-4.5 h-4.5" />
             </div>
             <div>
@@ -325,8 +220,8 @@ export default function AdmissionsPage() {
             </div>
           </div>
 
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0">
+          <div className="bg-white border border-slate-300 rounded-2xl py-3 px-3.5 flex items-center gap-3 transition-all">
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100 flex-shrink-0">
               <CheckCircle2 className="w-4.5 h-4.5" />
             </div>
             <div>
@@ -335,8 +230,8 @@ export default function AdmissionsPage() {
             </div>
           </div>
 
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-amber-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100/60 flex-shrink-0">
+          <div className="bg-white border border-slate-300 rounded-2xl py-3 px-3.5 flex items-center gap-3 transition-all">
+            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100 flex-shrink-0">
               <Clock className="w-4.5 h-4.5" />
             </div>
             <div>
@@ -345,8 +240,8 @@ export default function AdmissionsPage() {
             </div>
           </div>
 
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-blue-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 flex-shrink-0">
+          <div className="bg-white border border-slate-300 rounded-2xl py-3 px-3.5 flex items-center gap-3 transition-all">
+            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100 flex-shrink-0">
               <FileText className="w-4.5 h-4.5" />
             </div>
             <div>
@@ -355,8 +250,8 @@ export default function AdmissionsPage() {
             </div>
           </div>
 
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-rose-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center border border-rose-100/60 flex-shrink-0">
+          <div className="bg-white border border-slate-300 rounded-2xl py-3 px-3.5 flex items-center gap-3 transition-all">
+            <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center border border-rose-100 flex-shrink-0">
               <XCircle className="w-4.5 h-4.5" />
             </div>
             <div>
@@ -401,7 +296,7 @@ export default function AdmissionsPage() {
           </div>
         </div>
 
-        {/* ── 4. Table Card (Content-driven height) ─────────────────────── */}
+        {/* ── 4. Table Card (Actions Column Removed, Rows Clickable) ─────── */}
         <div className="bg-white border border-slate-200/80 rounded-2xl flex flex-col shadow-sm overflow-hidden h-auto">
           {loading ? (
             <div className="p-10 text-center text-xs text-slate-400 font-semibold">
@@ -413,7 +308,7 @@ export default function AdmissionsPage() {
             </div>
           ) : (
             <div className="overflow-x-auto w-full">
-              <table className="w-full text-left border-collapse min-w-[850px]">
+              <table className="w-full text-left border-collapse min-w-[800px]">
                 <thead>
                   <tr className="bg-[#F8FAFC] border-b border-slate-200/80 text-[10px] font-bold text-slate-500 uppercase tracking-wider">
                     <th className="py-3 px-4 rounded-tl-2xl">Adm No.</th>
@@ -421,14 +316,27 @@ export default function AdmissionsPage() {
                     <th className="py-3 px-4">Course</th>
                     <th className="py-3 px-4">Batch</th>
                     <th className="py-3 px-4">Fee Status</th>
-                    <th className="py-3 px-4">Status</th>
-                    <th className="py-3 px-4 text-center rounded-tr-2xl w-16">Actions</th>
+                    <th className="py-3 px-4 rounded-tr-2xl">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
                   {paginatedData.map((adm) => (
-                    <tr key={adm.admNo} className="hover:bg-[#F8FAFC] transition-colors duration-150">
-                      <td className="py-3 px-4 font-bold text-[#613AF5]">{adm.admNo}</td>
+                    <tr
+                      key={adm.admNo}
+                      tabIndex={0}
+                      role="button"
+                      aria-label={`View details for admission ${adm.admNo}`}
+                      onClick={() => { setSelectedAdm(adm); setIsViewModalOpen(true); }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setSelectedAdm(adm);
+                          setIsViewModalOpen(true);
+                        }
+                      }}
+                      className="hover:bg-slate-50 transition-colors duration-150 cursor-pointer focus:outline-none focus:bg-slate-50"
+                    >
+                      <td className="py-3 px-4 font-bold text-[#613AF5] font-mono">{adm.admNo}</td>
                       <td className="py-3 px-4">
                         <strong className="font-bold text-slate-800 leading-tight block">{adm.name}</strong>
                         <span className="text-[10px] text-slate-400 font-medium block">{adm.email}</span>
@@ -440,16 +348,6 @@ export default function AdmissionsPage() {
                         <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${getStatusBadgeStyle(adm.status)}`}>
                           {adm.status}
                         </span>
-                      </td>
-                      <td className="py-3 px-4 text-center">
-                        <button
-                          type="button"
-                          aria-label={`Actions for ${adm.admNo}`}
-                          onClick={(e) => handleMenuToggle(e, adm.admNo)}
-                          className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
-                        >
-                          <MoreVertical className="w-4 h-4" />
-                        </button>
                       </td>
                     </tr>
                   ))}
@@ -493,173 +391,19 @@ export default function AdmissionsPage() {
         </div>
       </div>
 
-      {/* ── 3-dot Action Menu Portal ────────────────────────────────────────── */}
-      {mounted && activeActionsAdmNo && menuCoords && createPortal(
-        <div
-          style={{ position: "fixed", top: menuCoords.top, left: menuCoords.left, zIndex: 9999 }}
-          onMouseDown={(e) => e.stopPropagation()}
-        >
-          <div className="w-32 bg-white border border-slate-200 rounded-xl shadow-lg py-1 overflow-hidden animate-in fade-in slide-in-from-top-1 duration-100 text-left">
-            <button
-              type="button"
-              onClick={() => {
-                const target = admissions.find(a => a.admNo === activeActionsAdmNo);
-                if (target) handleView(target);
-              }}
-              className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
-            >
-              <Eye className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-              View
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const target = admissions.find(a => a.admNo === activeActionsAdmNo);
-                if (target) handleEdit(target);
-              }}
-              className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
-            >
-              <Pencil className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-              Edit
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                handleDelete(activeActionsAdmNo);
-              }}
-              className="w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-            >
-              <Trash2 className="w-3.5 h-3.5 text-rose-500 shrink-0" />
-              Delete
-            </button>
-          </div>
-        </div>,
-        document.body
-      )}
-
-      {/* View Modal */}
-      {activeModal === "view" && selectedAdm && (
-        <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-[2px]" onClick={() => setActiveModal(null)} />
-          <div className="relative z-10 bg-white rounded-2xl shadow-2xl w-full max-w-md p-6 text-left animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
-              <div>
-                <h3 className="text-base font-extrabold text-slate-900">{selectedAdm.name}</h3>
-                <p className="text-xs text-slate-400 font-semibold">{selectedAdm.admNo}</p>
-              </div>
-              <button onClick={() => setActiveModal(null)} className="p-1.5 rounded-xl text-slate-400 hover:bg-slate-100">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="space-y-3 text-xs font-semibold">
-              <div className="flex justify-between border-b border-slate-100 pb-2">
-                <span className="text-slate-400">Email</span>
-                <span className="text-slate-800">{selectedAdm.email}</span>
-              </div>
-              <div className="flex justify-between border-b border-slate-100 pb-2">
-                <span className="text-slate-400">Course</span>
-                <span className="text-slate-800">{selectedAdm.course}</span>
-              </div>
-              <div className="flex justify-between border-b border-slate-100 pb-2">
-                <span className="text-slate-400">Batch</span>
-                <span className="text-slate-800">{selectedAdm.batch}</span>
-              </div>
-              <div className="flex justify-between border-b border-slate-100 pb-2">
-                <span className="text-slate-400">Fee Status</span>
-                <span className="text-slate-800 font-bold">{selectedAdm.feeStatus}</span>
-              </div>
-              <div className="flex justify-between border-b border-slate-100 pb-2">
-                <span className="text-slate-400">Status</span>
-                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${getStatusBadgeStyle(selectedAdm.status)}`}>
-                  {selectedAdm.status}
-                </span>
-              </div>
-            </div>
-            <div className="flex justify-end pt-4 mt-4 border-t border-slate-100">
-              <button
-                onClick={() => setActiveModal(null)}
-                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Edit Modal */}
-      {activeModal === "edit" && selectedAdm && (
-        <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-[2px]" onClick={() => setActiveModal(null)} />
-          <div className="relative z-10 bg-white rounded-2xl shadow-2xl w-full max-w-md p-6 text-left animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
-              <h3 className="text-base font-extrabold text-slate-900">Edit Admission {selectedAdm.admNo}</h3>
-              <button onClick={() => setActiveModal(null)} className="p-1.5 rounded-xl text-slate-400 hover:bg-slate-100">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <form onSubmit={handleSaveForm} className="space-y-3.5 text-xs font-semibold">
-              <div>
-                <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Student Name</label>
-                <input
-                  type="text"
-                  value={formState.name}
-                  onChange={(e) => setFormState({ ...formState, name: e.target.value })}
-                  className="w-full h-9 px-3 border border-slate-200 rounded-xl outline-none focus:border-[#613AF5]"
-                />
-              </div>
-              <div>
-                <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Email</label>
-                <input
-                  type="email"
-                  value={formState.email}
-                  onChange={(e) => setFormState({ ...formState, email: e.target.value })}
-                  className="w-full h-9 px-3 border border-slate-200 rounded-xl outline-none focus:border-[#613AF5]"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Course</label>
-                  <input
-                    type="text"
-                    value={formState.course}
-                    onChange={(e) => setFormState({ ...formState, course: e.target.value })}
-                    className="w-full h-9 px-3 border border-slate-200 rounded-xl outline-none focus:border-[#613AF5]"
-                  />
-                </div>
-                <div>
-                  <EduSelect
-                    label="Status"
-                    value={formState.status}
-                    onChange={(val) => setFormState({ ...formState, status: val as Admission["status"] })}
-                    options={[
-                      { value: "Confirmed", label: "Confirmed" },
-                      { value: "In Process", label: "In Process" },
-                      { value: "Completed", label: "Completed" },
-                      { value: "Cancelled", label: "Cancelled" }
-                    ]}
-                    size="sm"
-                  />
-                </div>
-              </div>
-              <div className="flex justify-end gap-2.5 pt-4 mt-4 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setActiveModal(null)}
-                  className="px-4 py-2 border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-xl"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 bg-[#613AF5] hover:bg-[#4f2de8] text-white text-xs font-semibold rounded-xl shadow-xs"
-                >
-                  Save Changes
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+      {/* Read-Only Admission Details Modal */}
+      {selectedAdm && (
+        <DetailsModal
+          isOpen={isViewModalOpen}
+          onClose={() => { setIsViewModalOpen(false); setSelectedAdm(null); }}
+          title="Admission Details"
+          subtitle={`Admission No: ${selectedAdm.admNo}`}
+          badge={{
+            text: selectedAdm.status,
+            variant: selectedAdm.status === "Confirmed" ? "success" : "info"
+          }}
+          fields={getAdmissionFields(selectedAdm)}
+        />
       )}
     </div>
   );

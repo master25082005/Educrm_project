@@ -64,9 +64,10 @@ export const sidebarConfig: Record<string, SidebarItem[]> = {
   [ROLES.BRANCH_MANAGER]: [
     { label: "Dashboard", href: "/branch-manager/dashboard", icon: "LayoutDashboard", section: "ADMISSIONS" },
     { label: "Admissions", href: "/branch-manager/admissions", icon: "ClipboardCheck", section: "ADMISSIONS" },
+    { label: "Admission Managers", href: "/branch-manager/admission-managers", icon: "Users", section: "ADMISSIONS" },
     { label: "Batches", href: "/branch-manager/batches", icon: "Layers", section: "ACADEMICS" },
     { label: "Students", href: "/branch-manager/students", icon: "GraduationCap", section: "ACADEMICS" },
-    { label: "Staff", href: "/branch-manager/staff", icon: "UserCheck", section: "ACADEMICS" },
+    { label: "Trainer", href: "/branch-manager/trainers", icon: "UserCheck", section: "ACADEMICS" },
     { label: "Telecallers", href: "/branch-manager/telecallers", icon: "Phone", section: "ACADEMICS" },
     { label: "Internship", href: "/branch-manager/internship", icon: "Briefcase", section: "CAREER SERVICES" },
     { label: "Placement", href: "/branch-manager/placement", icon: "Building2", section: "CAREER SERVICES" },

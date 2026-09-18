@@ -3,9 +3,9 @@
 import React, { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
 import EduSelect from "@/components/ui/EduSelect";
+import { DetailsModal } from "@/components/ui/DetailsModal";
 import {
   Search,
-  Filter,
   ChevronRight,
   ChevronLeft,
   Pin
@@ -22,6 +22,7 @@ interface Announcement {
   publishedDate: string;
   content: string;
   pinned: boolean;
+  raw: any;
 }
 
 export default function AnnouncementsPage() {
@@ -30,6 +31,7 @@ export default function AnnouncementsPage() {
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("All Category");
   const [currentPage, setCurrentPage] = useState(1);
+  const [selectedAnnouncement, setSelectedAnnouncement] = useState<Announcement | null>(null);
   const itemsPerPage = 10;
 
   const fetchAnnouncements = async () => {
@@ -49,7 +51,8 @@ export default function AnnouncementsPage() {
           status: item.status || "Published",
           publishedDate: item.published_date || (item.created_at ? new Date(item.created_at).toLocaleDateString() : ""),
           content: item.content || "",
-          pinned: item.pinned || false
+          pinned: item.pinned || false,
+          raw: item
         })));
       } else {
         setAnnouncements([]);
@@ -67,17 +70,6 @@ export default function AnnouncementsPage() {
     const channel = supabase.channel("announcements-channel").on("postgres_changes", { event: "*", schema: "public", table: "announcements" }, () => fetchAnnouncements()).subscribe();
     return () => { supabase.removeChannel(channel); };
   }, []);
-
-  const handleDelete = async (id: string) => {
-    if (confirm("Are you sure you want to delete this announcement?")) {
-      try {
-        await supabase.from("announcements").delete().eq("id", id);
-      } catch (err) {
-        console.warn("Delete error:", err);
-      }
-      setAnnouncements((prev) => prev.filter((a) => a.id !== id));
-    }
-  };
 
   const filtered = useMemo(() => {
     return announcements.filter(a => {
@@ -109,10 +101,10 @@ export default function AnnouncementsPage() {
 
   return (
     <div className="w-full bg-slate-50/40 relative font-sans min-h-screen">
-      <div className="p-4 md:p-6 flex flex-col space-y-4 w-full max-w-7xl mx-auto">
+      <div className="p-4 md:p-6 flex flex-col space-y-4 w-full max-w-7xl mx-auto text-left">
         
         {/* ── 1. Page Header (No background card) ───────────────────────── */}
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 py-1 text-left">
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 py-1">
           <div className="flex-1 min-w-0">
             <nav aria-label="Breadcrumb" className="flex items-center gap-1 mb-1.5 flex-wrap">
               <div className="flex items-center text-[10px] font-bold">
@@ -166,7 +158,7 @@ export default function AnnouncementsPage() {
           </div>
         </div>
 
-        {/* ── 3. Announcements Table Card (Replaces individual cards) ────── */}
+        {/* ── 3. Announcements Table Card ────────────────────────────────── */}
         <div className="bg-white border border-slate-200/80 rounded-2xl flex flex-col shadow-sm overflow-hidden h-auto">
           {loading ? (
             <div className="p-10 text-center text-xs text-slate-400 font-semibold">
@@ -190,7 +182,11 @@ export default function AnnouncementsPage() {
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
                   {paginated.map((ann) => (
-                    <tr key={ann.id} className="hover:bg-[#F8FAFC] transition-colors duration-150">
+                    <tr
+                      key={ann.id}
+                      onClick={() => setSelectedAnnouncement(ann)}
+                      className="hover:bg-violet-50/40 cursor-pointer transition-colors duration-150"
+                    >
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-1.5">
                           <span className="font-bold text-slate-800 leading-tight">{ann.title}</span>
@@ -248,6 +244,28 @@ export default function AnnouncementsPage() {
           )}
         </div>
       </div>
+
+      <DetailsModal
+        isOpen={!!selectedAnnouncement}
+        onClose={() => setSelectedAnnouncement(null)}
+        title="Announcement Details"
+        details={
+          selectedAnnouncement
+            ? [
+                { label: "Title", value: selectedAnnouncement.title },
+                { label: "Subtitle", value: selectedAnnouncement.subtitle || "N/A" },
+                { label: "Category", value: selectedAnnouncement.type },
+                { label: "Audience", value: selectedAnnouncement.audience },
+                { label: "Status", value: selectedAnnouncement.status },
+                { label: "Published Date", value: selectedAnnouncement.publishedDate },
+                { label: "Pinned", value: selectedAnnouncement.pinned ? "Yes" : "No" },
+                { label: "Created By", value: selectedAnnouncement.raw?.created_by || selectedAnnouncement.raw?.author || "Branch Manager" },
+                { label: "Content / Description", value: selectedAnnouncement.content || "N/A" }
+              ]
+            : []
+        }
+      />
     </div>
   );
 }
+

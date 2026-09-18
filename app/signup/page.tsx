@@ -37,22 +37,6 @@ interface RoleOption {
 
 const ROLE_OPTIONS: RoleOption[] = [
   {
-    id: "Trainer",
-    label: "Trainer",
-    targetPath: "/trainer/dashboard",
-    icon: BookOpen,
-    color: "from-violet-500 to-purple-700",
-    desc: "Schedule batches, post assignments & grade students"
-  },
-  {
-    id: "Admission Manager",
-    label: "Admission Manager",
-    targetPath: "/admission-manager/dashboard",
-    icon: UserCheck,
-    color: "from-sky-500 to-blue-600",
-    desc: "Manage leads, telecallers & student onboarding"
-  },
-  {
     id: "Super Admin",
     label: "Super Admin",
     targetPath: "/super-admin/dashboard",
@@ -67,7 +51,7 @@ export default function SignUpPage() {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
-  const [selectedRole, setSelectedRole] = useState<string>("Trainer");
+  const [selectedRole, setSelectedRole] = useState<string>("Super Admin");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -100,9 +84,11 @@ export default function SignUpPage() {
       dbRole === "Branch Manager" ||
       dbRole === "Telecaller" ||
       dbRole === "Student" ||
-      dbRole === "Accountant"
+      dbRole === "Accountant" ||
+      dbRole === "Trainer" ||
+      dbRole === "Admission Manager"
     ) {
-      setError(`${selectedRole} accounts cannot be registered publicly. Accountant creation is managed strictly by your Institution Admin.`);
+      setError(`${selectedRole} accounts cannot be registered publicly. Creation is managed strictly by your Branch Manager.`);
       return;
     }
 

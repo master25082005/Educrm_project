@@ -3,12 +3,11 @@
 import React, { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
 import EduSelect from "@/components/ui/EduSelect";
+import { DetailsModal } from "@/components/ui/DetailsModal";
 import {
   Search,
-  Filter,
   ChevronRight,
-  ChevronLeft,
-  Receipt
+  ChevronLeft
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 
@@ -21,6 +20,9 @@ interface ExpenseRow {
   paidTo: string;
   amount: number;
   status: "Approved" | "Pending" | "Overdue";
+  description?: string;
+  createdBy?: string;
+  raw: any;
 }
 
 export default function ExpensesPage() {
@@ -29,6 +31,7 @@ export default function ExpensesPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All Status");
   const [currentPage, setCurrentPage] = useState(1);
+  const [selectedExpense, setSelectedExpense] = useState<ExpenseRow | null>(null);
   const itemsPerPage = 10;
 
   const fetchExpenses = async () => {
@@ -47,7 +50,10 @@ export default function ExpensesPage() {
           department: e.department || "Admin",
           paidTo: e.paid_to || e.vendor || "N/A",
           amount: Number(e.amount || 0),
-          status: e.status || "Approved"
+          status: e.status || "Approved",
+          description: e.description || e.notes || "N/A",
+          createdBy: e.created_by || e.author || "N/A",
+          raw: e
         })));
       } else {
         setExpenses([]);
@@ -65,17 +71,6 @@ export default function ExpensesPage() {
     const channel = supabase.channel("expenses-channel").on("postgres_changes", { event: "*", schema: "public", table: "expenses" }, () => fetchExpenses()).subscribe();
     return () => { supabase.removeChannel(channel); };
   }, []);
-
-  const handleDeleteExpense = async (id: string) => {
-    if (confirm(`Are you sure you want to delete expense ${id}?`)) {
-      try {
-        await supabase.from("expenses").delete().eq("id", id);
-      } catch (err) {
-        console.warn("Delete error:", err);
-      }
-      setExpenses((prev) => prev.filter((e) => e.id !== id));
-    }
-  };
 
   const filtered = useMemo(() => {
     return expenses.filter(e => {
@@ -124,10 +119,10 @@ export default function ExpensesPage() {
 
   return (
     <div className="w-full bg-slate-50/40 relative font-sans min-h-screen">
-      <div className="p-4 md:p-6 flex flex-col space-y-4 w-full max-w-7xl mx-auto">
+      <div className="p-4 md:p-6 flex flex-col space-y-4 w-full max-w-7xl mx-auto text-left">
         
         {/* ── 1. Page Header (No background card) ───────────────────────── */}
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 py-1 text-left">
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 py-1">
           <div className="flex-1 min-w-0">
             <nav aria-label="Breadcrumb" className="flex items-center gap-1 mb-1.5 flex-wrap">
               <div className="flex items-center text-[10px] font-bold">
@@ -148,7 +143,7 @@ export default function ExpensesPage() {
 
           <div className="bg-indigo-50/80 border border-indigo-100 px-4 py-2 rounded-2xl text-right shrink-0">
             <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Total Expenses</span>
-            <div className="text-base font-black text-indigo-700">₹{totalAmount.toLocaleString()}</div>
+            <div className="text-base font-black text-indigo-700">₹{totalAmount.toLocaleString("en-IN")}</div>
           </div>
         </div>
 
@@ -186,7 +181,7 @@ export default function ExpensesPage() {
           </div>
         </div>
 
-        {/* ── 3. Expenses Table Card (Content-driven height) ──────────────── */}
+        {/* ── 3. Expenses Table Card ─────────────────────────────────────── */}
         <div className="bg-white border border-slate-200/80 rounded-2xl flex flex-col shadow-sm overflow-hidden h-auto">
           {loading ? (
             <div className="p-10 text-center text-xs text-slate-400 font-semibold">
@@ -211,12 +206,16 @@ export default function ExpensesPage() {
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
                   {paginated.map((e) => (
-                    <tr key={e.id} className="hover:bg-[#F8FAFC] transition-colors duration-150">
+                    <tr
+                      key={e.id}
+                      onClick={() => setSelectedExpense(e)}
+                      className="hover:bg-violet-50/40 cursor-pointer transition-colors duration-150"
+                    >
                       <td className="py-3 px-4 font-bold text-slate-800">{e.name}</td>
                       <td className="py-3 px-4 text-slate-600 font-semibold">{e.category}</td>
                       <td className="py-3 px-4 text-slate-600 font-medium">{e.department}</td>
                       <td className="py-3 px-4 text-slate-600 font-medium">{e.paidTo}</td>
-                      <td className="py-3 px-4 font-mono font-bold text-[#613AF5] text-right">₹{e.amount.toLocaleString()}</td>
+                      <td className="py-3 px-4 font-mono font-bold text-[#613AF5] text-right">₹{e.amount.toLocaleString("en-IN")}</td>
                       <td className="py-3 px-4 text-center">
                         <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${getStatusBadgeStyle(e.status)}`}>
                           {e.status}
@@ -263,6 +262,28 @@ export default function ExpensesPage() {
           )}
         </div>
       </div>
+
+      <DetailsModal
+        isOpen={!!selectedExpense}
+        onClose={() => setSelectedExpense(null)}
+        title="Expense Details"
+        details={
+          selectedExpense
+            ? [
+                { label: "Expense Title / Name", value: selectedExpense.name },
+                { label: "Category", value: selectedExpense.category },
+                { label: "Department", value: selectedExpense.department },
+                { label: "Paid To / Vendor", value: selectedExpense.paidTo },
+                { label: "Amount", value: `₹${selectedExpense.amount.toLocaleString("en-IN")}` },
+                { label: "Expense Date", value: selectedExpense.date },
+                { label: "Status", value: selectedExpense.status },
+                { label: "Created By", value: selectedExpense.createdBy || "N/A" },
+                { label: "Description / Notes", value: selectedExpense.description || "N/A" }
+              ]
+            : []
+        }
+      />
     </div>
   );
 }
+

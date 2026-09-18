@@ -6,6 +6,7 @@ import Link from "next/link";
 import EduSelect from "@/components/ui/EduSelect";
 import { Search, Plus, ChevronRight, ChevronLeft } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { DetailsModal } from "@/components/ui/DetailsModal";
 
 interface InternshipRow {
   id: string;
@@ -16,6 +17,7 @@ interface InternshipRow {
   duration: string;
   eligibleStudents: number;
   status: "Active" | "Upcoming" | "Completed";
+  raw: any;
 }
 
 export default function InternshipPage() {
@@ -25,6 +27,7 @@ export default function InternshipPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All Status");
   const [currentPage, setCurrentPage] = useState(1);
+  const [selectedInternship, setSelectedInternship] = useState<InternshipRow | null>(null);
   const itemsPerPage = 10;
 
   const formatStipendDisplay = (rawStipend: string, stipendAmount?: string) => {
@@ -69,7 +72,8 @@ export default function InternshipPage() {
             stipend: formatStipendDisplay(i.stipend, i.stipend_amount),
             duration: i.duration || "N/A",
             eligibleStudents: i.eligible_students || 0,
-            status: (i.status as InternshipRow["status"]) || "Active"
+            status: (i.status as InternshipRow["status"]) || "Active",
+            raw: i
           }))
         );
       } else {
@@ -229,7 +233,11 @@ export default function InternshipPage() {
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
                   {paginated.map((i) => (
-                    <tr key={i.id} className="hover:bg-[#F8FAFC] transition-colors duration-150">
+                    <tr
+                      key={i.id}
+                      onClick={() => setSelectedInternship(i)}
+                      className="hover:bg-violet-50/40 cursor-pointer transition-colors duration-150"
+                    >
                       <td className="py-3 px-4 font-bold text-slate-800">{i.companyName}</td>
                       <td className="py-3 px-4 text-slate-600 font-semibold">{i.role}</td>
                       <td className="py-3 px-4 text-slate-600 font-medium">{i.type}</td>
@@ -281,6 +289,29 @@ export default function InternshipPage() {
           )}
         </div>
       </div>
+
+      <DetailsModal
+        isOpen={!!selectedInternship}
+        onClose={() => setSelectedInternship(null)}
+        title="Internship Details"
+        details={
+          selectedInternship
+            ? [
+                { label: "Company Name", value: selectedInternship.companyName },
+                { label: "Role", value: selectedInternship.role },
+                { label: "Type / Mode", value: selectedInternship.type },
+                { label: "Stipend", value: selectedInternship.stipend },
+                { label: "Duration", value: selectedInternship.duration },
+                { label: "Eligible Students", value: selectedInternship.eligibleStudents },
+                { label: "Status", value: selectedInternship.status },
+                { label: "Location", value: selectedInternship.raw?.location || "N/A" },
+                { label: "Skills Required", value: selectedInternship.raw?.skills || "N/A" },
+                { label: "Posted Date", value: selectedInternship.raw?.created_at ? new Date(selectedInternship.raw.created_at).toLocaleDateString() : "N/A" }
+              ]
+            : []
+        }
+      />
     </div>
   );
 }
+

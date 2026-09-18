@@ -6,16 +6,14 @@ import EduSelect from "@/components/ui/EduSelect";
 import {
   Search,
   Layers,
-  UserCheck,
   CheckCircle2,
   Users,
   FileText,
   ChevronRight,
-  ChevronLeft,
-  Filter,
-  X
+  ChevronLeft
 } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
+import DetailsModal, { DetailField } from "@/components/ui/DetailsModal";
 
 interface Batch {
   id: string;
@@ -28,23 +26,19 @@ interface Batch {
   endDate: string;
   students: number;
   maxSeats: number;
-  status: "Active" | "Completed" | "Upcoming";
+  status: string;
+  rawRecord?: any;
 }
 
 export default function BranchManagerBatchesPage() {
   const [batches, setBatches] = useState<Batch[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
-
-  // Filters State
   const [statusFilter, setStatusFilter] = useState("all");
-  const [courseFilter, setCourseFilter] = useState("all");
-  const [trainerFilter, setTrainerFilter] = useState("all");
 
-  const [tempStatusFilter, setTempStatusFilter] = useState("all");
-  const [tempCourseFilter, setTempCourseFilter] = useState("all");
-  const [tempTrainerFilter, setTempTrainerFilter] = useState("all");
-  const [showFilterPanel, setShowFilterPanel] = useState(false);
+  // Read-Only Modal State
+  const [selectedBatch, setSelectedBatch] = useState<Batch | null>(null);
+  const [isViewModalOpen, setIsViewModalOpen] = useState(false);
 
   // Pagination State
   const [currentPage, setCurrentPage] = useState(1);
@@ -68,14 +62,15 @@ export default function BranchManagerBatchesPage() {
             id: b.id || `BTC-${idx + 1}`,
             name: b.name || b.batch_name || "Batch",
             code: b.code || b.batch_code || `BTC-${idx + 101}`,
-            course: b.course || "General",
+            course: b.course || b.course_name || "General",
             trainer: b.trainer || b.trainer_name || "Unassigned",
-            branch: b.branch || "Main Branch",
+            branch: b.branch || b.branch_name || "Main Branch",
             startDate: b.start_date || (b.created_at ? new Date(b.created_at).toLocaleDateString() : ""),
-            endDate: b.end_date || "",
+            endDate: b.end_date || "Ongoing",
             students: b.students_count || b.students || 0,
             maxSeats: b.max_seats || 30,
-            status: b.status || "Active"
+            status: b.status || "Active",
+            rawRecord: b
           }))
         );
       } else {
@@ -100,87 +95,74 @@ export default function BranchManagerBatchesPage() {
     };
   }, []);
 
-  // Filtered Batches Calculation
-  const filtered = useMemo(() => {
+  const filteredBatches = useMemo(() => {
     return batches.filter((b) => {
-      // 1. Search Query
-      if (search) {
-        const searchLower = search.toLowerCase();
-        const matchesSearch =
-          b.name.toLowerCase().includes(searchLower) ||
-          b.code.toLowerCase().includes(searchLower) ||
-          b.course.toLowerCase().includes(searchLower) ||
-          b.trainer.toLowerCase().includes(searchLower);
-        if (!matchesSearch) return false;
-      }
+      const matchesSearch =
+        b.name.toLowerCase().includes(search.toLowerCase()) ||
+        b.code.toLowerCase().includes(search.toLowerCase()) ||
+        b.course.toLowerCase().includes(search.toLowerCase()) ||
+        b.trainer.toLowerCase().includes(search.toLowerCase());
 
-      // 2. Status Filter
-      if (statusFilter !== "all" && b.status !== statusFilter) return false;
+      const matchesStatus =
+        statusFilter === "all" ||
+        b.status.toLowerCase() === statusFilter.toLowerCase();
 
-      // 3. Course Filter
-      if (courseFilter !== "all" && b.course !== courseFilter) return false;
-
-      // 4. Trainer Filter
-      if (trainerFilter !== "all" && b.trainer !== trainerFilter) return false;
-
-      return true;
+      return matchesSearch && matchesStatus;
     });
-  }, [batches, search, statusFilter, courseFilter, trainerFilter]);
+  }, [batches, search, statusFilter]);
 
-  // Reset page when filters change
   useEffect(() => {
     setCurrentPage(1);
-  }, [search, statusFilter, courseFilter, trainerFilter]);
+  }, [search, statusFilter]);
 
-  // Dynamic KPI Calculations
   const statsSummary = useMemo(() => {
-    const total = batches.length;
-    const active = batches.filter((b) => b.status === "Active").length;
-    const completed = batches.filter((b) => b.status === "Completed").length;
-    const totalStudents = batches.reduce((sum, b) => sum + (b.students || 0), 0);
+    const total = filteredBatches.length;
+    const active = filteredBatches.filter((b) => b.status === "Active").length;
+    const completed = filteredBatches.filter((b) => b.status === "Completed").length;
+    const upcoming = filteredBatches.filter((b) => b.status === "Upcoming").length;
+    return { total, active, completed, upcoming };
+  }, [filteredBatches]);
 
-    return {
-      total,
-      active,
-      completed,
-      totalStudents
-    };
-  }, [batches]);
+  const totalPages = Math.ceil(filteredBatches.length / rowsPerPage) || 1;
+  const paginatedData = useMemo(() => {
+    const startIndex = (currentPage - 1) * rowsPerPage;
+    return filteredBatches.slice(startIndex, startIndex + rowsPerPage);
+  }, [filteredBatches, currentPage, rowsPerPage]);
 
-  // Pagination details
-  const totalPages = Math.ceil(filtered.length / rowsPerPage) || 1;
-  const startIndex = (currentPage - 1) * rowsPerPage;
-  const paginatedBatches = filtered.slice(startIndex, startIndex + rowsPerPage);
-
-  // Unique options for filter popover
-  const courseOptions = useMemo(() => {
-    const courses = Array.from(new Set(batches.map(b => b.course)));
-    return [{ value: "all", label: "All Courses" }, ...courses.map(c => ({ value: c, label: c }))];
-  }, [batches]);
-
-  const trainerOptions = useMemo(() => {
-    const trainers = Array.from(new Set(batches.map(b => b.trainer)));
-    return [{ value: "all", label: "All Trainers" }, ...trainers.map(t => ({ value: t, label: t }))];
-  }, [batches]);
-
-  const getStatusBadgeStyle = (status: Batch["status"]) => {
+  const getStatusBadgeStyle = (status: string) => {
     switch (status) {
       case "Active":
         return "bg-emerald-50 text-emerald-700 border-emerald-200";
       case "Upcoming":
-        return "bg-amber-50 text-amber-700 border-amber-200";
-      case "Completed":
         return "bg-blue-50 text-blue-700 border-blue-200";
+      case "Completed":
+        return "bg-slate-100 text-slate-700 border-slate-200";
       default:
         return "bg-slate-50 text-slate-600 border-slate-200";
     }
+  };
+
+  const getBatchFields = (b: Batch): DetailField[] => {
+    if (!b) return [];
+    return [
+      { label: "Batch Name", value: b.name },
+      { label: "Batch Code", value: b.code },
+      { label: "Course", value: b.course },
+      { label: "Assigned Trainer", value: b.trainer },
+      { label: "Branch", value: b.branch },
+      { label: "Start Date", value: b.startDate },
+      { label: "End Date", value: b.endDate },
+      { label: "Enrolled Students", value: `${b.students} Students` },
+      { label: "Seat Capacity", value: `${b.maxSeats} Seats` },
+      { label: "Batch Status", value: b.status }
+    ].filter(f => f.value !== undefined && f.value !== null && f.value !== "");
   };
 
   return (
     <div className="w-full bg-slate-50/40 relative font-sans">
       <div className="p-4 md:p-6 flex flex-col space-y-4 w-full max-w-7xl mx-auto">
         
-        {/* ── 1. Page Header (No background card) ───────────────────────── */}
+        {/* Header */}
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 py-1 text-left">
           <div className="flex-1 min-w-0">
             <nav aria-label="Breadcrumb" className="flex items-center gap-1 mb-1.5 flex-wrap">
@@ -193,18 +175,18 @@ export default function BranchManagerBatchesPage() {
               <span className="text-[10px] font-bold text-[#64748B]">Batches</span>
             </nav>
             <h1 className="text-[20px] font-black text-[#07104d] tracking-tight leading-none">
-              Branch Batches Overview
+              Batches Directory
             </h1>
             <p className="text-[12px] font-semibold text-[#64748B] mt-1.5">
-              Real-time directory of student batches created by Admission Managers and assigned Trainers.
+              Monitor active and upcoming class batches for your branch.
             </p>
           </div>
         </div>
 
-        {/* ── 2. KPI Cards ───────────────────────────────────────────────── */}
+        {/* KPI Cards */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 flex-shrink-0">
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-violet-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100/60 flex-shrink-0">
+          <div className="bg-white border border-slate-300 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm">
+            <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100 flex-shrink-0">
               <Layers className="w-4.5 h-4.5" />
             </div>
             <div>
@@ -213,8 +195,8 @@ export default function BranchManagerBatchesPage() {
             </div>
           </div>
 
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0">
+          <div className="bg-white border border-slate-300 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm">
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100 flex-shrink-0">
               <CheckCircle2 className="w-4.5 h-4.5" />
             </div>
             <div>
@@ -223,34 +205,34 @@ export default function BranchManagerBatchesPage() {
             </div>
           </div>
 
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-blue-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100/60 flex-shrink-0">
+          <div className="bg-white border border-slate-300 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm">
+            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100 flex-shrink-0">
+              <Users className="w-4.5 h-4.5" />
+            </div>
+            <div>
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{statsSummary.upcoming}</span>
+              <span className="text-[12px] font-semibold text-slate-500 block">Upcoming</span>
+            </div>
+          </div>
+
+          <div className="bg-white border border-slate-300 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm">
+            <div className="w-10 h-10 rounded-xl bg-slate-50 text-slate-600 flex items-center justify-center border border-slate-200 flex-shrink-0">
               <FileText className="w-4.5 h-4.5" />
             </div>
             <div>
               <span className="text-[22px] font-bold text-slate-800 block leading-tight">{statsSummary.completed}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Completed Batches</span>
-            </div>
-          </div>
-
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-amber-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100/60 flex-shrink-0">
-              <Users className="w-4.5 h-4.5" />
-            </div>
-            <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">{statsSummary.totalStudents}</span>
-              <span className="text-[12px] font-semibold text-slate-500 block">Total Students</span>
+              <span className="text-[12px] font-semibold text-slate-500 block">Completed</span>
             </div>
           </div>
         </div>
 
-        {/* ── 3. Search & Filter Bar ─────────────────────────────────────── */}
+        {/* Search & Filter Bar */}
         <div className="bg-white border border-slate-200/85 rounded-2xl p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shadow-sm flex-shrink-0 relative">
           <div className="relative flex-1 min-w-[200px]">
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
             <input
               type="text"
-              placeholder="Search batches by name, code, course, trainer..."
+              placeholder="Search by batch name, code, course or trainer..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="w-full h-9 bg-white border border-slate-200 rounded-lg pl-10 pr-3 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/15 focus:border-[#613AF5] transition-colors font-medium"
@@ -258,157 +240,74 @@ export default function BranchManagerBatchesPage() {
           </div>
 
           <div className="flex items-center gap-3 justify-between sm:justify-end">
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => {
-                  if (!showFilterPanel) {
-                    setTempStatusFilter(statusFilter);
-                    setTempCourseFilter(courseFilter);
-                    setTempTrainerFilter(trainerFilter);
-                  }
-                  setShowFilterPanel(!showFilterPanel);
-                }}
-                className={`h-9 px-3 border rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors ${
-                  showFilterPanel
-                    ? "bg-violet-50 text-[#613AF5] border-[#613AF5]/20"
-                    : "bg-white hover:bg-slate-50 text-[#613AF5] border-slate-200"
-                }`}
-              >
-                <Filter className="w-3.5 h-3.5 text-slate-400" /> Filter
-              </button>
-
-              {/* Filter Popover Dropdown */}
-              {showFilterPanel && (
-                <div className="absolute right-0 mt-2 bg-white border border-slate-200 rounded-2xl p-5 shadow-xl w-72 z-[100] space-y-4 animate-in fade-in slide-in-from-top-2 duration-150 text-left">
-                  <h4 className="text-[13px] font-bold text-slate-800 border-b border-slate-100 pb-2">
-                    Filter Batches
-                  </h4>
-
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
-                      Status
-                    </label>
-                    <EduSelect
-                      value={tempStatusFilter}
-                      onChange={(val) => setTempStatusFilter(val)}
-                      placeholder="All Statuses"
-                      options={[
-                        { value: "all", label: "All Statuses" },
-                        { value: "Active", label: "Active" },
-                        { value: "Upcoming", label: "Upcoming" },
-                        { value: "Completed", label: "Completed" }
-                      ]}
-                      size="sm"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
-                      Course
-                    </label>
-                    <EduSelect
-                      value={tempCourseFilter}
-                      onChange={(val) => setTempCourseFilter(val)}
-                      placeholder="All Courses"
-                      options={courseOptions}
-                      size="sm"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
-                      Assigned Trainer
-                    </label>
-                    <EduSelect
-                      value={tempTrainerFilter}
-                      onChange={(val) => setTempTrainerFilter(val)}
-                      placeholder="All Trainers"
-                      options={trainerOptions}
-                      size="sm"
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between pt-3 border-t border-slate-100 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setTempStatusFilter("all");
-                        setTempCourseFilter("all");
-                        setTempTrainerFilter("all");
-                        setStatusFilter("all");
-                        setCourseFilter("all");
-                        setTrainerFilter("all");
-                        setShowFilterPanel(false);
-                      }}
-                      className="px-3 py-2 text-slate-500 hover:text-rose-600 font-semibold text-[12px] hover:underline cursor-pointer"
-                    >
-                      Clear Filters
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setStatusFilter(tempStatusFilter);
-                        setCourseFilter(tempCourseFilter);
-                        setTrainerFilter(tempTrainerFilter);
-                        setShowFilterPanel(false);
-                      }}
-                      className="bg-[#613AF5] hover:bg-[#4f2de8] text-white font-bold text-[12px] px-3.5 py-2 rounded-xl shadow-sm transition-colors cursor-pointer"
-                    >
-                      Apply Filters
-                    </button>
-                  </div>
-                </div>
-              )}
+            <div className="w-44 shrink-0">
+              <EduSelect
+                value={statusFilter}
+                onChange={(val) => setStatusFilter(val)}
+                options={[
+                  { value: "all", label: "All Statuses" },
+                  { value: "active", label: "Active" },
+                  { value: "upcoming", label: "Upcoming" },
+                  { value: "completed", label: "Completed" }
+                ]}
+                size="sm"
+              />
             </div>
 
             <div className="flex-shrink-0 bg-violet-50 text-[#613AF5] border border-[#613AF5]/20 rounded-lg px-3 h-9 flex items-center justify-center font-semibold text-xs">
-              {filtered.length} Batches
+              {filteredBatches.length} Batches
             </div>
           </div>
         </div>
 
-        {/* ── 4. Batches Table Card (Content-driven height) ──────────────── */}
+        {/* Table Card (Clickable Rows) */}
         <div className="bg-white border border-slate-200/80 rounded-2xl flex flex-col shadow-sm overflow-hidden h-auto">
           {loading ? (
             <div className="p-10 text-center text-xs text-slate-400 font-semibold">
-              Loading batches from database...
+              Loading batches from Supabase...
             </div>
-          ) : paginatedBatches.length === 0 ? (
+          ) : paginatedData.length === 0 ? (
             <div className="p-10 text-center text-xs text-slate-400 font-medium">
-              {search || statusFilter !== "all" || courseFilter !== "all" || trainerFilter !== "all"
-                ? "No batches match your filters."
-                : "No batches found."}
+              No batches found.
             </div>
           ) : (
             <div className="overflow-x-auto w-full">
-              <table className="w-full text-left border-collapse min-w-[850px]">
+              <table className="w-full text-left border-collapse min-w-[800px]">
                 <thead>
                   <tr className="bg-[#F8FAFC] border-b border-slate-200/80 text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-                    <th className="py-3 px-4 rounded-tl-2xl">Batch Name</th>
-                    <th className="py-3 px-4">Code</th>
+                    <th className="py-3 px-4 rounded-tl-2xl">Batch Code</th>
+                    <th className="py-3 px-4">Batch Name</th>
                     <th className="py-3 px-4">Course</th>
-                    <th className="py-3 px-4">Assigned Trainer</th>
-                    <th className="py-3 px-4 text-center">Students</th>
-                    <th className="py-3 px-4 text-center rounded-tr-2xl">Status</th>
+                    <th className="py-3 px-4">Trainer</th>
+                    <th className="py-3 px-4">Schedule / Dates</th>
+                    <th className="py-3 px-4">Students</th>
+                    <th className="py-3 px-4 rounded-tr-2xl">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
-                  {paginatedBatches.map((b) => (
-                    <tr key={b.code} className="hover:bg-[#F8FAFC] transition-colors duration-150">
+                  {paginatedData.map((b) => (
+                    <tr
+                      key={b.id}
+                      tabIndex={0}
+                      role="button"
+                      aria-label={`View details for batch ${b.name}`}
+                      onClick={() => { setSelectedBatch(b); setIsViewModalOpen(true); }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setSelectedBatch(b);
+                          setIsViewModalOpen(true);
+                        }
+                      }}
+                      className="hover:bg-slate-50 transition-colors duration-150 cursor-pointer focus:outline-none focus:bg-slate-50"
+                    >
+                      <td className="py-3 px-4 font-mono font-bold text-[#613AF5]">{b.code}</td>
                       <td className="py-3 px-4 font-bold text-slate-800">{b.name}</td>
-                      <td className="py-3 px-4 font-mono font-semibold text-[#613AF5]">{b.code}</td>
                       <td className="py-3 px-4 text-slate-600 font-medium">{b.course}</td>
+                      <td className="py-3 px-4 text-slate-700 font-semibold">{b.trainer}</td>
+                      <td className="py-3 px-4 text-slate-500 font-medium">{b.startDate} {b.endDate ? `- ${b.endDate}` : ""}</td>
+                      <td className="py-3 px-4 font-semibold text-slate-700">{b.students} / {b.maxSeats}</td>
                       <td className="py-3 px-4">
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 bg-indigo-50 text-indigo-700 rounded-full text-[11px] font-semibold border border-indigo-200">
-                          <UserCheck className="h-3 w-3 text-indigo-500" />
-                          {b.trainer}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-center font-bold text-slate-900">
-                        {b.students} / {b.maxSeats}
-                      </td>
-                      <td className="py-3 px-4 text-center">
                         <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${getStatusBadgeStyle(b.status)}`}>
                           {b.status}
                         </span>
@@ -421,10 +320,10 @@ export default function BranchManagerBatchesPage() {
           )}
 
           {/* Pagination Footer */}
-          {!loading && paginatedBatches.length > 0 && (
+          {!loading && paginatedData.length > 0 && (
             <div className="flex items-center justify-between px-4 py-2.5 border-t border-slate-100 bg-[#F8FAFC] rounded-b-2xl flex-shrink-0 flex-wrap gap-2 text-xs font-medium text-slate-500">
               <span>
-                Showing {startIndex + 1} to {Math.min(startIndex + rowsPerPage, filtered.length)} of {filtered.length} batches
+                Showing {(currentPage - 1) * rowsPerPage + 1} to {Math.min(currentPage * rowsPerPage, filteredBatches.length)} of {filteredBatches.length} batches
               </span>
 
               <div className="flex items-center gap-1.5">
@@ -454,6 +353,21 @@ export default function BranchManagerBatchesPage() {
           )}
         </div>
       </div>
+
+      {/* Read-Only Batch Details Modal */}
+      {selectedBatch && (
+        <DetailsModal
+          isOpen={isViewModalOpen}
+          onClose={() => { setIsViewModalOpen(false); setSelectedBatch(null); }}
+          title="Batch Details"
+          subtitle={`Code: ${selectedBatch.code}`}
+          badge={{
+            text: selectedBatch.status,
+            variant: selectedBatch.status === "Active" ? "success" : "info"
+          }}
+          fields={getBatchFields(selectedBatch)}
+        />
+      )}
     </div>
   );
 }

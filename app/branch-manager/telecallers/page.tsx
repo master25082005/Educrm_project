@@ -4,6 +4,7 @@ import React, { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
 import { Search, Filter, ChevronRight, ChevronLeft } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { DetailsModal } from "@/components/ui/DetailsModal";
 
 interface Telecaller {
   id: string;
@@ -12,6 +13,7 @@ interface Telecaller {
   applications: number;
   admissions: number;
   rate: string;
+  raw: any;
 }
 
 export default function TelecallersPage() {
@@ -19,6 +21,7 @@ export default function TelecallersPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
+  const [selectedTelecaller, setSelectedTelecaller] = useState<Telecaller | null>(null);
   const itemsPerPage = 10;
 
   const fetchTelecallers = async () => {
@@ -35,7 +38,8 @@ export default function TelecallersPage() {
           enquiries: t.enquiries || 0,
           applications: t.applications || 0,
           admissions: t.admissions || 0,
-          rate: t.enquiries ? `${((t.admissions / t.enquiries) * 100).toFixed(1)}%` : "0%"
+          rate: t.enquiries ? `${((t.admissions / t.enquiries) * 100).toFixed(1)}%` : "0%",
+          raw: t
         })));
       } else {
         setTelecallers([]);
@@ -147,7 +151,11 @@ export default function TelecallersPage() {
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
                   {paginated.map((t) => (
-                    <tr key={t.id} className="hover:bg-[#F8FAFC] transition-colors duration-150">
+                    <tr
+                      key={t.id}
+                      onClick={() => setSelectedTelecaller(t)}
+                      className="hover:bg-violet-50/40 cursor-pointer transition-colors duration-150"
+                    >
                       <td className="py-3 px-4 font-bold text-slate-800">{t.name}</td>
                       <td className="py-3 px-4 text-center font-semibold text-slate-700">{t.enquiries}</td>
                       <td className="py-3 px-4 text-center font-semibold text-slate-700">{t.applications}</td>
@@ -194,6 +202,28 @@ export default function TelecallersPage() {
           )}
         </div>
       </div>
+
+      <DetailsModal
+        isOpen={!!selectedTelecaller}
+        onClose={() => setSelectedTelecaller(null)}
+        title="Telecaller Details"
+        details={
+          selectedTelecaller
+            ? [
+                { label: "Telecaller ID", value: selectedTelecaller.id },
+                { label: "Name", value: selectedTelecaller.name },
+                { label: "Enquiries Handled", value: selectedTelecaller.enquiries },
+                { label: "Applications Processed", value: selectedTelecaller.applications },
+                { label: "Admissions Secured", value: selectedTelecaller.admissions },
+                { label: "Conversion Rate", value: selectedTelecaller.rate },
+                { label: "Email", value: selectedTelecaller.raw?.email || "N/A" },
+                { label: "Phone", value: selectedTelecaller.raw?.phone || "N/A font-medium" },
+                { label: "Status", value: selectedTelecaller.raw?.status || "Active" }
+              ]
+            : []
+        }
+      />
     </div>
   );
 }
+

@@ -3,9 +3,9 @@
 import React, { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
 import EduSelect from "@/components/ui/EduSelect";
+import { DetailsModal } from "@/components/ui/DetailsModal";
 import {
   Search,
-  Filter,
   ChevronRight,
   ChevronLeft,
   CreditCard
@@ -14,14 +14,19 @@ import { supabase } from "@/lib/supabase";
 
 interface FeeCollection {
   id: string;
+  receiptNo: string;
   studentName: string;
   studentId: string;
   course: string;
+  batch?: string;
   invoiceNo: string;
   mode: string;
   amount: number;
   date: string;
+  time?: string;
   status: "Paid" | "Pending" | "Overdue";
+  institute_id?: string;
+  raw: any;
 }
 
 export default function FeeCollectionPage() {
@@ -30,27 +35,57 @@ export default function FeeCollectionPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All Status");
   const [currentPage, setCurrentPage] = useState(1);
+  const [selectedReceipt, setSelectedReceipt] = useState<FeeCollection | null>(null);
   const itemsPerPage = 10;
 
   const fetchFeeCollections = async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase.from("fee_collections").select("*").order("created_at", { ascending: false });
-      if (error) {
-        console.error("Error fetching fee collections:", error.message || error);
+      // Get canonical authenticated user profile
+      const { data: { user } } = await supabase.auth.getUser();
+      let userInstId: number | null = null;
+      let userBranchId: string | null = null;
+
+      if (user) {
+        const { data: profile } = await supabase
+          .from("users")
+          .select("institute_id, branch_id")
+          .eq("id", user.id)
+          .single();
+
+        if (profile?.institute_id) userInstId = profile.institute_id;
+        if (profile?.branch_id) userBranchId = profile.branch_id;
       }
-      if (data && data.length > 0) {
-        setCollections(data.map((fc: any) => ({
-          id: fc.id || `RCPT-${fc.id}`,
-          studentName: fc.student_name || fc.name || "",
-          studentId: fc.student_id || "",
-          course: fc.course || "General",
-          invoiceNo: fc.invoice_no || `INV-${fc.id}`,
-          mode: fc.payment_mode || fc.mode || "UPI",
-          amount: Number(fc.amount || 0),
-          date: fc.date || (fc.created_at ? new Date(fc.created_at).toLocaleDateString() : ""),
-          status: fc.status || "Paid"
-        })));
+
+      let query = supabase.from("fee_collections").select("*").order("created_at", { ascending: false });
+
+      if (userInstId) {
+        query = query.or(`institute_id.eq.${userInstId},institute_id.is.null`);
+      }
+
+      const { data, error } = await query;
+      if (error) {
+        console.error("Error fetching fee collections from Supabase:", error.message || error);
+        setCollections([]);
+      } else if (data && data.length > 0) {
+        setCollections(
+          data.map((fc: any) => ({
+            id: String(fc.id),
+            receiptNo: fc.receipt || fc.receipt_no || `RCPT-${fc.id}`,
+            studentName: fc.student_name || fc.name || "N/A",
+            studentId: fc.student_id || "N/A",
+            course: fc.course || "General",
+            batch: fc.batch || fc.batch_name || "N/A",
+            invoiceNo: fc.invoice || fc.invoice_no || `INV-${fc.id}`,
+            mode: fc.mode || fc.payment_mode || "UPI",
+            amount: Number(fc.amount || 0),
+            date: fc.date || (fc.created_at ? new Date(fc.created_at).toLocaleDateString() : "N/A"),
+            time: fc.time || (fc.created_at ? new Date(fc.created_at).toLocaleTimeString() : "N/A"),
+            status: (fc.status as FeeCollection["status"]) || "Paid",
+            institute_id: fc.institute_id,
+            raw: fc
+          }))
+        );
       } else {
         setCollections([]);
       }
@@ -64,28 +99,23 @@ export default function FeeCollectionPage() {
 
   useEffect(() => {
     fetchFeeCollections();
-    const channel = supabase.channel("fee-collections-channel").on("postgres_changes", { event: "*", schema: "public", table: "fee_collections" }, () => fetchFeeCollections()).subscribe();
-    return () => { supabase.removeChannel(channel); };
+    const channel = supabase
+      .channel("fee-collections-channel")
+      .on("postgres_changes", { event: "*", schema: "public", table: "fee_collections" }, () => fetchFeeCollections())
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
   }, []);
 
-  const handleDelete = async (id: string) => {
-    if (confirm(`Are you sure you want to delete receipt ${id}?`)) {
-      try {
-        await supabase.from("fee_collections").delete().eq("id", id);
-      } catch (err) {
-        console.warn("Delete error:", err);
-      }
-      setCollections((prev) => prev.filter((fc) => fc.id !== id));
-    }
-  };
-
   const filtered = useMemo(() => {
-    return collections.filter(fc => {
+    return collections.filter((fc) => {
       const q = search.toLowerCase().trim();
       const matchesSearch =
         !q ||
         fc.studentName.toLowerCase().includes(q) ||
         fc.invoiceNo.toLowerCase().includes(q) ||
+        fc.receiptNo.toLowerCase().includes(q) ||
         fc.studentId.toLowerCase().includes(q) ||
         fc.course.toLowerCase().includes(q);
 
@@ -126,10 +156,10 @@ export default function FeeCollectionPage() {
 
   return (
     <div className="w-full bg-slate-50/40 relative font-sans min-h-screen">
-      <div className="p-4 md:p-6 flex flex-col space-y-4 w-full max-w-7xl mx-auto">
+      <div className="p-4 md:p-6 flex flex-col space-y-4 w-full max-w-7xl mx-auto text-left">
         
         {/* ── 1. Page Header (No background card) ───────────────────────── */}
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 py-1 text-left">
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 py-1">
           <div className="flex-1 min-w-0">
             <nav aria-label="Breadcrumb" className="flex items-center gap-1 mb-1.5 flex-wrap">
               <div className="flex items-center text-[10px] font-bold">
@@ -151,12 +181,12 @@ export default function FeeCollectionPage() {
 
         {/* ── 2. Total Collected KPI Card ────────────────────────────────── */}
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 flex-shrink-0">
-          <div className="bg-white border border-slate-200/60 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm transition-all duration-200 hover:border-emerald-300 hover:shadow-md">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100/60 flex-shrink-0">
+          <div className="bg-white border border-slate-300 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-none transition-all duration-200 hover:border-emerald-400">
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-200 flex-shrink-0">
               <CreditCard className="w-4.5 h-4.5" />
             </div>
             <div>
-              <span className="text-[22px] font-bold text-slate-800 block leading-tight">₹{totalCollected.toLocaleString()}</span>
+              <span className="text-[22px] font-bold text-slate-800 block leading-tight">₹{totalCollected.toLocaleString("en-IN")}</span>
               <span className="text-[12px] font-semibold text-slate-500 block">Total Collected</span>
             </div>
           </div>
@@ -196,7 +226,7 @@ export default function FeeCollectionPage() {
           </div>
         </div>
 
-        {/* ── 4. Fee Collection Table Card (Content-driven height) ───────── */}
+        {/* ── 4. Fee Collection Table Card ───────────────────────────────── */}
         <div className="bg-white border border-slate-200/80 rounded-2xl flex flex-col shadow-sm overflow-hidden h-auto">
           {loading ? (
             <div className="p-10 text-center text-xs text-slate-400 font-semibold">
@@ -211,7 +241,7 @@ export default function FeeCollectionPage() {
               <table className="w-full text-left border-collapse min-w-[850px]">
                 <thead>
                   <tr className="bg-[#F8FAFC] border-b border-slate-200/80 text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-                    <th className="py-3 px-4 rounded-tl-2xl">Student Name</th>
+                    <th className="py-3 px-4 rounded-tl-2xl">Receipt / Student</th>
                     <th className="py-3 px-4">Invoice No.</th>
                     <th className="py-3 px-4">Course</th>
                     <th className="py-3 px-4">Mode</th>
@@ -221,15 +251,21 @@ export default function FeeCollectionPage() {
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
                   {paginated.map((fc) => (
-                    <tr key={fc.id} className="hover:bg-[#F8FAFC] transition-colors duration-150">
+                    <tr
+                      key={fc.id}
+                      onClick={() => setSelectedReceipt(fc)}
+                      className="hover:bg-violet-50/40 cursor-pointer transition-colors duration-150"
+                    >
                       <td className="py-3 px-4">
                         <strong className="font-bold text-slate-800 leading-tight block">{fc.studentName}</strong>
-                        {fc.studentId && <span className="text-[10px] text-slate-400 font-medium block">{fc.studentId}</span>}
+                        <span className="text-[10px] text-slate-400 font-medium block">
+                          {fc.receiptNo} {fc.studentId !== "N/A" ? `• ${fc.studentId}` : ""}
+                        </span>
                       </td>
                       <td className="py-3 px-4 font-mono font-semibold text-[#613AF5]">{fc.invoiceNo}</td>
                       <td className="py-3 px-4 text-slate-600 font-medium">{fc.course}</td>
                       <td className="py-3 px-4 text-slate-600 font-medium">{fc.mode}</td>
-                      <td className="py-3 px-4 font-mono font-bold text-slate-900 text-right">₹{fc.amount.toLocaleString()}</td>
+                      <td className="py-3 px-4 font-mono font-bold text-slate-900 text-right">₹{fc.amount.toLocaleString("en-IN")}</td>
                       <td className="py-3 px-4 text-center">
                         <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${getStatusBadgeStyle(fc.status)}`}>
                           {fc.status}
@@ -276,6 +312,31 @@ export default function FeeCollectionPage() {
           )}
         </div>
       </div>
+
+      <DetailsModal
+        isOpen={!!selectedReceipt}
+        onClose={() => setSelectedReceipt(null)}
+        title="Fee Collection Details"
+        details={
+          selectedReceipt
+            ? [
+                { label: "Receipt No", value: selectedReceipt.receiptNo },
+                { label: "Student Name", value: selectedReceipt.studentName },
+                { label: "Student ID", value: selectedReceipt.studentId },
+                { label: "Course", value: selectedReceipt.course },
+                { label: "Batch", value: selectedReceipt.batch || "N/A" },
+                { label: "Invoice No", value: selectedReceipt.invoiceNo },
+                { label: "Payment Mode", value: selectedReceipt.mode },
+                { label: "Amount Paid", value: `₹${selectedReceipt.amount.toLocaleString("en-IN")}` },
+                { label: "Payment Date", value: selectedReceipt.date },
+                { label: "Payment Time", value: selectedReceipt.time || "N/A" },
+                { label: "Status", value: selectedReceipt.status },
+                { label: "Institute ID", value: selectedReceipt.institute_id || "N/A" }
+              ]
+            : []
+        }
+      />
     </div>
   );
 }
+

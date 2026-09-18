@@ -6,6 +6,7 @@ import Link from "next/link";
 import EduSelect from "@/components/ui/EduSelect";
 import { Search, Plus, ChevronRight, ChevronLeft, Trash2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { DetailsModal } from "@/components/ui/DetailsModal";
 
 interface PlacementRow {
   id: string;
@@ -16,6 +17,7 @@ interface PlacementRow {
   eligibleStudents: number;
   driveDate: string;
   status: "Active" | "Upcoming" | "Closed";
+  raw: any;
 }
 
 export default function PlacementPage() {
@@ -25,6 +27,7 @@ export default function PlacementPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All Status");
   const [currentPage, setCurrentPage] = useState(1);
+  const [selectedPlacement, setSelectedPlacement] = useState<PlacementRow | null>(null);
   const itemsPerPage = 10;
 
   const formatPackageDisplay = (pkgLpa: string, rawPkg?: string) => {
@@ -67,7 +70,8 @@ export default function PlacementPage() {
             packageLPA: formatPackageDisplay(p.package_lpa, p.package),
             eligibleStudents: p.eligible_students || 0,
             driveDate: p.drive_date || p.date || (p.created_at ? new Date(p.created_at).toLocaleDateString() : ""),
-            status: (p.status as PlacementRow["status"]) || "Active"
+            status: (p.status as PlacementRow["status"]) || "Active",
+            raw: p
           }))
         );
       } else {
@@ -239,7 +243,11 @@ export default function PlacementPage() {
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
                   {paginated.map((p) => (
-                    <tr key={p.id} className="hover:bg-[#F8FAFC] transition-colors duration-150">
+                    <tr
+                      key={p.id}
+                      onClick={() => setSelectedPlacement(p)}
+                      className="hover:bg-violet-50/40 cursor-pointer transition-colors duration-150"
+                    >
                       <td className="py-3 px-4 font-bold text-slate-800">{p.companyName}</td>
                       <td className="py-3 px-4 text-slate-600 font-semibold">{p.role}</td>
                       <td className="py-3 px-4 text-slate-600 font-medium">{p.location}</td>
@@ -250,7 +258,7 @@ export default function PlacementPage() {
                           {p.status}
                         </span>
                       </td>
-                      <td className="py-3 px-4 text-right">
+                      <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
                         <button
                           type="button"
                           onClick={() => handleDelete(p.id)}
@@ -301,6 +309,27 @@ export default function PlacementPage() {
           )}
         </div>
       </div>
+
+      <DetailsModal
+        isOpen={!!selectedPlacement}
+        onClose={() => setSelectedPlacement(null)}
+        title="Placement Details"
+        details={
+          selectedPlacement
+            ? [
+                { label: "Company Name", value: selectedPlacement.companyName },
+                { label: "Job Role", value: selectedPlacement.role },
+                { label: "Location", value: selectedPlacement.location },
+                { label: "Package", value: selectedPlacement.packageLPA },
+                { label: "Eligible Students", value: selectedPlacement.eligibleStudents },
+                { label: "Drive Date", value: selectedPlacement.driveDate },
+                { label: "Status", value: selectedPlacement.status },
+                { label: "Deadline", value: selectedPlacement.raw?.deadline ? new Date(selectedPlacement.raw.deadline).toLocaleDateString() : "N/A" },
+                { label: "Description", value: selectedPlacement.raw?.description || "N/A" }
+              ]
+            : []
+        }
+      />
     </div>
   );
 }
