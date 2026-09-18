@@ -30,6 +30,7 @@ import DetailsModal, { DetailField } from "@/components/ui/DetailsModal";
 export default function BranchManagerTrainersPage() {
   const [trainers, setTrainers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [queryError, setQueryError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
 
@@ -62,37 +63,45 @@ export default function BranchManagerTrainersPage() {
 
   const fetchTrainers = async () => {
     setLoading(true);
+    setQueryError(null);
     try {
       const { data: { user } } = await supabase.auth.getUser();
-      let userInstId: number | null = null;
-      let userBranchId: number | null = null;
+      let userInstId: number | string | null = null;
 
       if (user) {
-        const { data: profile } = await supabase.from("users").select("institute_id, branch_id").eq("id", user.id).single();
+        const { data: profile } = await supabase
+          .from("users")
+          .select("institute_id, branch_id")
+          .eq("id", user.id)
+          .maybeSingle();
+
         if (profile?.institute_id) userInstId = profile.institute_id;
-        if (profile?.branch_id) userBranchId = profile.branch_id;
       }
 
       let query = supabase
         .from("users")
         .select("*")
-        .eq("role", "Trainer")
+        .ilike("role", "%trainer%")
         .order("created_at", { ascending: false });
 
       if (userInstId) {
-        query = query.eq("institute_id", userInstId);
+        query = query.or(`institute_id.eq.${userInstId},institute_id.is.null`);
       }
 
       const { data, error } = await query;
-      if (error) console.warn("Supabase fetch notice for trainers:", error);
 
-      if (data) {
+      if (error) {
+        console.error("Supabase fetch error for trainers:", error);
+        setQueryError("Unable to load trainers. Please try again.");
+        setTrainers([]);
+      } else if (data) {
         setTrainers(data);
       } else {
         setTrainers([]);
       }
     } catch (err: any) {
-      console.warn("Fetch trainers exception:", err?.message || err);
+      console.error("Fetch trainers exception:", err?.message || err);
+      setQueryError("Unable to load trainers. Please try again.");
       setTrainers([]);
     } finally {
       setLoading(false);
@@ -103,12 +112,18 @@ export default function BranchManagerTrainersPage() {
     fetchTrainers();
     const channel = supabase
       .channel("bm-trainers-channel")
-      .on("postgres_changes", { event: "*", schema: "public", table: "users", filter: "role=eq.Trainer" }, () => fetchTrainers())
+      .on("postgres_changes", { event: "*", schema: "public", table: "users" }, () => fetchTrainers())
       .subscribe();
     return () => {
       supabase.removeChannel(channel);
     };
   }, []);
+
+  const handlePhoneChange = (val: string) => {
+    // Sanitize to exactly numeric digits only
+    const digitsOnly = val.replace(/\D/g, "").slice(0, 10);
+    setFormData((prev) => ({ ...prev, phone: digitsOnly }));
+  };
 
   const handleAddTrainerSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -120,6 +135,13 @@ export default function BranchManagerTrainersPage() {
       return;
     }
 
+    // Strict 10-Digit Phone Validation
+    const cleanPhone = formData.phone.replace(/\D/g, "");
+    if (!/^[0-9]{10}$/.test(cleanPhone)) {
+      setAddError("Phone number must be exactly 10 numeric digits.");
+      return;
+    }
+
     if (formData.password.length < 6) {
       setAddError("Password must be at least 6 characters long.");
       return;
@@ -128,11 +150,18 @@ export default function BranchManagerTrainersPage() {
     try {
       setAddLoading(true);
 
+      const { data: { session } } = await supabase.auth.getSession();
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (session?.access_token) {
+        headers["Authorization"] = `Bearer ${session.access_token}`;
+      }
+
       const res = await fetch("/api/branch-manager/create-user", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({
           ...formData,
+          phone: cleanPhone,
           role: "Trainer"
         })
       });
@@ -167,9 +196,15 @@ export default function BranchManagerTrainersPage() {
     }
 
     try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (session?.access_token) {
+        headers["Authorization"] = `Bearer ${session.access_token}`;
+      }
+
       const res = await fetch("/api/branch-manager/manage-user-status", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({ userId: trainer.id, action: "hold" })
       });
       const result = await res.json();
@@ -191,9 +226,15 @@ export default function BranchManagerTrainersPage() {
     }
 
     try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (session?.access_token) {
+        headers["Authorization"] = `Bearer ${session.access_token}`;
+      }
+
       const res = await fetch("/api/branch-manager/manage-user-status", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({ userId: trainer.id, action: "delete" })
       });
       const result = await res.json();
@@ -230,8 +271,8 @@ export default function BranchManagerTrainersPage() {
 
   const statsSummary = useMemo(() => {
     const total = filteredTrainers.length;
-    const active = filteredTrainers.filter((t) => t.status === "Active" || !t.status).length;
-    const inactive = filteredTrainers.filter((t) => t.status === "Inactive").length;
+    const active = filteredTrainers.filter((t) => t.status === "Active" || !t.status || t.status === "active").length;
+    const inactive = filteredTrainers.filter((t) => t.status === "Inactive" || t.status === "inactive" || t.status === "held").length;
     return { total, active, inactive };
   }, [filteredTrainers]);
 
@@ -250,13 +291,13 @@ export default function BranchManagerTrainersPage() {
       { label: "Department / Specialization", value: t.department || "General" },
       { label: "Role", value: t.role || "Trainer" },
       { label: "Status", value: t.status || "Active" },
-      { label: "Location / Address", value: t.campus || t.address },
+      { label: "Location / Address", value: t.campus || t.address || "N/A" },
       { label: "Joined Date", value: t.created_at ? new Date(t.created_at).toLocaleDateString() : undefined }
     ].filter(f => f.value !== undefined && f.value !== null && f.value !== "");
   };
 
   return (
-    <div className="w-full bg-slate-50/40 relative font-sans text-xs text-slate-800">
+    <div className="w-full bg-slate-50/40 relative font-sans text-xs text-slate-800 min-h-screen">
       <div className="p-4 md:p-6 flex flex-col space-y-4 w-full max-w-7xl mx-auto">
         
         {/* Header */}
@@ -297,7 +338,7 @@ export default function BranchManagerTrainersPage() {
 
         {/* KPI Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-shrink-0">
-          <div className="bg-white border border-slate-300 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm">
+          <div className="bg-white border border-slate-300 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-none">
             <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100 flex-shrink-0">
               <Users className="w-4.5 h-4.5" />
             </div>
@@ -307,7 +348,7 @@ export default function BranchManagerTrainersPage() {
             </div>
           </div>
 
-          <div className="bg-white border border-slate-300 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm">
+          <div className="bg-white border border-slate-300 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-none">
             <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100 flex-shrink-0">
               <UserCheck className="w-4.5 h-4.5" />
             </div>
@@ -317,7 +358,7 @@ export default function BranchManagerTrainersPage() {
             </div>
           </div>
 
-          <div className="bg-white border border-slate-300 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-sm">
+          <div className="bg-white border border-slate-300 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-none">
             <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100 flex-shrink-0">
               <PauseCircle className="w-4.5 h-4.5" />
             </div>
@@ -354,6 +395,11 @@ export default function BranchManagerTrainersPage() {
             <div className="p-10 text-center text-xs text-slate-400 font-semibold">
               Loading trainers from Supabase...
             </div>
+          ) : queryError ? (
+            <div className="p-10 text-center text-xs text-rose-500 font-semibold flex items-center justify-center gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-500" />
+              <span>{queryError}</span>
+            </div>
           ) : paginatedData.length === 0 ? (
             <div className="p-10 text-center text-xs text-slate-400 font-medium">
               No trainers found for your branch.
@@ -380,21 +426,14 @@ export default function BranchManagerTrainersPage() {
                       role="button"
                       aria-label={`View details for trainer ${t.name}`}
                       onClick={() => { setSelectedTrainer(t); setIsViewModalOpen(true); }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          setSelectedTrainer(t);
-                          setIsViewModalOpen(true);
-                        }
-                      }}
-                      className="hover:bg-slate-50 transition-colors duration-150 cursor-pointer focus:outline-none focus:bg-slate-50"
+                      className="hover:bg-violet-50/40 transition-colors duration-150 cursor-pointer focus:outline-none"
                     >
                       <td className="py-3 px-4 font-bold text-slate-800">{t.name || "Trainer"}</td>
                       <td className="py-3 px-4 font-mono font-medium text-slate-600">{t.email}</td>
                       <td className="py-3 px-4 font-semibold text-slate-700">{t.phone || "N/A"}</td>
                       <td className="py-3 px-4 font-medium text-slate-600">{t.department || "General"}</td>
                       <td className="py-3 px-4">
-                        <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${t.status === "Inactive" ? "bg-amber-50 text-amber-700 border-amber-200" : "bg-emerald-50 text-emerald-700 border-emerald-200"}`}>
+                        <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${t.status === "Inactive" || t.status === "inactive" || t.status === "held" ? "bg-amber-50 text-amber-700 border-amber-200" : "bg-emerald-50 text-emerald-700 border-emerald-200"}`}>
                           {t.status || "Active"}
                         </span>
                       </td>
@@ -409,20 +448,20 @@ export default function BranchManagerTrainersPage() {
                               e.stopPropagation();
                               setActiveActionsId(activeActionsId === t.id ? null : t.id);
                             }}
-                            className="p-1 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition"
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
                           >
                             <MoreVertical className="w-4 h-4" />
                           </button>
 
                           {activeActionsId === t.id && (
-                            <div className="absolute right-0 top-7 z-50 w-36 bg-white border border-slate-200 rounded-xl shadow-xl py-1 text-left text-xs font-semibold">
+                            <div className="absolute right-0 top-8 z-50 w-36 bg-white border border-slate-200 rounded-xl shadow-lg py-1 text-left text-xs font-semibold">
                               <button
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   handleHoldAccount(t);
                                 }}
-                                className="w-full flex items-center gap-2 px-3 py-2 text-amber-700 hover:bg-amber-50 transition"
+                                className="w-full flex items-center gap-2 px-3 py-2 text-amber-700 hover:bg-amber-50 transition-colors"
                               >
                                 <PauseCircle className="w-3.5 h-3.5 text-amber-600" />
                                 <span>Hold Account</span>
@@ -433,7 +472,7 @@ export default function BranchManagerTrainersPage() {
                                   e.stopPropagation();
                                   handleDeleteAccount(t);
                                 }}
-                                className="w-full flex items-center gap-2 px-3 py-2 text-rose-600 hover:bg-rose-50 transition border-t border-slate-100"
+                                className="w-full flex items-center gap-2 px-3 py-2 text-rose-600 hover:bg-rose-50 transition-colors border-t border-slate-100"
                               >
                                 <Trash2 className="w-3.5 h-3.5 text-rose-500" />
                                 <span>Delete Account</span>
@@ -546,10 +585,12 @@ export default function BranchManagerTrainersPage() {
                     <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="tel"
+                      inputMode="numeric"
+                      maxLength={10}
                       required
                       value={formData.phone}
-                      onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                      placeholder="+91 98765 43210"
+                      onChange={(e) => handlePhoneChange(e.target.value)}
+                      placeholder="10-digit number"
                       className="w-full bg-slate-50 border border-slate-200 rounded-lg pl-9 pr-3 py-2 text-xs font-medium focus:outline-none focus:border-indigo-500 focus:bg-white transition"
                     />
                   </div>

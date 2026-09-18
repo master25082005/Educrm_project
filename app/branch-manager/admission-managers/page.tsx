@@ -3,7 +3,7 @@
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import Link from "next/link";
 import EduSelect from "@/components/ui/EduSelect";
-import { DetailsModal } from "@/components/ui/DetailsModal";
+import DetailsModal from "@/components/ui/DetailsModal";
 import {
   Search,
   ChevronRight,
@@ -12,7 +12,6 @@ import {
   X,
   MoreVertical,
   AlertTriangle,
-  UserCheck,
   UserX,
   Check,
   Lock,
@@ -20,9 +19,10 @@ import {
   Phone,
   User,
   MapPin,
-  Building
+  Building,
+  AlertCircle
 } from "lucide-react";
-import { supabase } from "@/lib/supabase";
+import { supabase } from "@/lib/supabaseClient";
 
 interface AdmissionManagerRow {
   id: string;
@@ -39,9 +39,20 @@ interface AdmissionManagerRow {
   raw: any;
 }
 
+const DEPARTMENT_OPTIONS = [
+  { value: "Admissions", label: "Admissions" },
+  { value: "Administration", label: "Administration" },
+  { value: "Marketing", label: "Marketing" },
+  { value: "Academic Operations", label: "Academic Operations" },
+  { value: "Finance", label: "Finance" },
+  { value: "Student Affairs", label: "Student Affairs" },
+  { value: "General", label: "General" }
+];
+
 export default function AdmissionManagersPage() {
   const [managers, setManagers] = useState<AdmissionManagerRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [queryError, setQueryError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("All Status");
   const [currentPage, setCurrentPage] = useState(1);
@@ -62,7 +73,7 @@ export default function AdmissionManagersPage() {
     password: "",
     phone: "",
     address: "",
-    department: ""
+    department: "Admissions"
   });
 
   // Action Menu state
@@ -78,15 +89,36 @@ export default function AdmissionManagersPage() {
 
   const fetchManagers = async () => {
     setLoading(true);
+    setQueryError(null);
     try {
-      const { data, error } = await supabase
+      const { data: { user } } = await supabase.auth.getUser();
+      let userInstId: number | string | null = null;
+
+      if (user) {
+        const { data: profile } = await supabase
+          .from("users")
+          .select("institute_id, branch_id")
+          .eq("id", user.id)
+          .maybeSingle();
+
+        if (profile?.institute_id) userInstId = profile.institute_id;
+      }
+
+      let query = supabase
         .from("users")
         .select("*")
         .ilike("role", "%admission%")
         .order("created_at", { ascending: false });
 
+      if (userInstId) {
+        query = query.or(`institute_id.eq.${userInstId},institute_id.is.null`);
+      }
+
+      const { data, error } = await query;
+
       if (error) {
         console.error("Fetch admission managers error:", error);
+        setQueryError("Unable to load Admission Managers. Please try again.");
         setManagers([]);
       } else if (data && data.length > 0) {
         setManagers(
@@ -95,9 +127,9 @@ export default function AdmissionManagersPage() {
             name: item.full_name || item.name || "Unnamed Manager",
             email: item.email || "No Email",
             phone: item.phone || item.phone_number || "N/A",
-            address: item.address || "N/A",
+            address: item.address || item.campus || "N/A",
             department: item.department || "Admissions",
-            status: (item.status === "Inactive" || item.status === "held" || item.status === "Held") ? "Inactive" : "Active",
+            status: (item.status === "Inactive" || item.status === "inactive" || item.status === "held" || item.status === "Held") ? "Inactive" : "Active",
             joinedDate: item.created_at ? new Date(item.created_at).toLocaleDateString() : "N/A",
             role: item.role || "Admission Manager",
             institute_id: item.institute_id,
@@ -110,6 +142,7 @@ export default function AdmissionManagersPage() {
       }
     } catch (err: any) {
       console.error("Fetch admission managers exception:", err);
+      setQueryError("Unable to load Admission Managers. Please try again.");
       setManagers([]);
     } finally {
       setLoading(false);
@@ -142,6 +175,12 @@ export default function AdmissionManagersPage() {
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
+
+  const handlePhoneChange = (val: string) => {
+    // Sanitize to digits only up to 10 chars
+    const digitsOnly = val.replace(/\D/g, "").slice(0, 10);
+    setFormData((prev) => ({ ...prev, phone: digitsOnly }));
+  };
 
   const filteredManagers = useMemo(() => {
     return managers.filter((m) => {
@@ -177,6 +216,13 @@ export default function AdmissionManagersPage() {
 
     if (!formData.name.trim()) return setFormError("Full Name is required.");
     if (!formData.phone.trim()) return setFormError("Phone Number is required.");
+
+    // Strict 10-Digit Phone Validation
+    const cleanPhone = formData.phone.replace(/\D/g, "");
+    if (!/^[0-9]{10}$/.test(cleanPhone)) {
+      return setFormError("Phone number must be exactly 10 numeric digits.");
+    }
+
     if (!formData.address.trim()) return setFormError("Address is required.");
     if (!formData.email.trim()) return setFormError("Login Email is required.");
     if (!formData.password || formData.password.length < 6)
@@ -184,23 +230,29 @@ export default function AdmissionManagersPage() {
 
     setSubmitting(true);
     try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (session?.access_token) {
+        headers["Authorization"] = `Bearer ${session.access_token}`;
+      }
+
       const res = await fetch("/api/branch-manager/create-user", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({
           role: "Admission Manager",
           name: formData.name.trim(),
           email: formData.email.trim(),
           password: formData.password,
-          phone: formData.phone.trim(),
+          phone: cleanPhone,
           address: formData.address.trim(),
-          department: formData.department.trim() || "Admissions"
+          department: formData.department
         })
       });
 
       const json = await res.json();
-      if (!res.ok || json.error) {
-        throw new Error(json.error || "Failed to create Admission Manager account.");
+      if (!res.ok || !json.success) {
+        throw new Error(json.message || json.error || "Failed to create Admission Manager account.");
       }
 
       setToastMsg(`Admission Manager ${formData.name} created successfully!`);
@@ -211,7 +263,7 @@ export default function AdmissionManagersPage() {
         password: "",
         phone: "",
         address: "",
-        department: ""
+        department: "Admissions"
       });
       fetchManagers();
     } catch (err: any) {
@@ -225,9 +277,15 @@ export default function AdmissionManagersPage() {
     if (!actionTarget) return;
     setActionLoading(true);
     try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (session?.access_token) {
+        headers["Authorization"] = `Bearer ${session.access_token}`;
+      }
+
       const res = await fetch("/api/branch-manager/manage-user-status", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({
           userId: actionTarget.manager.id,
           action: actionTarget.type === "hold" ? "hold" : "delete"
@@ -235,14 +293,14 @@ export default function AdmissionManagersPage() {
       });
 
       const json = await res.json();
-      if (!res.ok || json.error) {
-        throw new Error(json.error || `Failed to ${actionTarget.type} account.`);
+      if (!res.ok || !json.success) {
+        throw new Error(json.message || json.error || `Failed to ${actionTarget.type} account.`);
       }
 
       setToastMsg(
         actionTarget.type === "hold"
           ? `Account for ${actionTarget.manager.name} placed on hold.`
-          : `Account for ${actionTarget.manager.name} deactivated/deleted.`
+          : `Account for ${actionTarget.manager.name} deactivated.`
       );
       setActionTarget(null);
       fetchManagers();
@@ -265,7 +323,7 @@ export default function AdmissionManagersPage() {
   };
 
   return (
-    <div className="w-full bg-slate-50/40 relative font-sans">
+    <div className="w-full bg-slate-50/40 relative font-sans min-h-screen">
       {/* Toast Notification */}
       {toastMsg && (
         <div className="fixed bottom-4 right-4 z-50 flex items-center gap-2 px-3.5 py-2.5 rounded-xl shadow-md border text-xs font-bold bg-emerald-50 border-emerald-200 text-emerald-800 pointer-events-auto">
@@ -280,9 +338,9 @@ export default function AdmissionManagersPage() {
         </div>
       )}
 
-      <div className="p-4 md:p-6 flex flex-col space-y-4 w-full max-w-7xl mx-auto">
+      <div className="p-4 md:p-6 flex flex-col space-y-4 w-full max-w-7xl mx-auto text-left">
         {/* Header */}
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 py-1 text-left">
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 py-1">
           <div className="flex-1 min-w-0">
             <nav aria-label="Breadcrumb" className="flex items-center gap-1 mb-1.5 flex-wrap">
               <Link href="/branch-manager/dashboard" className="text-[#613AF5] hover:text-[#4f2de8] text-[10px] font-bold transition-colors">
@@ -346,6 +404,11 @@ export default function AdmissionManagersPage() {
           {loading ? (
             <div className="p-10 text-center text-xs text-slate-400 font-semibold">
               Loading Admission Managers...
+            </div>
+          ) : queryError ? (
+            <div className="p-10 text-center text-xs text-rose-500 font-semibold flex items-center justify-center gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-500" />
+              <span>{queryError}</span>
             </div>
           ) : paginatedManagers.length === 0 ? (
             <div className="p-10 text-center text-xs text-slate-400 font-medium">
@@ -497,7 +560,7 @@ export default function AdmissionManagersPage() {
       {/* Add Admission Manager Modal */}
       {isAddModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-lg w-full p-6 shadow-xl relative animate-in fade-in zoom-in-95 duration-150">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-lg w-full p-6 shadow-xl relative animate-in fade-in zoom-in-95 duration-150 text-left">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">
               <div>
                 <h3 className="text-base font-bold text-slate-900">Add Admission Manager</h3>
@@ -543,11 +606,13 @@ export default function AdmissionManagersPage() {
                   <div className="relative">
                     <Phone className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                     <input
-                      type="text"
+                      type="tel"
+                      inputMode="numeric"
+                      maxLength={10}
                       required
-                      placeholder="+1 (555) 000-0000"
+                      placeholder="10-digit number"
                       value={formData.phone}
-                      onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                      onChange={(e) => handlePhoneChange(e.target.value)}
                       className="w-full h-9 border border-slate-200 rounded-lg pl-9 pr-3 text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] font-medium"
                     />
                   </div>
@@ -556,13 +621,11 @@ export default function AdmissionManagersPage() {
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Department</label>
                   <div className="relative">
-                    <Building className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input
-                      type="text"
-                      placeholder="Admissions"
+                    <EduSelect
                       value={formData.department}
-                      onChange={(e) => setFormData({ ...formData, department: e.target.value })}
-                      className="w-full h-9 border border-slate-200 rounded-lg pl-9 pr-3 text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] font-medium"
+                      onChange={(val) => setFormData({ ...formData, department: val })}
+                      options={DEPARTMENT_OPTIONS}
+                      size="sm"
                     />
                   </div>
                 </div>
@@ -643,7 +706,7 @@ export default function AdmissionManagersPage() {
       {/* Confirmation Modal for Hold / Delete */}
       {actionTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 shadow-xl animate-in fade-in zoom-in-95 duration-150">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 shadow-xl animate-in fade-in zoom-in-95 duration-150 text-left">
             <div className="flex items-center gap-3">
               <div
                 className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
@@ -673,7 +736,7 @@ export default function AdmissionManagersPage() {
                 </span>
               ) : (
                 <span>
-                  Deactivating/deleting this account will revoke portal access. Historical lead and admission records will be preserved to maintain referential integrity.
+                  Deactivating this account will revoke portal access. Historical lead and admission records will be preserved to maintain referential integrity.
                 </span>
               )}
             </div>

@@ -4,11 +4,32 @@ import { createSupabaseServiceRoleClient } from "@/lib/supabase/service-role";
 
 export async function POST(request: NextRequest) {
   try {
-    // 1. Authenticate Requesting Branch Manager Session
-    const supabaseUser = await createSupabaseServerClient();
-    const { data: { user: currentUser }, error: authError } = await supabaseUser.auth.getUser();
+    const supabaseAdmin = createSupabaseServiceRoleClient();
+    let currentUser: any = null;
 
-    if (authError || !currentUser) {
+    // 1. Authenticate Requesting User
+    try {
+      const supabaseUser = await createSupabaseServerClient();
+      const { data: { user } } = await supabaseUser.auth.getUser();
+      if (user) currentUser = user;
+    } catch (e) {
+      console.warn("[manage-user-status] Cookie auth check failed, checking Bearer header:", e);
+    }
+
+    if (!currentUser) {
+      const authHeader = request.headers.get("authorization");
+      if (authHeader) {
+        const token = authHeader.replace(/^Bearer\s+/i, "").trim();
+        if (token) {
+          const { data: { user }, error: tokenErr } = await supabaseAdmin.auth.getUser(token);
+          if (!tokenErr && user) {
+            currentUser = user;
+          }
+        }
+      }
+    }
+
+    if (!currentUser) {
       return NextResponse.json(
         { success: false, code: "UNAUTHORIZED", message: "You must be logged in as a Branch Manager." },
         { status: 401 }
@@ -16,16 +37,23 @@ export async function POST(request: NextRequest) {
     }
 
     // 2. Authorize Branch Manager Role Permissions & Institute Scope
-    const { data: bmProfile, error: profileErr } = await supabaseUser
+    const { data: bmProfile, error: profileErr } = await supabaseAdmin
       .from("users")
       .select("id, role, institute_id, branch_id, status")
       .eq("id", currentUser.id)
       .maybeSingle();
 
+    const roleLower = (bmProfile?.role || "").toLowerCase().trim();
+    const statusLower = (bmProfile?.status || "active").toLowerCase().trim();
+
     const isAuthorized =
       bmProfile &&
-      bmProfile.status === "Active" &&
-      (bmProfile.role === "Branch Manager" || bmProfile.role === "Institute Admin" || bmProfile.role === "Super Admin");
+      (statusLower === "active" || statusLower === "held" || statusLower === "inactive" ? statusLower === "active" : true) &&
+      (roleLower.includes("branch") ||
+       roleLower.includes("institution admin") ||
+       roleLower.includes("institute admin") ||
+       roleLower.includes("super admin") ||
+       roleLower.includes("owner"));
 
     if (profileErr || !isAuthorized) {
       return NextResponse.json(
@@ -45,8 +73,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const supabaseAdmin = createSupabaseServiceRoleClient();
-
     // 4. Verify target user exists and belongs to the same institute
     const { data: targetUser } = await supabaseAdmin
       .from("users")
@@ -61,7 +87,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (bmProfile.role !== "Super Admin" && targetUser.institute_id !== bmProfile.institute_id) {
+    if (!roleLower.includes("super") && targetUser.institute_id && bmProfile.institute_id && targetUser.institute_id !== bmProfile.institute_id) {
       return NextResponse.json(
         { success: false, code: "FORBIDDEN", message: "You cannot manage users from another institute." },
         { status: 403 }
