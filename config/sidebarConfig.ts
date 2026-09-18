@@ -52,6 +52,7 @@ export const sidebarConfig: Record<string, SidebarItem[]> = {
     { label: "Fee Collection", href: "/institution-admin/fee-collection", icon: "Wallet", section: "FINANCE" },
     { label: "Invoices", href: "/institution-admin/invoices", icon: "Receipt", section: "FINANCE" },
     { label: "Expenses", href: "/institution-admin/expenses", icon: "TrendingDown", section: "FINANCE" },
+    { label: "Accountants", href: "/institution-admin/accountants", icon: "Users", section: "FINANCE" },
     { label: "Internships", href: "/institution-admin/internships", icon: "Briefcase", section: "CAREER SERVICES" },
     { label: "Placements", href: "/institution-admin/placements", icon: "Building2", section: "CAREER SERVICES" },
     { label: "Messages", href: "/institution-admin/messages", icon: "MessageCircle", section: "COMMUNICATION" },

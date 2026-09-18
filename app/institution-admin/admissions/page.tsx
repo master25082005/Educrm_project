@@ -1,11 +1,9 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import Link from "next/link";
 import {
   Search,
   Download,
-  Plus,
   UserPlus,
   Users,
   XCircle,
@@ -154,13 +152,6 @@ export default function AdmissionsPage() {
             <Download className="w-3.5 h-3.5 text-slate-600" />
             <span>Export</span>
           </button>
-          <Link
-            href="/institution-admin/admissions/add"
-            className="flex items-center gap-1.5 bg-indigo-600 text-white px-3.5 py-2 rounded-lg font-bold hover:bg-indigo-700 transition"
-          >
-            <Plus className="w-4 h-4" />
-            <span>New Admission</span>
-          </Link>
         </div>
       </div>
 

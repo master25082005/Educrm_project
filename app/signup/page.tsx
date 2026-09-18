@@ -53,14 +53,6 @@ const ROLE_OPTIONS: RoleOption[] = [
     desc: "Manage leads, telecallers & student onboarding"
   },
   {
-    id: "Accountant",
-    label: "Accountant",
-    targetPath: "/accountant/dashboard",
-    icon: DollarSign,
-    color: "from-emerald-600 to-green-700",
-    desc: "Manage fee collection, invoices & financial logs"
-  },
-  {
     id: "Super Admin",
     label: "Super Admin",
     targetPath: "/super-admin/dashboard",
@@ -102,8 +94,15 @@ export default function SignUpPage() {
     const cleanPhone = phone.trim();
     const dbRole = normalizeRoleForDb(selectedRole);
 
-    if (dbRole === "Institute Owner" || dbRole === "Institute Admin" || dbRole === "Branch Manager" || dbRole === "Telecaller" || dbRole === "Student") {
-      setError(`${selectedRole} accounts cannot be registered publicly. Branch Manager creation is managed strictly by your Institution Admin during branch creation.`);
+    if (
+      dbRole === "Institute Owner" ||
+      dbRole === "Institute Admin" ||
+      dbRole === "Branch Manager" ||
+      dbRole === "Telecaller" ||
+      dbRole === "Student" ||
+      dbRole === "Accountant"
+    ) {
+      setError(`${selectedRole} accounts cannot be registered publicly. Accountant creation is managed strictly by your Institution Admin.`);
       return;
     }
 

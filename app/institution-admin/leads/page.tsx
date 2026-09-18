@@ -164,13 +164,6 @@ export default function LeadsPage() {
             <FiDownload className="w-3.5 h-3.5 text-slate-600" />
             <span>Export</span>
           </button>
-          <Link
-            href="/institution-admin/leads/add"
-            className="flex items-center gap-1.5 bg-indigo-600 text-white px-3 py-2 rounded-lg font-bold hover:bg-indigo-700 transition"
-          >
-            <FiPlus className="w-4 h-4" />
-            <span>Add Lead</span>
-          </Link>
         </div>
       </div>
 
