@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useMemo, useEffect, useCallback } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import PageHeader from "@/components/ui/PageHeader";
 import { useSearchParams } from "next/navigation";
@@ -520,6 +521,58 @@ function LeadsContent() {
     setToast({ id: Date.now(), message, type });
   };
   const [activeDropdownId, setActiveDropdownId] = useState<number | null>(null);
+  const [dropdownCoords, setDropdownCoords] = useState<{ top: number; left: number; openUpward: boolean } | null>(null);
+  const [mounted, setMounted] = useState(false);
+  const [deleteConfirmLead, setDeleteConfirmLead] = useState<Lead | null>(null);
+  const [isDeletingLead, setIsDeletingLead] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  const handleToggleActions = (e: React.MouseEvent<HTMLButtonElement>, lead: Lead) => {
+    e.stopPropagation();
+    if (activeDropdownId === lead.id) {
+      setActiveDropdownId(null);
+      setDropdownCoords(null);
+    } else {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const popoverHeight = 260;
+      const popoverWidth = 190;
+      const spaceBelow = window.innerHeight - rect.bottom - 12;
+      const spaceAbove = rect.top - 12;
+      const openUpward = spaceBelow < popoverHeight && spaceAbove > spaceBelow;
+      const top = openUpward ? rect.top - popoverHeight - 6 : rect.bottom + 6;
+      let left = rect.right - popoverWidth;
+      if (left < 12) left = 12;
+      if (left + popoverWidth > window.innerWidth - 12) left = window.innerWidth - popoverWidth - 12;
+      setDropdownCoords({ top, left, openUpward });
+      setActiveDropdownId(lead.id);
+    }
+  };
+
+  const confirmDeleteLead = async () => {
+    if (!deleteConfirmLead) return;
+    setIsDeletingLead(true);
+    try {
+      const { error: err } = await supabase
+        .from("leads")
+        .delete()
+        .eq("id", deleteConfirmLead.id);
+      if (err) {
+        addToast(`Error deleting lead: ${err.message}`, "warning");
+        return;
+      }
+      setLeads((prev) => prev.filter((item) => item.id !== deleteConfirmLead.id));
+      addToast(`Lead "${deleteConfirmLead.name}" deleted successfully.`, "info");
+      setDeleteConfirmLead(null);
+    } catch (err: any) {
+      console.error("Delete exception:", err);
+      addToast("Failed to delete lead.", "warning");
+    } finally {
+      setIsDeletingLead(false);
+    }
+  };
 
   React.useEffect(() => {
     if (toast) {
@@ -2580,99 +2633,13 @@ const handleAssignCounsellor = async (leadId: number, counsellorName: string) =>
                           <span className="text-slate-500 font-medium">{lead.created}</span>
                         </td>
                         <td className="py-4 px-5 text-center relative" onClick={(e) => e.stopPropagation()}>
-                          <div className="flex items-center justify-center gap-1.5">
+                          <div className="flex items-center justify-center">
                             <button 
-                              onClick={() => setActiveDropdownId(activeDropdownId === lead.id ? null : lead.id)}
-                              className="p-1.5 border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-500 hover:text-slate-700 cursor-pointer shadow-xs bg-white"
+                              onClick={(e) => handleToggleActions(e, lead)}
+                              className={`p-1.5 border rounded-lg hover:bg-slate-50 text-slate-500 hover:text-slate-700 cursor-pointer shadow-xs bg-white transition-all active:scale-95 ${activeDropdownId === lead.id ? "border-[#613AF5] text-[#613AF5] bg-violet-50/50" : "border-slate-200"}`}
                             >
                               <MoreVertical className="w-4 h-4" />
                             </button>
-
-                            {activeDropdownId === lead.id && (
-                              <>
-                                <div className="fixed inset-0 z-10" onClick={() => setActiveDropdownId(null)}></div>
-                                <div className="absolute right-3 top-10 bg-white border border-slate-150 rounded-xl shadow-lg p-1.5 z-20 w-48 text-left space-y-0.5 animate-in fade-in slide-in-from-top-2 duration-150">
-                                  <button 
-                                    onClick={() => {
-                                      handleshowcard(lead.id);
-                                      setActiveDropdownId(null);
-                                    }}
-                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
-                                  >
-                                    <Eye className="w-4 h-4 text-slate-400" /> View Lead
-                                  </button>
-                                  <button 
-                                    onClick={() => {
-                                      handleEditLead(lead.id);
-                                      setActiveDropdownId(null);
-                                    }}
-                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
-                                  >
-                                    <Pencil className="w-4 h-4 text-slate-400" /> Edit Lead
-                                  </button>
-                                  <button 
-                                    onClick={() => {
-                                      setAssignLeadItem(lead);
-                                      setSelectedTelecallerId(lead.assigned_telecaller_id || "");
-                                      setIsAssignModalOpen(true);
-                                      setActiveDropdownId(null);
-                                    }}
-                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
-                                  >
-                                    <Users className="w-4 h-4 text-slate-400" /> Assign Telecaller
-                                  </button>
-                                  <button 
-                                    onClick={() => {
-                                      setFollowUpLeadItem(lead);
-                                      setFollowUpAssignedTo(lead.assigned_telecaller_id || "");
-                                      setFollowUpType("Call");
-                                      setFollowUpDate("");
-                                      setFollowUpTime("");
-                                      setFollowUpRemarks("");
-                                      setIsFollowUpModalOpen(true);
-                                      setActiveDropdownId(null);
-                                    }}
-                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
-                                  >
-                                    <Calendar className="w-4 h-4 text-slate-400" /> Create Follow Up
-                                  </button>
-                                  <div className="h-px bg-slate-100 my-1"></div>
-                                  <button 
-                                    onClick={() => {
-                                      handleConvertToStudent(lead);
-                                      setActiveDropdownId(null);
-                                    }}
-                                    disabled={lead.status === "Converted"}
-                                    className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg font-semibold text-[12px] transition-colors ${
-                                      lead.status === "Converted"
-                                        ? "text-slate-400 bg-slate-50 cursor-not-allowed"
-                                        : "text-emerald-700 hover:bg-emerald-50 cursor-pointer"
-                                    }`}
-                                  >
-                                    <UserCheck className="w-4 h-4 text-emerald-600" />
-                                    {lead.status === "Converted" ? "Converted Student" : "Convert to Student"}
-                                  </button>
-                                  <button 
-                                    onClick={() => {
-                                      handleDownloadPDF(lead);
-                                      setActiveDropdownId(null);
-                                    }}
-                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
-                                  >
-                                    <FileText className="w-4 h-4 text-slate-400" /> Download PDF
-                                  </button>
-                                  <button 
-                                    onClick={() => {
-                                      handleDeleteLead(lead.id, lead.status, lead.source);
-                                      setActiveDropdownId(null);
-                                    }}
-                                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
-                                  >
-                                    <Trash2 className="w-4 h-4 text-rose-500" /> Delete
-                                  </button>
-                                </div>
-                              </>
-                            )}
                           </div>
                         </td>
                       </tr>
@@ -3693,6 +3660,157 @@ const handleAssignCounsellor = async (leadId: number, counsellorName: string) =>
         fields={leadFields}
         onImport={handleImportLeads}
       />
+
+      {/* Action Menu Portal */}
+      {activeDropdownId && dropdownCoords && mounted && typeof document !== "undefined" && createPortal(
+        <>
+          <div
+            className="fixed inset-0 z-[9998] bg-transparent"
+            onClick={() => {
+              setActiveDropdownId(null);
+              setDropdownCoords(null);
+            }}
+          />
+          <div
+            style={{ top: dropdownCoords.top, left: dropdownCoords.left }}
+            className="fixed z-[9999] bg-white border border-slate-150 rounded-xl shadow-xl p-1.5 w-48 text-left space-y-0.5 animate-in fade-in zoom-in-95 duration-100"
+          >
+            {(() => {
+              const lead = leads.find((l) => l.id === activeDropdownId);
+              if (!lead) return null;
+              return (
+                <>
+                  <button 
+                    onClick={() => {
+                      handleshowcard(lead.id);
+                      setActiveDropdownId(null);
+                      setDropdownCoords(null);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+                  >
+                    <Eye className="w-4 h-4 text-slate-400" /> View Lead
+                  </button>
+                  <button 
+                    onClick={() => {
+                      handleEditLead(lead.id);
+                      setActiveDropdownId(null);
+                      setDropdownCoords(null);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+                  >
+                    <Pencil className="w-4 h-4 text-slate-400" /> Edit Lead
+                  </button>
+                  <button 
+                    onClick={() => {
+                      setAssignLeadItem(lead);
+                      setSelectedTelecallerId(lead.assigned_telecaller_id || "");
+                      setIsAssignModalOpen(true);
+                      setActiveDropdownId(null);
+                      setDropdownCoords(null);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+                  >
+                    <Users className="w-4 h-4 text-slate-400" /> Assign Telecaller
+                  </button>
+                  <button 
+                    onClick={() => {
+                      setFollowUpLeadItem(lead);
+                      setFollowUpAssignedTo(lead.assigned_telecaller_id || "");
+                      setFollowUpType("Call");
+                      setFollowUpDate("");
+                      setFollowUpTime("");
+                      setFollowUpRemarks("");
+                      setIsFollowUpModalOpen(true);
+                      setActiveDropdownId(null);
+                      setDropdownCoords(null);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+                  >
+                    <Calendar className="w-4 h-4 text-slate-400" /> Create Follow Up
+                  </button>
+                  <div className="h-px bg-slate-100 my-1"></div>
+                  <button 
+                    onClick={() => {
+                      handleConvertToStudent(lead);
+                      setActiveDropdownId(null);
+                      setDropdownCoords(null);
+                    }}
+                    disabled={lead.status === "Converted"}
+                    className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg font-semibold text-[12px] transition-colors ${
+                      lead.status === "Converted"
+                        ? "text-slate-400 bg-slate-50 cursor-not-allowed"
+                        : "text-emerald-700 hover:bg-emerald-50 cursor-pointer"
+                    }`}
+                  >
+                    <UserCheck className="w-4 h-4 text-emerald-600" />
+                    {lead.status === "Converted" ? "Converted Student" : "Convert to Student"}
+                  </button>
+                  <button 
+                    onClick={() => {
+                      handleDownloadPDF(lead);
+                      setActiveDropdownId(null);
+                      setDropdownCoords(null);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+                  >
+                    <FileText className="w-4 h-4 text-slate-400" /> Download PDF
+                  </button>
+                  <button 
+                    onClick={() => {
+                      setActiveDropdownId(null);
+                      setDropdownCoords(null);
+                      setDeleteConfirmLead(lead);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+                  >
+                    <Trash2 className="w-4 h-4 text-rose-500" /> Delete
+                  </button>
+                </>
+              );
+            })()}
+          </div>
+        </>,
+        document.body
+      )}
+
+      {/* Delete Confirmation Modal Portal */}
+      {deleteConfirmLead && mounted && typeof document !== "undefined" && createPortal(
+        <div className="fixed inset-0 bg-slate-900/40 z-[9999] flex items-center justify-center p-4 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-white border border-slate-200/90 rounded-2xl w-full max-w-md shadow-2xl p-6 text-left space-y-4 animate-in zoom-in-95 duration-150">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-600 flex-shrink-0">
+                <Trash2 className="w-5 h-5 text-rose-600" />
+              </div>
+              <div>
+                <h3 className="text-[16px] font-bold text-slate-800">Delete Lead</h3>
+                <p className="text-[12px] text-slate-500 font-semibold mt-0.5">Are you sure you want to delete this lead?</p>
+              </div>
+            </div>
+            <p className="text-[13px] text-slate-600 font-medium">
+              This will permanently remove the lead for <strong className="text-slate-800">{deleteConfirmLead.name}</strong> ({deleteConfirmLead.course}). This action cannot be undone.
+            </p>
+            <div className="flex justify-end gap-2.5 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                disabled={isDeletingLead}
+                onClick={() => setDeleteConfirmLead(null)}
+                className="h-10 px-4 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold rounded-xl text-[13px] cursor-pointer transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isDeletingLead}
+                onClick={confirmDeleteLead}
+                className="h-10 px-5 bg-rose-600 hover:bg-rose-700 text-white font-semibold rounded-xl text-[13px] shadow-sm cursor-pointer transition-all disabled:opacity-50 flex items-center gap-2"
+              >
+                {isDeletingLead ? "Deleting..." : "Delete"}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
 
     </div>
   );

@@ -453,48 +453,19 @@ export default function FollowUpsPage() {
 
   useEffect(() => {
     setIsMounted(true);
-
-    // Read initial date range from sessionStorage
-    const readDateRange = () => {
-      try {
-        const f = sessionStorage.getItem("role_layout_start_date");
-        const t = sessionStorage.getItem("role_layout_end_date");
-        if (f && t && f !== "" && t !== "") {
-          const fromStr = f.includes("T") ? f.split("T")[0] : f;
-          const toStr = t.includes("T") ? t.split("T")[0] : t;
-          return { from: fromStr, to: toStr };
-        }
-      } catch {}
-      return undefined;
-    };
-    const initialRange = readDateRange();
-    setDateRange(initialRange);
-    loadFollowUps(initialRange);
-
-    // Poll sessionStorage for date range changes every 2s
-    const drInterval = setInterval(() => {
-      const newRange = readDateRange();
-      setDateRange(prev => {
-        if (JSON.stringify(prev) !== JSON.stringify(newRange)) {
-          loadFollowUps(newRange);
-          return newRange;
-        }
-        return prev;
-      });
-    }, 2000);
+    loadFollowUps();
 
     // Realtime subscriptions
     const channel = supabase
       .channel("realtime-admission-followups")
-      .on("postgres_changes", { event: "*", schema: "public", table: "follow_ups" }, () => loadFollowUps(readDateRange()))
-      .on("postgres_changes", { event: "*", schema: "public", table: "leads" }, () => loadFollowUps(readDateRange()))
+      .on("postgres_changes", { event: "*", schema: "public", table: "follow_ups" }, () => loadFollowUps())
+      .on("postgres_changes", { event: "*", schema: "public", table: "leads" }, () => loadFollowUps())
       .subscribe();
 
     return () => {
       supabase.removeChannel(channel);
-      clearInterval(drInterval);
     };
-  }, []);
+  }, [loadFollowUps]);
 
   useEffect(() => {
     if (toast) {

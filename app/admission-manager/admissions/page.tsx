@@ -265,6 +265,8 @@ export default function AdmissionsPage() {
   const [tempDateFilter, setTempDateFilter] = useState("All");
 
   const [showFilterPanel, setShowFilterPanel] = useState(false);
+  const [deleteConfirmStudent, setDeleteConfirmStudent] = useState<Student | null>(null);
+  const [isDeletingAdmission, setIsDeletingAdmission] = useState(false);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -497,19 +499,32 @@ export default function AdmissionsPage() {
 
   // ── Delete ─────────────────────────────────────────────────────────────────
 
-  const handleDeleteAdmission = async (id: number) => {
-    const s = students.find((s) => s.id === id);
-    if (!s) return;
-    try {
-      const { error } = await supabase.from("students").delete().eq("id", id);
-      if (error) throw error;
-      setStudents((prev) => prev.filter((st) => st.id !== id));
-      addToast(`Removed admission record for ${s.name}`, "warning");
-    } catch (err: any) {
-      addToast(`Error deleting admission: ${err.message}`, "warning");
-    }
+  const handleDeleteAdmission = (student: Student) => {
+    setDeleteConfirmStudent(student);
     setActiveActionsId(null);
     setDropdownCoords(null);
+  };
+
+  const confirmDeleteAdmission = async () => {
+    if (!deleteConfirmStudent) return;
+    setIsDeletingAdmission(true);
+    try {
+      const { error } = await supabase
+        .from("admissions")
+        .delete()
+        .eq("id", deleteConfirmStudent.id);
+
+      if (error) throw error;
+
+      setStudents((prev) => prev.filter((s) => s.id !== deleteConfirmStudent.id));
+      addToast(`Admission record for "${deleteConfirmStudent.name}" deleted successfully.`, "success");
+      setDeleteConfirmStudent(null);
+    } catch (err: any) {
+      console.error("Error deleting admission:", err);
+      addToast("Failed to delete admission record. Please try again.", "warning");
+    } finally {
+      setIsDeletingAdmission(false);
+    }
   };
 
   // ── Open Edit Modal ────────────────────────────────────────────────────────
@@ -1741,7 +1756,7 @@ export default function AdmissionsPage() {
                     <Key className="w-4 h-4 text-violet-500" /><span>Setup Login</span>
                   </button>
                   <div className="border-t border-slate-100 my-1" />
-                  <button onClick={() => handleDeleteAdmission(student.id)}
+                  <button onClick={() => handleDeleteAdmission(student)}
                     className="w-full flex items-center gap-2 px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors">
                     <Trash2 className="w-4 h-4 text-rose-500" /><span>Delete Record</span>
                   </button>
@@ -1750,6 +1765,44 @@ export default function AdmissionsPage() {
             })()}
           </div>
         </>,
+        document.body
+      )}
+
+      {deleteConfirmStudent && mounted && typeof document !== "undefined" && createPortal(
+        <div className="fixed inset-0 bg-slate-900/40 z-[9999] flex items-center justify-center p-4 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-white border border-slate-200/90 rounded-2xl w-full max-w-md shadow-2xl p-6 text-left space-y-4 animate-in zoom-in-95 duration-150">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-600 flex-shrink-0">
+                <Trash2 className="w-5 h-5 text-rose-600" />
+              </div>
+              <div>
+                <h3 className="text-[16px] font-bold text-slate-800">Delete Admission Record</h3>
+                <p className="text-[12px] text-slate-500 font-semibold mt-0.5">Are you sure you want to delete this record?</p>
+              </div>
+            </div>
+            <p className="text-[13px] text-slate-600 font-medium">
+              This will permanently remove the admission record for <strong className="text-slate-800">{deleteConfirmStudent.name}</strong> ({deleteConfirmStudent.course}). This action cannot be undone.
+            </p>
+            <div className="flex justify-end gap-2.5 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                disabled={isDeletingAdmission}
+                onClick={() => setDeleteConfirmStudent(null)}
+                className="h-10 px-4 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold rounded-xl text-[13px] cursor-pointer transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isDeletingAdmission}
+                onClick={confirmDeleteAdmission}
+                className="h-10 px-5 bg-rose-600 hover:bg-rose-700 text-white font-semibold rounded-xl text-[13px] shadow-sm cursor-pointer transition-all disabled:opacity-50 flex items-center gap-2"
+              >
+                {isDeletingAdmission ? "Deleting..." : "Delete"}
+              </button>
+            </div>
+          </div>
+        </div>,
         document.body
       )}
     </div>

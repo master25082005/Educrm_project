@@ -1,6 +1,7 @@
 "use server";
 
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createSupabaseServiceRoleClient } from "@/lib/supabase/service-role";
 import { getAdmissionManagerOrThrow } from "@/lib/auth/admissionManagerAuth";
 
 export async function getAdmissionManagerTelecallers(dateRange?: { from: string; to: string }) {
@@ -481,7 +482,11 @@ export async function getAdmissionManagerFollowUps(filters?: {
       query = query.eq("status", filters.status);
     }
     if (filters?.channel && filters.channel !== "All") {
-      query = query.eq("type", filters.channel);
+      if (filters.channel === "Phone Call" || filters.channel === "Call") {
+        query = query.or("type.eq.Phone Call,type.eq.Call");
+      } else {
+        query = query.eq("type", filters.channel);
+      }
     }
     if (filters?.telecallerId && filters.telecallerId !== "All") {
       query = query.eq("assigned_to", filters.telecallerId);
@@ -528,19 +533,23 @@ export async function getAdmissionManagerFollowUps(filters?: {
           effectiveStatus = "Upcoming";
         }
       }
+
+      const rawType = fu.type || "Call";
+      const normalizedType = (rawType === "Call" || rawType === "Phone Call") ? "Phone Call" : rawType;
+
       return {
         id: String(fu.id),
         lead_id: fu.lead_id,
         assigned_to: fu.assigned_to,
         telecallerName: tcMap.get(fu.assigned_to) || (fu.assigned_to ? "Assigned Telecaller" : "Unassigned"),
-        leadName: leadObj?.name || "Student Lead",
+        leadName: leadObj?.name || (fu.remarks ? fu.remarks.slice(0, 30) : "General Follow-up"),
         leadPhone: leadObj?.phone || "-",
         leadEmail: leadObj?.email || "-",
         leadCourse: leadObj?.course || "-",
         leadSource: leadObj?.source || "-",
         leadStatus: leadObj?.status || "-",
         status: effectiveStatus,
-        type: fu.type || "Phone Call",
+        type: normalizedType,
         scheduled_at: fu.scheduled_at,
         scheduledDate: schedDate
           ? schedDate.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
@@ -1281,5 +1290,257 @@ function daysInRange(start: Date, end: Date): Date[] {
     cur.setDate(cur.getDate() + 1);
   }
   return days;
+}
+
+export async function getNextTelecallerEmployeeId(): Promise<{ success: boolean; employeeId: string }> {
+  try {
+    const supabase = await createSupabaseServerClient();
+    await getAdmissionManagerOrThrow(supabase);
+
+    const year = new Date().getFullYear();
+    const prefix = `TEL-${year}-`;
+
+    const { data: telecallerData } = await supabase
+      .from("telecallers")
+      .select("employee_id")
+      .ilike("employee_id", `${prefix}%`);
+
+    let maxNum = 0;
+    if (telecallerData && telecallerData.length > 0) {
+      telecallerData.forEach((row: any) => {
+        if (row.employee_id && row.employee_id.startsWith(prefix)) {
+          const numPart = parseInt(row.employee_id.replace(prefix, ""), 10);
+          if (!isNaN(numPart) && numPart > maxNum) {
+            maxNum = numPart;
+          }
+        }
+      });
+    }
+
+    const nextId = `${prefix}${String(maxNum + 1).padStart(4, "0")}`;
+    return { success: true, employeeId: nextId };
+  } catch (err: any) {
+    const year = new Date().getFullYear();
+    return { success: true, employeeId: `TEL-${year}-0001` };
+  }
+}
+
+export async function createAdmissionManagerTelecaller(payload: {
+  name: string;
+  phone: string;
+  phoneCode?: string;
+  email?: string;
+  loginEmail: string;
+  password: string;
+  dob?: string;
+  gender?: string;
+  address?: string;
+  employeeId?: string;
+  doj: string;
+  monthlyCallTarget?: string | number;
+  monthlyConnectTarget?: string | number;
+  monthlyLeadTarget?: string | number;
+  conversionTarget?: string | number;
+  avatar?: string;
+  status?: string;
+}): Promise<{ success: boolean; error?: string; data?: any }> {
+  try {
+    const supabaseUser = await createSupabaseServerClient();
+    const currentManager = await getAdmissionManagerOrThrow(supabaseUser);
+
+    const {
+      name,
+      phone,
+      phoneCode = "+91",
+      email,
+      loginEmail,
+      password,
+      dob,
+      gender,
+      address,
+      doj,
+      monthlyCallTarget,
+      monthlyConnectTarget,
+      monthlyLeadTarget,
+      conversionTarget,
+      avatar,
+      status = "Active"
+    } = payload;
+
+    // Validate clean phone (10 digits)
+    const cleanPhone = phone.replace(/\D/g, "");
+    if (!cleanPhone || cleanPhone.length !== 10 || !/^\d{10}$/.test(cleanPhone)) {
+      return { success: false, error: "Phone number must be exactly 10 digits." };
+    }
+
+    if (!name || !name.trim()) {
+      return { success: false, error: "Full Name is required." };
+    }
+
+    if (!loginEmail || !loginEmail.trim()) {
+      return { success: false, error: "Login Email is required." };
+    }
+    const cleanLoginEmail = loginEmail.trim().toLowerCase();
+
+    if (!password || password.trim().length < 6) {
+      return { success: false, error: "Password must be at least 6 characters long." };
+    }
+
+    if (!doj) {
+      return { success: false, error: "Date of Joining is required." };
+    }
+
+    const supabaseAdmin = createSupabaseServiceRoleClient();
+
+    // Auto-generate employee ID if not present or check collision
+    const year = new Date().getFullYear();
+    const prefix = `TEL-${year}-`;
+    let finalEmpId = payload.employeeId;
+
+    if (!finalEmpId || !finalEmpId.startsWith(prefix)) {
+      const { data: existingTCs } = await supabaseAdmin
+        .from("telecallers")
+        .select("employee_id")
+        .ilike("employee_id", `${prefix}%`);
+
+      let maxNum = 0;
+      (existingTCs || []).forEach((row: any) => {
+        if (row.employee_id && row.employee_id.startsWith(prefix)) {
+          const numPart = parseInt(row.employee_id.replace(prefix, ""), 10);
+          if (!isNaN(numPart) && numPart > maxNum) {
+            maxNum = numPart;
+          }
+        }
+      });
+      finalEmpId = `${prefix}${String(maxNum + 1).padStart(4, "0")}`;
+    }
+
+    // 1. Check if user already exists in public.users
+    const { data: existingProfile } = await supabaseAdmin
+      .from("users")
+      .select("id")
+      .eq("email", cleanLoginEmail)
+      .maybeSingle();
+
+    if (existingProfile) {
+      return { success: false, error: "A user with this login email already exists." };
+    }
+
+    // 2. Check or create Supabase Auth User
+    const { data: listData } = await supabaseAdmin.auth.admin.listUsers();
+    const existingAuthUser = listData?.users?.find((u) => u.email?.toLowerCase() === cleanLoginEmail);
+
+    let authUserId = "";
+    let isNewAuthUser = false;
+
+    if (existingAuthUser) {
+      authUserId = existingAuthUser.id;
+    } else {
+      const { data: newAuthData, error: createAuthError } = await supabaseAdmin.auth.admin.createUser({
+        email: cleanLoginEmail,
+        password: password.trim(),
+        email_confirm: true,
+        user_metadata: {
+          name: name.trim(),
+          role: "Telecaller"
+        }
+      });
+
+      if (createAuthError) {
+        return { success: false, error: `Failed to create auth account: ${createAuthError.message}` };
+      }
+      authUserId = newAuthData.user.id;
+      isNewAuthUser = true;
+    }
+
+    // 3. Insert into public.users
+    const { error: insertUserError } = await supabaseAdmin
+      .from("users")
+      .insert({
+        id: authUserId,
+        name: name.trim(),
+        email: cleanLoginEmail,
+        phone: cleanPhone,
+        role: "Telecaller",
+        status: status || "Active",
+        department: "Admissions",
+        last_login: "Never Logged In",
+        avatar: avatar || "",
+        date_of_joining: doj,
+        created_by_id: currentManager.id,
+        institute_id: (currentManager as any).institute_id || null
+      });
+
+    if (insertUserError) {
+      console.error("[createAdmissionManagerTelecaller] Insert users error:", insertUserError);
+      if (isNewAuthUser && authUserId) {
+        await supabaseAdmin.auth.admin.deleteUser(authUserId);
+      }
+      return { success: false, error: `Failed to create telecaller user profile: ${insertUserError.message}` };
+    }
+
+    // 4. Calculate targets and rates
+    const callTargetNum = Number(monthlyCallTarget) || 0;
+    const connectTargetNum = Number(monthlyConnectTarget) || 0;
+    const leadTargetNum = Number(monthlyLeadTarget) || 0;
+    const conversionTargetNum = Number(conversionTarget) || 0;
+
+    const calculatedConnectRate = callTargetNum > 0 
+      ? Math.max(0, Math.min(100, Math.round((connectTargetNum / callTargetNum) * 100))) 
+      : 0;
+    const calculatedConversionRate = Math.max(0, Math.min(100, conversionTargetNum));
+
+    const formattedFullPhone = `${phoneCode} ${cleanPhone}`;
+
+    // 5. Insert into public.telecallers
+    const { data: newTcRecord, error: insertTcError } = await supabaseAdmin
+      .from("telecallers")
+      .insert({
+        name: name.trim(),
+        phone: formattedFullPhone,
+        email: cleanLoginEmail,
+        avatar: avatar || `PWD:${password.trim()}`,
+        zone: "North Zone",
+        team: "Team A",
+        calls_this_week: Math.round(callTargetNum / 4) || 0,
+        connected_calls: Math.round(connectTargetNum / 4) || 0,
+        connected_rate: calculatedConnectRate,
+        leads: Math.round(leadTargetNum / 4) || 0,
+        conversion_rate: calculatedConversionRate,
+        status: status || "Active",
+        dob: dob || null,
+        gender: gender || null,
+        address: address || null,
+        doj: doj || null,
+        employee_id: finalEmpId,
+        designation: "Telecaller"
+      })
+      .select()
+      .single();
+
+    if (insertTcError) {
+      console.error("[createAdmissionManagerTelecaller] Insert telecallers error:", insertTcError);
+      // Clean up users record and auth
+      await supabaseAdmin.from("users").delete().eq("id", authUserId);
+      if (isNewAuthUser && authUserId) {
+        await supabaseAdmin.auth.admin.deleteUser(authUserId);
+      }
+      return { success: false, error: `Failed to persist telecaller metadata: ${insertTcError.message}` };
+    }
+
+    return {
+      success: true,
+      data: {
+        id: newTcRecord.id,
+        userId: authUserId,
+        employeeId: finalEmpId,
+        name: name.trim(),
+        email: cleanLoginEmail
+      }
+    };
+  } catch (err: any) {
+    console.error("[createAdmissionManagerTelecaller] Critical error:", err);
+    return { success: false, error: err.message || "An unexpected error occurred while creating the telecaller." };
+  }
 }
 

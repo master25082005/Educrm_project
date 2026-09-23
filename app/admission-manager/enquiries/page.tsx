@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import PageHeader from "@/components/ui/PageHeader";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
@@ -555,6 +556,53 @@ function EnquiriesContent() {
 
   // Active Dropdown state
   const [activeDropdownId, setActiveDropdownId] = useState<string | null>(null);
+  const [dropdownCoords, setDropdownCoords] = useState<{ top: number; left: number; openUpward: boolean } | null>(null);
+  const [deleteConfirmEnquiry, setDeleteConfirmEnquiry] = useState<Enquiry | null>(null);
+  const [isDeletingEnquiry, setIsDeletingEnquiry] = useState(false);
+
+  const handleToggleActions = (e: React.MouseEvent<HTMLButtonElement>, item: Enquiry) => {
+    e.stopPropagation();
+    if (activeDropdownId === item.id) {
+      setActiveDropdownId(null);
+      setDropdownCoords(null);
+    } else {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const popoverHeight = 190;
+      const popoverWidth = 176;
+      const spaceBelow = window.innerHeight - rect.bottom - 12;
+      const spaceAbove = rect.top - 12;
+      const openUpward = spaceBelow < popoverHeight && spaceAbove > spaceBelow;
+      const top = openUpward ? rect.top - popoverHeight - 6 : rect.bottom + 6;
+      let left = rect.right - popoverWidth;
+      if (left < 12) left = 12;
+      if (left + popoverWidth > window.innerWidth - 12) left = window.innerWidth - popoverWidth - 12;
+      setDropdownCoords({ top, left, openUpward });
+      setActiveDropdownId(item.id);
+    }
+  };
+
+  const confirmDeleteEnquiry = async () => {
+    if (!deleteConfirmEnquiry) return;
+    setIsDeletingEnquiry(true);
+    try {
+      const { error: err } = await supabase
+        .from("enquiries")
+        .delete()
+        .eq("id", deleteConfirmEnquiry.id);
+      if (err) {
+        addToast(`Error deleting enquiry: ${err.message}`, "warning");
+      } else {
+        setEnquiries((prev) => prev.filter((e) => e.id !== deleteConfirmEnquiry.id));
+        addToast(`Deleted enquiry for ${deleteConfirmEnquiry.name || deleteConfirmEnquiry.id}`, "success");
+        setDeleteConfirmEnquiry(null);
+      }
+    } catch (err: any) {
+      console.error("Delete exception:", err);
+      addToast("Failed to delete enquiry.", "warning");
+    } finally {
+      setIsDeletingEnquiry(false);
+    }
+  };
 
   // Toast State
   const [toast, setToast] = useState<{ id: number; message: string; type: string } | null>(null);
@@ -1250,82 +1298,13 @@ function EnquiriesContent() {
                             </span>
                           </td>
                           <td className="py-4 px-5 text-center relative" onClick={(e) => e.stopPropagation()}>
-                            <div className="flex items-center justify-center gap-1.5">
+                            <div className="flex items-center justify-center">
                               <button 
-                                onClick={() => setActiveDropdownId(activeDropdownId === item.id ? null : item.id)}
-                                className="p-1.5 border border-slate-200 rounded-lg hover:bg-slate-50 text-slate-500 hover:text-slate-700 cursor-pointer shadow-xs bg-white"
+                                onClick={(e) => handleToggleActions(e, item)}
+                                className={`p-1.5 border rounded-lg hover:bg-slate-50 text-slate-500 hover:text-slate-700 cursor-pointer shadow-xs bg-white transition-all active:scale-95 ${activeDropdownId === item.id ? "border-[#613AF5] text-[#613AF5] bg-violet-50/50" : "border-slate-200"}`}
                               >
                                 <MoreVertical className="w-4 h-4" />
                               </button>
-
-                              {activeDropdownId === item.id && (
-                                <>
-                                  <div className="fixed inset-0 z-10" onClick={() => setActiveDropdownId(null)}></div>
-                                  <div className="absolute right-3 top-10 bg-white border border-slate-150 rounded-xl shadow-lg p-1.5 z-20 w-44 text-left space-y-0.5 animate-in fade-in slide-in-from-top-2 duration-150">
-                                    <button 
-                                      onClick={() => {
-                                        handleConvertEnquiryToLead(item);
-                                        setActiveDropdownId(null);
-                                      }}
-                                      disabled={item.status === "Converted"}
-                                      className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg font-semibold text-[12px] transition-colors ${
-                                        item.status === "Converted"
-                                          ? "text-slate-400 bg-slate-50 cursor-not-allowed"
-                                          : "text-blue-700 hover:bg-blue-50 cursor-pointer"
-                                      }`}
-                                    >
-                                      <UserCheck className="w-4 h-4 text-blue-600" />
-                                      {item.status === "Converted" ? "Converted Lead" : "Convert to Lead"}
-                                    </button>
-                                    <button 
-                                      onClick={() => {
-                                        setViewPopupItem(item);
-                                        setActiveDropdownId(null);
-                                      }}
-                                      className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
-                                    >
-                                      <Eye className="w-4 h-4 text-slate-400" /> View Details
-                                    </button>
-                                    <button 
-                                      onClick={() => {
-                                        setEditPopupItem({ ...item });
-                                        setActiveDropdownId(null);
-                                      }}
-                                      className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
-                                    >
-                                      <Pencil className="w-4 h-4 text-slate-400" /> Edit Info
-                                    </button>
-                                    <button 
-                                      onClick={(e) => {
-                                        handleDownloadPDF(item, e);
-                                        setActiveDropdownId(null);
-                                      }}
-                                      disabled={exportingPdfId !== null}
-                                      className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors disabled:opacity-50"
-                                    >
-                                      <FileText className="w-4 h-4 text-slate-400" /> {exportingPdfId === item.id ? "Downloading..." : "Download PDF"}
-                                    </button>
-                                    <button 
-                                      onClick={async () => {
-                                        const { error: err } = await supabase
-                                          .from("enquiries")
-                                          .delete()
-                                          .eq("id", item.id);
-                                        if (err) {
-                                          addToast(`Error deleting enquiry: ${err.message}`, "warning");
-                                        } else {
-                                          setEnquiries((prev) => prev.filter((e) => e.id !== item.id));
-                                          addToast(`Deleted enquiry ${item.id}`, "success");
-                                        }
-                                        setActiveDropdownId(null);
-                                      }}
-                                      className="w-full flex items-center gap-2 px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
-                                    >
-                                      <Trash2 className="w-4 h-4 text-rose-500" /> Delete
-                                    </button>
-                                  </div>
-                                </>
-                              )}
                             </div>
                           </td>
                         </tr>
@@ -2840,6 +2819,129 @@ function EnquiriesContent() {
         fields={enquiryFields}
         onImport={handleImportEnquiries}
       />
+
+      {/* Action Menu Portal */}
+      {activeDropdownId && dropdownCoords && isMounted && typeof document !== "undefined" && createPortal(
+        <>
+          <div
+            className="fixed inset-0 z-[9998] bg-transparent"
+            onClick={() => {
+              setActiveDropdownId(null);
+              setDropdownCoords(null);
+            }}
+          />
+          <div
+            style={{ top: dropdownCoords.top, left: dropdownCoords.left }}
+            className="fixed z-[9999] bg-white border border-slate-150 rounded-xl shadow-xl p-1.5 w-44 text-left space-y-0.5 animate-in fade-in zoom-in-95 duration-100"
+          >
+            {(() => {
+              const item = enquiries.find((e) => e.id === activeDropdownId);
+              if (!item) return null;
+              return (
+                <>
+                  <button 
+                    onClick={() => {
+                      handleConvertEnquiryToLead(item);
+                      setActiveDropdownId(null);
+                      setDropdownCoords(null);
+                    }}
+                    disabled={item.status === "Converted"}
+                    className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg font-semibold text-[12px] transition-colors ${
+                      item.status === "Converted"
+                        ? "text-slate-400 bg-slate-50 cursor-not-allowed"
+                        : "text-blue-700 hover:bg-blue-50 cursor-pointer"
+                    }`}
+                  >
+                    <UserCheck className="w-4 h-4 text-blue-600" />
+                    {item.status === "Converted" ? "Converted Lead" : "Convert to Lead"}
+                  </button>
+                  <button 
+                    onClick={() => {
+                      setViewPopupItem(item);
+                      setActiveDropdownId(null);
+                      setDropdownCoords(null);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+                  >
+                    <Eye className="w-4 h-4 text-slate-400" /> View Details
+                  </button>
+                  <button 
+                    onClick={() => {
+                      setEditPopupItem({ ...item });
+                      setActiveDropdownId(null);
+                      setDropdownCoords(null);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+                  >
+                    <Pencil className="w-4 h-4 text-slate-400" /> Edit Info
+                  </button>
+                  <button 
+                    onClick={(e) => {
+                      handleDownloadPDF(item, e);
+                      setActiveDropdownId(null);
+                      setDropdownCoords(null);
+                    }}
+                    disabled={exportingPdfId !== null}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors disabled:opacity-50"
+                  >
+                    <FileText className="w-4 h-4 text-slate-400" /> {exportingPdfId === item.id ? "Downloading..." : "Download PDF"}
+                  </button>
+                  <button 
+                    onClick={() => {
+                      setActiveDropdownId(null);
+                      setDropdownCoords(null);
+                      setDeleteConfirmEnquiry(item);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
+                  >
+                    <Trash2 className="w-4 h-4 text-rose-500" /> Delete
+                  </button>
+                </>
+              );
+            })()}
+          </div>
+        </>,
+        document.body
+      )}
+
+      {/* Delete Confirmation Modal Portal */}
+      {deleteConfirmEnquiry && isMounted && typeof document !== "undefined" && createPortal(
+        <div className="fixed inset-0 bg-slate-900/40 z-[9999] flex items-center justify-center p-4 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-white border border-slate-200/90 rounded-2xl w-full max-w-md shadow-2xl p-6 text-left space-y-4 animate-in zoom-in-95 duration-150">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-600 flex-shrink-0">
+                <Trash2 className="w-5 h-5 text-rose-600" />
+              </div>
+              <div>
+                <h3 className="text-[16px] font-bold text-slate-800">Delete Enquiry</h3>
+                <p className="text-[12px] text-slate-500 font-semibold mt-0.5">Are you sure you want to delete this enquiry?</p>
+              </div>
+            </div>
+            <p className="text-[13px] text-slate-600 font-medium">
+              This will permanently remove the enquiry for <strong className="text-slate-800">{deleteConfirmEnquiry.name}</strong> ({deleteConfirmEnquiry.course}). This action cannot be undone.
+            </p>
+            <div className="flex justify-end gap-2.5 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                disabled={isDeletingEnquiry}
+                onClick={() => setDeleteConfirmEnquiry(null)}
+                className="h-10 px-4 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold rounded-xl text-[13px] cursor-pointer transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isDeletingEnquiry}
+                onClick={confirmDeleteEnquiry}
+                className="h-10 px-5 bg-rose-600 hover:bg-rose-700 text-white font-semibold rounded-xl text-[13px] shadow-sm cursor-pointer transition-all disabled:opacity-50 flex items-center gap-2"
+              >
+                {isDeletingEnquiry ? "Deleting..." : "Delete"}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
 
     </div>
   );

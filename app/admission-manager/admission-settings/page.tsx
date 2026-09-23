@@ -1,5 +1,5 @@
-"use client";
-import DashboardPage from '../dashboard/page';
-export default function Page() {
-  return <DashboardPage defaultTab="admission-settings" />;
+import { redirect } from "next/navigation";
+
+export default function AdmissionSettingsPage() {
+  redirect("/admission-manager/dashboard");
 }

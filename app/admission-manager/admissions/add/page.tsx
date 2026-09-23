@@ -5,25 +5,13 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { cn } from "@/lib/utils/cn";
 import {
-  ArrowLeft,
-  ChevronRight,
-  Phone,
-  Clock,
-  ClipboardList,
   Check,
-  HelpCircle,
-  ExternalLink,
   Eye,
   EyeOff,
   Upload,
-  UserCheck,
-  Users,
-  X,
-  Key,
 } from "lucide-react";
 
 import { supabase } from "@/lib/supabaseClient";
-import { createClient } from "@supabase/supabase-js";
 import EduSelect from "@/components/ui/EduSelect";
 import { createStudentAdmissionAction } from "./actions";
 
@@ -32,19 +20,6 @@ interface Toast {
   message: string;
   type: "success" | "info" | "warning";
 }
-
-const avatarsSeed = [
-  "https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=100&h=100&q=80",
-  "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=100&h=100&q=80",
-  "https://images.unsplash.com/photo-1438761681033-6461ffad8d80?auto=format&fit=crop&w=100&h=100&q=80",
-  "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=100&h=100&q=80",
-  "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=100&h=100&q=80",
-  "https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?auto=format&fit=crop&w=100&h=100&q=80",
-  "https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=100&h=100&q=80",
-  "https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&w=100&h=100&q=80",
-  "https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=100&h=100&q=80",
-  "https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=100&h=100&q=80",
-];
 
 const indiaStatesList = [
   "Andaman and Nicobar Islands",
@@ -150,7 +125,7 @@ export default function AddAdmissionPage() {
   const [batchesList, setBatchesList] = useState<string[]>([]);
   const [trainersList, setTrainersList] = useState<string[]>([]);
 
-  // Form State
+  // Step 1: Personal Information State
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [phoneCode, setPhoneCode] = useState("+91");
@@ -164,25 +139,20 @@ export default function AddAdmissionPage() {
   const [state, setState] = useState("");
   const [country, setCountry] = useState("");
   const [address, setAddress] = useState("");
-
-  const [course, setCourse] = useState("");
-  const [batch, setBatch] = useState("");
-  const [assignedTrainer, setAssignedTrainer] = useState("");
-  const [status, setStatus] = useState<"Active" | "Inactive">("Active");
-  const [studentId, setStudentId] = useState("");
-  const [feesProgress, setFeesProgress] = useState("Fully Paid ($3,500)");
-
-  const [referralSource, setReferralSource] = useState("Website");
-  const [contactTime, setContactTime] = useState("Anytime");
-  const [followUpDate, setFollowUpDate] = useState("");
-  const [notes, setNotes] = useState("");
-
-  // New Profile Image & Password States
-  const [profileImagePreview, setProfileImagePreview] = useState<string | null>(null);
-  const [profileImage, setProfileImage] = useState<File | null>(null);
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [profileImagePreview, setProfileImagePreview] = useState<string | null>(null);
+  const [profileImage, setProfileImage] = useState<File | null>(null);
+
+  // Step 2: Admission Details State
+  const [course, setCourse] = useState("");
+  const [batch, setBatch] = useState("");
+  const [assignedTrainer, setAssignedTrainer] = useState("");
+  const [feesProgress, setFeesProgress] = useState("Fully Paid ($3,500)");
+  const [studentId, setStudentId] = useState("");
+  const [admissionDate, setAdmissionDate] = useState("");
+
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
 
   const nameRef = useRef<HTMLInputElement>(null);
@@ -197,10 +167,8 @@ export default function AddAdmissionPage() {
   const genderRef = useRef<HTMLDivElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
   const confirmPasswordRef = useRef<HTMLInputElement>(null);
-  const admissionDateRef = useRef<HTMLInputElement>(null);
-  const notesRef = useRef<HTMLTextAreaElement>(null);
   const addressRef = useRef<HTMLTextAreaElement>(null);
-
+  const admissionDateRef = useRef<HTMLInputElement>(null);
 
   const getLocalTodayString = () => {
     const todayObj = new Date();
@@ -225,7 +193,6 @@ export default function AddAdmissionPage() {
     return dateStr;
   };
 
-
   useEffect(() => {
     // Generate an automatic student ID placeholder
     setStudentId(`ENR-2026-${Math.floor(1000 + Math.random() * 9000)}`);
@@ -235,7 +202,7 @@ export default function AddAdmissionPage() {
     const fetchSettingsAndTrainers = async () => {
       try {
         // Fetch courses and batches settings
-        const { data, error } = await supabase
+        const { data } = await supabase
           .from("admission_settings")
           .select("courses, batches")
           .eq("id", 1)
@@ -371,84 +338,15 @@ export default function AddAdmissionPage() {
   };
 
   const validateStep2Silent = () => {
-    if (!course || !batch || !assignedTrainer || !feesProgress) return false;
-    return true;
-  };
-
-  const validateStep3Silent = () => {
-    if (!followUpDate) return false;
-    const dateVal = new Date(followUpDate);
-    if (isNaN(dateVal.getTime()) || followUpDate > localTodayStr) return false;
-    if (notes && notes.length > 200) return false;
+    if (!course || !batch || !assignedTrainer || !feesProgress || !admissionDate) return false;
+    const dateVal = new Date(admissionDate);
+    if (isNaN(dateVal.getTime()) || admissionDate > localTodayStr) return false;
     return true;
   };
 
   const validatePersonalInfo = () => {
     if (duplicateErrors.phone || duplicateErrors.email) return false;
     return validateStep1();
-  };
-
-  const validateAdmissionDetails = () => {
-    return validateStep2();
-  };
-
-  const validateAdditionalInfo = () => {
-    const errors: Record<string, string> = {};
-
-    // 1. Admission Date
-    if (!followUpDate) {
-      errors.admissionDate = "Admission date is required.";
-    } else {
-      const dateVal = new Date(followUpDate);
-      if (isNaN(dateVal.getTime())) {
-        errors.admissionDate = "Enter a valid admission date.";
-      } else {
-        if (followUpDate > localTodayStr) {
-          errors.admissionDate = "Admission date cannot be in the future.";
-        }
-      }
-    }
-
-    // 2. Remarks / Notes
-    if (notes && notes.length > 200) {
-      errors.notes = "Notes cannot exceed 200 characters.";
-    }
-
-    setFormErrors(errors);
-
-    if (Object.keys(errors).length > 0) {
-      addToast("Please correct the errors in the form.", "warning");
-
-      setTimeout(() => {
-        if (errors.admissionDate) {
-          admissionDateRef.current?.focus();
-          admissionDateRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-        } else if (errors.notes) {
-          notesRef.current?.focus();
-          notesRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-        }
-      }, 100);
-
-      return false;
-    }
-
-    return true;
-  };
-
-  const validateAllSteps = () => {
-    if (!validatePersonalInfo()) {
-      setFormStep(1);
-      return false;
-    }
-    if (!validateAdmissionDetails()) {
-      setFormStep(2);
-      return false;
-    }
-    if (!validateAdditionalInfo()) {
-      setFormStep(3);
-      return false;
-    }
-    return true;
   };
 
   const validateStep1 = () => {
@@ -586,19 +484,55 @@ export default function AddAdmissionPage() {
     return true;
   };
 
-
+  const validateAdmissionDetails = () => {
+    return validateStep2();
+  };
 
   const validateStep2 = () => {
+    const errors: Record<string, string> = {};
+
     if (!course) {
-      addToast("Course Enrolled In is required.", "warning");
-      return false;
+      errors.course = "Course Enrolled In is required.";
     }
     if (!batch) {
-      addToast("Batch Allocated is required.", "warning");
-      return false;
+      errors.batch = "Batch Allocated is required.";
     }
     if (!assignedTrainer) {
-      addToast("Assigned Trainer is required.", "warning");
+      errors.assignedTrainer = "Assigned Trainer is required.";
+    }
+    if (!admissionDate) {
+      errors.admissionDate = "Admission date is required.";
+    } else {
+      const dateVal = new Date(admissionDate);
+      if (isNaN(dateVal.getTime())) {
+        errors.admissionDate = "Enter a valid admission date.";
+      } else if (admissionDate > localTodayStr) {
+        errors.admissionDate = "Admission date cannot be in the future.";
+      }
+    }
+
+    setFormErrors(errors);
+
+    if (Object.keys(errors).length > 0) {
+      addToast("Please fill all required admission details.", "warning");
+      if (errors.admissionDate) {
+        setTimeout(() => {
+          admissionDateRef.current?.focus();
+          admissionDateRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+        }, 100);
+      }
+      return false;
+    }
+    return true;
+  };
+
+  const validateAllSteps = () => {
+    if (!validatePersonalInfo()) {
+      setFormStep(1);
+      return false;
+    }
+    if (!validateAdmissionDetails()) {
+      setFormStep(2);
       return false;
     }
     return true;
@@ -665,10 +599,7 @@ export default function AddAdmissionPage() {
         country: country,
         address: address,
         feesProgress: feesProgress,
-        referralSource: referralSource,
-        contactTime: contactTime,
-        admissionDate: followUpDate,
-        notes: notes,
+        admissionDate: admissionDate,
         avatarUrl: uploadedAvatarUrl,
       });
 
@@ -731,7 +662,7 @@ export default function AddAdmissionPage() {
             </div>
             <h1 className="text-[20px] font-bold text-slate-800 leading-none mt-1 text-left">Add New Admission</h1>
             <p className="text-[12px] text-slate-400 font-semibold mt-1 tracking-wide text-left">
-              {formStep === 4
+              {formStep === 3
                 ? "Review the student admission details before saving."
                 : "Fill in the details below to create a new student admission profile."}
             </p>
@@ -743,8 +674,7 @@ export default function AddAdmissionPage() {
           {[
             { num: 1, label: "Personal Info", isCompleted: completedSteps[1] && validateStep1Silent() },
             { num: 2, label: "Admission Details", isCompleted: completedSteps[2] && validateStep2Silent() },
-            { num: 3, label: "Additional Info", isCompleted: completedSteps[3] && validateStep3Silent() },
-            { num: 4, label: "Preview", isCompleted: false }
+            { num: 3, label: "Preview", isCompleted: false }
           ].map((s, idx, arr) => {
             const isCompleted = s.isCompleted;
             return (
@@ -1164,10 +1094,8 @@ export default function AddAdmissionPage() {
                 </div>
               </div>
 
-
               <div className="flex flex-col gap-1.5">
                 <label className="text-[13px] font-semibold text-slate-700">Address <span className="text-rose-500">*</span></label>
-
                 <textarea
                   ref={addressRef}
                   placeholder="Enter full address"
@@ -1273,7 +1201,7 @@ export default function AddAdmissionPage() {
               <div className="flex justify-end gap-3 pt-5 border-t border-slate-100 mt-6">
                 <Link
                   href="/admission-manager/admissions"
-                  className="h-10 px-5 border border-slate-200 bg-white hover:bg-slate-55 text-slate-700 font-semibold rounded-xl text-[13px] shadow-xs cursor-pointer transition-all active:scale-95 flex items-center justify-center"
+                  className="h-10 px-5 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold rounded-xl text-[13px] shadow-xs cursor-pointer transition-all active:scale-95 flex items-center justify-center"
                 >
                   Cancel
                 </Link>
@@ -1299,7 +1227,6 @@ export default function AddAdmissionPage() {
                 >
                   Next
                 </button>
-
               </div>
             </div>
           )}
@@ -1309,7 +1236,7 @@ export default function AddAdmissionPage() {
             <div className="space-y-6 text-left">
               <div>
                 <h3 className="text-[16px] font-bold text-slate-800">2. Admission Details</h3>
-                <p className="text-[12px] text-slate-500 mt-1 font-semibold">Assign course options, batches allocated, and select instructor status.</p>
+                <p className="text-[12px] text-slate-500 mt-1 font-semibold">Assign course options, batches allocated, admission date, and instructor status.</p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
@@ -1319,7 +1246,13 @@ export default function AddAdmissionPage() {
                     placeholder="Select course"
                     value={course}
                     options={coursesList.map((c) => ({ value: c, label: c }))}
-                    onChange={(val) => setCourse(val)}
+                    onChange={(val) => {
+                      setCourse(val);
+                      if (formErrors.course) {
+                        setFormErrors(prev => { const copy = { ...prev }; delete copy.course; return copy; });
+                      }
+                    }}
+                    error={formErrors.course}
                   />
                 </div>
 
@@ -1329,7 +1262,13 @@ export default function AddAdmissionPage() {
                     placeholder="Select batch"
                     value={batch}
                     options={batchesList.map((b) => ({ value: b, label: b }))}
-                    onChange={(val) => setBatch(val)}
+                    onChange={(val) => {
+                      setBatch(val);
+                      if (formErrors.batch) {
+                        setFormErrors(prev => { const copy = { ...prev }; delete copy.batch; return copy; });
+                      }
+                    }}
+                    error={formErrors.batch}
                   />
                 </div>
 
@@ -1339,22 +1278,82 @@ export default function AddAdmissionPage() {
                     placeholder="Select trainer"
                     value={assignedTrainer}
                     options={trainersList.map((t) => ({ value: t, label: t }))}
-                    onChange={(val) => setAssignedTrainer(val)}
+                    onChange={(val) => {
+                      setAssignedTrainer(val);
+                      if (formErrors.assignedTrainer) {
+                        setFormErrors(prev => { const copy = { ...prev }; delete copy.assignedTrainer; return copy; });
+                      }
+                    }}
+                    error={formErrors.assignedTrainer}
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
                 <div className="flex flex-col gap-1.5">
+                  <label className="text-[13px] font-semibold text-slate-700">
+                    Admission Date <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    ref={admissionDateRef}
+                    type="date"
+                    max={localTodayStr}
+                    value={admissionDate}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setAdmissionDate(val);
+                      if (val) {
+                        const dateVal = new Date(val);
+                        if (!isNaN(dateVal.getTime())) {
+                          if (val <= localTodayStr) {
+                            setFormErrors((prev) => {
+                              const copy = { ...prev };
+                              delete copy.admissionDate;
+                              return copy;
+                            });
+                          } else {
+                            setFormErrors((prev) => ({
+                              ...prev,
+                              admissionDate: "Admission date cannot be in the future.",
+                            }));
+                          }
+                        } else {
+                          setFormErrors((prev) => ({
+                            ...prev,
+                            admissionDate: "Enter a valid admission date.",
+                          }));
+                        }
+                      } else {
+                        setFormErrors((prev) => ({
+                          ...prev,
+                          admissionDate: "Admission date is required.",
+                        }));
+                      }
+                    }}
+                    className={cn(
+                      "w-full h-[42px] bg-white border rounded-xl px-3.5 text-[14px] text-slate-800 focus:outline-none focus:ring-2 transition-colors cursor-pointer font-semibold",
+                      formErrors.admissionDate
+                        ? "border-rose-500 focus:ring-rose-500/20 focus:border-rose-500"
+                        : "border-slate-200 focus:ring-[#613AF5]/20 focus:border-[#613AF5]"
+                    )}
+                  />
+                  {formErrors.admissionDate && (
+                    <span className="text-rose-500 text-[10px] block mt-1 font-bold">
+                      {formErrors.admissionDate}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-col gap-1.5">
                   <label className="text-[13px] font-semibold text-slate-700">Calculated Status</label>
                   <div className="h-[42px] bg-slate-50 border border-slate-200 rounded-xl px-3.5 flex items-center justify-between">
                     <span className="text-[12px] font-semibold text-slate-500">From Admission Date</span>
                     <span className={`px-2.5 py-1 rounded-md text-[11px] font-bold border ${
-                      calculateStatusFromAdmissionDate(followUpDate) === "Active"
+                      calculateStatusFromAdmissionDate(admissionDate) === "Active"
                         ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                         : "bg-amber-50 text-amber-700 border-amber-200"
                     }`}>
-                      {calculateStatusFromAdmissionDate(followUpDate)}
+                      {calculateStatusFromAdmissionDate(admissionDate)}
                     </span>
                   </div>
                 </div>
@@ -1373,7 +1372,9 @@ export default function AddAdmissionPage() {
                     onChange={(val) => setFeesProgress(val)}
                   />
                 </div>
+              </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
                 <div className="flex flex-col gap-1.5">
                   <label className="text-[13px] font-semibold text-slate-700">Enrollment ID</label>
                   <input
@@ -1405,181 +1406,15 @@ export default function AddAdmissionPage() {
                 >
                   Next
                 </button>
-
               </div>
             </div>
           )}
 
-          {/* STEP 3: ADDITIONAL INFORMATION */}
+          {/* STEP 3: PREVIEW & REVIEW */}
           {formStep === 3 && (
             <div className="space-y-6 text-left">
               <div>
-                <h3 className="text-[16px] font-bold text-slate-800">3. Additional Information</h3>
-                <p className="text-[12px] text-slate-500 mt-1 font-semibold">Select referrals, preferred time zones, and key notes.</p>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-[13px] font-semibold text-slate-700">Referral / How did you hear about us?</label>
-                  <EduSelect
-                    placeholder="Select referral source"
-                    value={referralSource}
-                    options={[
-                      { value: "Website", label: "Website" },
-                      { value: "Counsellor", label: "Counsellor" },
-                      { value: "Referral", label: "Referral" },
-                      { value: "Walk-in", label: "Walk-in" },
-                      { value: "Social Media", label: "Social Media" },
-                      { value: "Others", label: "Others" }
-                    ]}
-                    onChange={(val) => setReferralSource(val)}
-                  />
-                </div>
-
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-[13px] font-semibold text-slate-700">Preferred Contact Time</label>
-                  <EduSelect
-                    placeholder="Select preferred time"
-                    value={contactTime}
-                    options={[
-                      { value: "Anytime", label: "Anytime" },
-                      { value: "Morning (9 AM - 12 PM)", label: "Morning (9 AM - 12 PM)" },
-                      { value: "Afternoon (12 PM - 4 PM)", label: "Afternoon (12 PM - 4 PM)" },
-                      { value: "Evening (4 PM - 7 PM)", label: "Evening (4 PM - 7 PM)" }
-                    ]}
-                    onChange={(val) => setContactTime(val)}
-                  />
-                </div>
-              </div>              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-[13px] font-semibold text-slate-700">
-                    Admission Date <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    ref={admissionDateRef}
-                    type="date"
-                    max={localTodayStr}
-                    value={followUpDate}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setFollowUpDate(val);
-                      if (val) {
-                        const dateVal = new Date(val);
-                        if (!isNaN(dateVal.getTime())) {
-                          if (val <= localTodayStr) {
-                            setFormErrors((prev) => {
-                              const copy = { ...prev };
-                              delete copy.admissionDate;
-                              return copy;
-                            });
-                          } else {
-                            setFormErrors((prev) => ({
-                              ...prev,
-                              admissionDate: "Admission date cannot be in the future.",
-                            }));
-                          }
-                        } else {
-                          setFormErrors((prev) => ({
-                            ...prev,
-                            admissionDate: "Enter a valid admission date.",
-                          }));
-                        }
-                      } else {
-                        setFormErrors((prev) => ({
-                          ...prev,
-                          admissionDate: "Admission date is required.",
-                        }));
-                      }
-                    }}
-                    className={cn(
-                      "w-full h-[42px] bg-white border rounded-xl px-3.5 text-[14px] text-slate-800 focus:outline-none focus:ring-2 transition-colors cursor-pointer",
-                      formErrors.admissionDate
-                        ? "border-rose-500 focus:ring-rose-500/20 focus:border-rose-500"
-                        : "border-slate-200 focus:ring-[#613AF5]/20 focus:border-[#613AF5]"
-                    )}
-                  />
-                  {formErrors.admissionDate && (
-                    <span className="text-rose-500 text-[10px] block mt-1 font-bold">
-                      {formErrors.admissionDate}
-                    </span>
-                  )}
-                </div>
-
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-[13px] font-semibold text-slate-700">Remarks / Notes</label>
-                  <textarea
-                    ref={notesRef}
-                    placeholder="Enter notes..."
-                    value={notes}
-                    rows={2}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setNotes(val);
-                      if (val.length <= 200) {
-                        setFormErrors((prev) => {
-                          const copy = { ...prev };
-                          delete copy.notes;
-                          return copy;
-                        });
-                      } else {
-                        setFormErrors((prev) => ({
-                          ...prev,
-                          notes: "Notes cannot exceed 200 characters.",
-                        }));
-                      }
-                    }}
-                    maxLength={200}
-                    className={cn(
-                      "w-full bg-white border rounded-xl px-3.5 py-2 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 transition-colors resize-none font-semibold text-slate-700",
-                      formErrors.notes
-                        ? "border-rose-500 focus:ring-rose-500/20 focus:border-rose-500"
-                        : "border-slate-200 focus:ring-[#613AF5]/20 focus:border-[#613AF5]"
-                    )}
-                  />
-                  <div className="flex justify-between items-center mt-0.5">
-                    {formErrors.notes ? (
-                      <span className="text-rose-500 text-[10px] font-bold">
-                        {formErrors.notes}
-                      </span>
-                    ) : (
-                      <span />
-                    )}
-                    <span className="text-[10px] text-slate-400 font-semibold">{notes.length}/200</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-3 pt-5 border-t border-slate-100 mt-6">
-                <button
-                  type="button"
-                  onClick={() => setFormStep(2)}
-                  className="h-10 px-5 border border-slate-200 bg-white hover:bg-slate-55 text-slate-700 font-semibold rounded-xl text-[13px] shadow-xs cursor-pointer transition-all active:scale-95 flex items-center justify-center"
-                >
-                  Back
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (validateAdditionalInfo()) {
-                      setCompletedSteps(prev => ({ ...prev, 3: true }));
-                      setFormStep(4);
-                    }
-                  }}
-                  className="h-10 px-6 bg-[#613AF5] hover:bg-[#4f2de8] text-white font-semibold rounded-xl text-[13px] shadow-sm hover:scale-[1.02] active:scale-[0.98] transition-all flex items-center justify-center cursor-pointer"
-                >
-                  Next
-                </button>
-              </div>
-            </div>
-          )}
-
-
-
-          {/* STEP 4: PREVIEW & REVIEW */}
-          {formStep === 4 && (
-            <div className="space-y-6 text-left">
-              <div>
-                <h3 className="text-[16px] font-bold text-slate-800 font-extrabold">4. Preview &amp; Review</h3>
+                <h3 className="text-[16px] font-bold text-slate-800 font-extrabold">3. Preview &amp; Review</h3>
                 <p className="text-[12px] text-slate-500 mt-1 font-semibold">Review entered data before saving admission credentials.</p>
               </div>
 
@@ -1599,7 +1434,7 @@ export default function AddAdmissionPage() {
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-[13px] font-semibold text-slate-655">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-[13px] font-semibold text-slate-600">
                 {/* Personal Info Review */}
                 <div className="bg-slate-50/50 border border-slate-150 rounded-2xl p-5 space-y-3">
                   <h4 className="text-[12px] font-extrabold text-[#613AF5] uppercase tracking-wider border-b border-slate-200 pb-1.5">
@@ -1660,13 +1495,17 @@ export default function AddAdmissionPage() {
                       <span className="text-slate-800 font-bold">{assignedTrainer || "Not Selected"}</span>
                     </div>
                     <div className="flex justify-between border-b border-slate-100 pb-1">
+                      <span className="text-slate-400">Admission Date</span>
+                      <span className="text-slate-800 font-bold">{getFormattedAdmissionDate(admissionDate) || "Not Entered"}</span>
+                    </div>
+                    <div className="flex justify-between border-b border-slate-100 pb-1">
                       <span className="text-slate-400">Admission Status</span>
                       <span className={`px-2 py-0.5 rounded-[4px] text-[10px] font-bold border ${
-                        calculateStatusFromAdmissionDate(followUpDate) === "Active"
+                        calculateStatusFromAdmissionDate(admissionDate) === "Active"
                           ? "bg-emerald-50 text-emerald-700 border-emerald-100"
                           : "bg-amber-50 text-amber-700 border-amber-100"
                       }`}>
-                        {calculateStatusFromAdmissionDate(followUpDate)}
+                        {calculateStatusFromAdmissionDate(admissionDate)}
                       </span>
                     </div>
                     <div className="flex justify-between border-b border-slate-100 pb-1">
@@ -1679,38 +1518,12 @@ export default function AddAdmissionPage() {
                     </div>
                   </div>
                 </div>
-
-                {/* Additional Information Review */}
-                <div className="bg-slate-50/50 border border-slate-150 rounded-2xl p-5 col-span-full space-y-3">
-                  <h4 className="text-[12px] font-extrabold text-[#613AF5] uppercase tracking-wider border-b border-slate-200 pb-1.5">
-                    Additional Information
-                  </h4>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div className="flex justify-between border-b border-slate-100 pb-1">
-                      <span className="text-slate-400">Referral Source</span>
-                      <span className="text-slate-800 font-bold">{referralSource || "Not Entered"}</span>
-                    </div>
-                    <div className="flex justify-between border-b border-slate-100 pb-1">
-                      <span className="text-slate-400">Preferred Contact Time</span>
-                      <span className="text-slate-800 font-bold">{contactTime || "Not Entered"}</span>
-                    </div>
-                    <div className="flex justify-between border-b border-slate-100 pb-1">
-                      <span className="text-slate-400">Admission Date</span>
-                      <span className="text-slate-800 font-bold">{getFormattedAdmissionDate(followUpDate) || "Not Entered"}</span>
-                    </div>
-                    <div className="flex justify-between border-b border-slate-100 pb-1">
-                      <span className="text-slate-400">Notes / Remarks</span>
-                      <span className="text-slate-800 font-bold truncate max-w-[200px]" title={notes}>{notes || "Not Entered"}</span>
-                    </div>
-
-                  </div>
-                </div>
               </div>
 
               <div className="flex justify-end gap-3 pt-5 border-t border-slate-100 mt-6">
                 <button
                   type="button"
-                  onClick={() => setFormStep(3)}
+                  onClick={() => setFormStep(2)}
                   className="h-10 px-5 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold rounded-xl text-[13px] shadow-xs cursor-pointer transition-all active:scale-95 flex items-center justify-center"
                 >
                   Back

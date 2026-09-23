@@ -3,7 +3,7 @@
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import Link from "next/link";
 import EduSelect from "@/components/ui/EduSelect";
-import DetailsModal from "@/components/ui/DetailsModal";
+import DetailsModal, { DetailField } from "@/components/ui/DetailsModal";
 import {
   Search,
   ChevronRight,
@@ -19,7 +19,6 @@ import {
   Phone,
   User,
   MapPin,
-  Building,
   AlertCircle
 } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
@@ -39,18 +38,9 @@ interface AdmissionManagerRow {
   raw: any;
 }
 
-const DEPARTMENT_OPTIONS = [
-  { value: "Admissions", label: "Admissions" },
-  { value: "Administration", label: "Administration" },
-  { value: "Marketing", label: "Marketing" },
-  { value: "Academic Operations", label: "Academic Operations" },
-  { value: "Finance", label: "Finance" },
-  { value: "Student Affairs", label: "Student Affairs" },
-  { value: "General", label: "General" }
-];
-
 export default function AdmissionManagersPage() {
   const [managers, setManagers] = useState<AdmissionManagerRow[]>([]);
+  const [presenceMap, setPresenceMap] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [queryError, setQueryError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
@@ -72,8 +62,7 @@ export default function AdmissionManagersPage() {
     email: "",
     password: "",
     phone: "",
-    address: "",
-    department: "Admissions"
+    address: ""
   });
 
   // Action Menu state
@@ -87,6 +76,19 @@ export default function AdmissionManagersPage() {
   } | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
 
+  const getManagerEffectiveStatus = (manager: AdmissionManagerRow, pMap: Record<string, string>): "Active" | "Inactive" => {
+    if (!manager) return "Inactive";
+    const accountStatus = (manager.status || "Active").toLowerCase();
+    if (accountStatus === "inactive" || accountStatus === "held" || accountStatus === "disabled") {
+      return "Inactive";
+    }
+    const userPresence = pMap[manager.id];
+    if (userPresence === "online") {
+      return "Active";
+    }
+    return "Inactive";
+  };
+
   const fetchManagers = async () => {
     setLoading(true);
     setQueryError(null);
@@ -95,23 +97,27 @@ export default function AdmissionManagersPage() {
       let userInstId: number | string | null = null;
 
       if (user) {
-        const { data: profile } = await supabase
+        const { data: profile, error: profErr } = await supabase
           .from("users")
-          .select("institute_id, branch_id")
+          .select("institute_id")
           .eq("id", user.id)
           .maybeSingle();
 
+        if (profErr) {
+          console.error("Error fetching user profile for admission managers:", profErr);
+        }
         if (profile?.institute_id) userInstId = profile.institute_id;
       }
 
+      // 1. Scoped Admission Manager query
       let query = supabase
         .from("users")
         .select("*")
-        .ilike("role", "%admission%")
+        .eq("role", "Admission Manager")
         .order("created_at", { ascending: false });
 
       if (userInstId) {
-        query = query.or(`institute_id.eq.${userInstId},institute_id.is.null`);
+        query = query.eq("institute_id", userInstId);
       }
 
       const { data, error } = await query;
@@ -133,13 +139,30 @@ export default function AdmissionManagersPage() {
             joinedDate: item.created_at ? new Date(item.created_at).toLocaleDateString() : "N/A",
             role: item.role || "Admission Manager",
             institute_id: item.institute_id,
-            branch_id: item.branch_id,
             raw: item
           }))
         );
       } else {
         setManagers([]);
       }
+
+      // 2. Fetch real-time presence data
+      const { data: presenceData, error: presErr } = await supabase
+        .from("user_presence")
+        .select("user_id, status, last_seen");
+
+      if (presErr) {
+        console.error("Error fetching user presence for admission managers:", presErr);
+      } else if (presenceData) {
+        const map: Record<string, string> = {};
+        presenceData.forEach((p: any) => {
+          if (p.user_id) {
+            map[p.user_id] = p.status;
+          }
+        });
+        setPresenceMap(map);
+      }
+
     } catch (err: any) {
       console.error("Fetch admission managers exception:", err);
       setQueryError("Unable to load Admission Managers. Please try again.");
@@ -151,13 +174,11 @@ export default function AdmissionManagersPage() {
 
   useEffect(() => {
     fetchManagers();
+
     const channel = supabase
-      .channel("admission-managers-channel")
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "users" },
-        () => fetchManagers()
-      )
+      .channel("bm-admission-managers-realtime")
+      .on("postgres_changes", { event: "*", schema: "public", table: "users" }, () => fetchManagers())
+      .on("postgres_changes", { event: "*", schema: "public", table: "user_presence" }, () => fetchManagers())
       .subscribe();
 
     return () => {
@@ -177,56 +198,24 @@ export default function AdmissionManagersPage() {
   }, []);
 
   const handlePhoneChange = (val: string) => {
-    // Sanitize to digits only up to 10 chars
     const digitsOnly = val.replace(/\D/g, "").slice(0, 10);
     setFormData((prev) => ({ ...prev, phone: digitsOnly }));
   };
-
-  const filteredManagers = useMemo(() => {
-    return managers.filter((m) => {
-      const q = searchQuery.toLowerCase().trim();
-      const matchesSearch =
-        !q ||
-        m.name.toLowerCase().includes(q) ||
-        m.email.toLowerCase().includes(q) ||
-        m.phone.toLowerCase().includes(q) ||
-        (m.department && m.department.toLowerCase().includes(q));
-
-      const matchesStatus =
-        statusFilter === "All Status" || m.status === statusFilter;
-
-      return matchesSearch && matchesStatus;
-    });
-  }, [managers, searchQuery, statusFilter]);
-
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [searchQuery, statusFilter]);
-
-  const paginatedManagers = useMemo(() => {
-    const start = (currentPage - 1) * itemsPerPage;
-    return filteredManagers.slice(start, start + itemsPerPage);
-  }, [filteredManagers, currentPage, itemsPerPage]);
-
-  const totalPages = Math.max(1, Math.ceil(filteredManagers.length / itemsPerPage));
 
   const handleAddSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
 
-    if (!formData.name.trim()) return setFormError("Full Name is required.");
-    if (!formData.phone.trim()) return setFormError("Phone Number is required.");
-
-    // Strict 10-Digit Phone Validation
     const cleanPhone = formData.phone.replace(/\D/g, "");
     if (!/^[0-9]{10}$/.test(cleanPhone)) {
-      return setFormError("Phone number must be exactly 10 numeric digits.");
+      setFormError("Phone number must be exactly 10 digits.");
+      return;
     }
 
-    if (!formData.address.trim()) return setFormError("Address is required.");
-    if (!formData.email.trim()) return setFormError("Login Email is required.");
-    if (!formData.password || formData.password.length < 6)
-      return setFormError("Password must be at least 6 characters.");
+    if (formData.password.length < 6) {
+      setFormError("Password must be at least 6 characters.");
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -240,30 +229,28 @@ export default function AdmissionManagersPage() {
         method: "POST",
         headers,
         body: JSON.stringify({
-          role: "Admission Manager",
-          name: formData.name.trim(),
-          email: formData.email.trim(),
+          name: formData.name,
+          email: formData.email,
           password: formData.password,
           phone: cleanPhone,
-          address: formData.address.trim(),
-          department: formData.department
+          address: formData.address,
+          role: "Admission Manager"
         })
       });
 
       const json = await res.json();
       if (!res.ok || !json.success) {
-        throw new Error(json.message || json.error || "Failed to create Admission Manager account.");
+        throw new Error(json.message || json.error || "Failed to create Admission Manager.");
       }
 
-      setToastMsg(`Admission Manager ${formData.name} created successfully!`);
+      setToastMsg(`Admission Manager ${formData.name} created successfully.`);
       setIsAddModalOpen(false);
       setFormData({
         name: "",
         email: "",
         password: "",
         phone: "",
-        address: "",
-        department: "Admissions"
+        address: ""
       });
       fetchManagers();
     } catch (err: any) {
@@ -311,15 +298,49 @@ export default function AdmissionManagersPage() {
     }
   };
 
-  const getStatusBadgeStyle = (status: AdmissionManagerRow["status"]) => {
-    switch (status) {
-      case "Active":
-        return "bg-emerald-50 text-emerald-700 border-emerald-200";
-      case "Inactive":
-        return "bg-rose-50 text-rose-700 border-rose-200";
-      default:
-        return "bg-slate-50 text-slate-600 border-slate-200";
-    }
+  const filteredManagers = useMemo(() => {
+    return managers.filter((m) => {
+      const matchesSearch =
+        m.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        m.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        m.phone.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        (m.department && m.department.toLowerCase().includes(searchQuery.toLowerCase()));
+
+      const effectiveStatus = getManagerEffectiveStatus(m, presenceMap);
+      const matchesStatus =
+        statusFilter === "All Status" ||
+        effectiveStatus.toLowerCase() === statusFilter.toLowerCase();
+
+      return matchesSearch && matchesStatus;
+    });
+  }, [managers, searchQuery, statusFilter, presenceMap]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, statusFilter]);
+
+  const totalPages = Math.ceil(filteredManagers.length / itemsPerPage) || 1;
+  const paginatedManagers = useMemo(() => {
+    const startIndex = (currentPage - 1) * itemsPerPage;
+    return filteredManagers.slice(startIndex, startIndex + itemsPerPage);
+  }, [filteredManagers, currentPage, itemsPerPage]);
+
+  const getManagerFields = (m: AdmissionManagerRow): DetailField[] => {
+    if (!m) return [];
+    const effectiveStatus = getManagerEffectiveStatus(m, presenceMap);
+    return [
+      { label: "Full Name", value: m.name },
+      { label: "Email", value: m.email },
+      { label: "Phone", value: m.phone },
+      { label: "Address", value: m.address || "N/A" },
+      { label: "Department", value: m.department || "Admissions" },
+      { label: "Role", value: m.role },
+      { label: "Presence Status", value: effectiveStatus },
+      { label: "Account Status", value: m.status },
+      { label: "Joined Date", value: m.joinedDate },
+      { label: "Institute ID", value: m.institute_id || "N/A" },
+      { label: "Branch ID", value: m.branch_id || "N/A" }
+    ].filter(f => f.value !== undefined && f.value !== null && f.value !== "");
   };
 
   return (
@@ -331,7 +352,7 @@ export default function AdmissionManagersPage() {
           <span>{toastMsg}</span>
           <button
             onClick={() => setToastMsg(null)}
-            className="ml-2 text-emerald-600 hover:text-emerald-900"
+            className="ml-2 text-emerald-600 hover:text-emerald-900 cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -353,7 +374,7 @@ export default function AdmissionManagersPage() {
               Admission Managers Directory
             </h1>
             <p className="text-[12px] font-semibold text-slate-500 mt-1.5">
-              Manage admission manager accounts and tenant authorizations.
+              Manage admission manager accounts, tenant authorizations, and real-time presence.
             </p>
           </div>
 
@@ -428,72 +449,78 @@ export default function AdmissionManagersPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
-                  {paginatedManagers.map((m) => (
-                    <tr
-                      key={m.id}
-                      onClick={() => setSelectedManager(m)}
-                      className="hover:bg-violet-50/40 cursor-pointer transition-colors duration-150"
-                    >
-                      <td className="py-3 px-4">
-                        <strong className="font-bold text-slate-800 leading-tight block">{m.name}</strong>
-                        {m.department && (
-                          <span className="text-[10px] text-slate-400 font-medium block">{m.department}</span>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 text-slate-600 font-medium">{m.email}</td>
-                      <td className="py-3 px-4 text-slate-600 font-semibold">{m.phone}</td>
-                      <td className="py-3 px-4 text-center">
-                        <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${getStatusBadgeStyle(m.status)}`}>
-                          {m.status}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-slate-500 font-medium">{m.joinedDate}</td>
-                      <td
-                        className="py-3 px-4 text-center relative"
-                        onClick={(e) => e.stopPropagation()}
+                  {paginatedManagers.map((m) => {
+                    const effectiveStatus = getManagerEffectiveStatus(m, presenceMap);
+                    const isOnline = effectiveStatus === "Active";
+
+                    return (
+                      <tr
+                        key={m.id}
+                        onClick={() => setSelectedManager(m)}
+                        className="hover:bg-violet-50/40 cursor-pointer transition-colors duration-150"
                       >
-                        <button
-                          type="button"
-                          onClick={() => setActiveMenuId(activeMenuId === m.id ? null : m.id)}
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                        <td className="py-3 px-4">
+                          <strong className="font-bold text-slate-800 leading-tight block">{m.name}</strong>
+                          {m.department && (
+                            <span className="text-[10px] text-slate-400 font-medium block">{m.department}</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-slate-600 font-medium font-mono">{m.email}</td>
+                        <td className="py-3 px-4 text-slate-600 font-semibold">{m.phone}</td>
+                        <td className="py-3 px-4 text-center">
+                          <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${isOnline ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>
+                            <span className={`w-1.5 h-1.5 rounded-full ${isOnline ? "bg-emerald-500" : "bg-amber-500"}`} />
+                            {effectiveStatus}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-slate-500 font-medium">{m.joinedDate}</td>
+                        <td
+                          className="py-3 px-4 text-center relative"
+                          onClick={(e) => e.stopPropagation()}
                         >
-                          <MoreVertical className="w-4 h-4" />
-                        </button>
-
-                        {/* 3-Dot Action Menu */}
-                        {activeMenuId === m.id && (
-                          <div
-                            ref={menuRef}
-                            className="absolute right-4 top-10 z-30 w-44 bg-white border border-slate-200 rounded-xl shadow-lg py-1 text-left text-xs font-semibold"
+                          <button
+                            type="button"
+                            onClick={() => setActiveMenuId(activeMenuId === m.id ? null : m.id)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
                           >
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setActiveMenuId(null);
-                                setActionTarget({ type: "hold", manager: m });
-                              }}
-                              className="w-full flex items-center gap-2 px-3 py-2 text-slate-700 hover:bg-slate-50 hover:text-amber-600 transition-colors"
-                            >
-                              <UserX className="w-3.5 h-3.5 text-amber-500" />
-                              <span>Hold Account</span>
-                            </button>
+                            <MoreVertical className="w-4 h-4" />
+                          </button>
 
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setActiveMenuId(null);
-                                setActionTarget({ type: "delete", manager: m });
-                              }}
-                              className="w-full flex items-center gap-2 px-3 py-2 text-rose-600 hover:bg-rose-50 transition-colors border-t border-slate-100"
+                          {/* 3-Dot Action Menu */}
+                          {activeMenuId === m.id && (
+                            <div
+                              ref={menuRef}
+                              className="absolute right-4 top-10 z-30 w-44 bg-white border border-slate-200 rounded-xl shadow-lg py-1 text-left text-xs font-semibold"
                             >
-                              <AlertTriangle className="w-3.5 h-3.5 text-rose-500" />
-                              <span>Delete Account</span>
-                            </button>
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActiveMenuId(null);
+                                  setActionTarget({ type: "hold", manager: m });
+                                }}
+                                className="w-full flex items-center gap-2 px-3 py-2 text-slate-700 hover:bg-slate-50 hover:text-amber-600 transition-colors cursor-pointer"
+                              >
+                                <UserX className="w-3.5 h-3.5 text-amber-500" />
+                                <span>Hold Account</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActiveMenuId(null);
+                                  setActionTarget({ type: "delete", manager: m });
+                                }}
+                                className="w-full flex items-center gap-2 px-3 py-2 text-rose-600 hover:bg-rose-50 transition-colors border-t border-slate-100 cursor-pointer"
+                              >
+                                <AlertTriangle className="w-3.5 h-3.5 text-rose-500" />
+                                <span>Delete Account</span>
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -535,27 +562,19 @@ export default function AdmissionManagersPage() {
       </div>
 
       {/* Read-Only Admission Manager Details Popup */}
-      <DetailsModal
-        isOpen={!!selectedManager}
-        onClose={() => setSelectedManager(null)}
-        title="Admission Manager Details"
-        details={
-          selectedManager
-            ? [
-                { label: "Full Name", value: selectedManager.name },
-                { label: "Email", value: selectedManager.email },
-                { label: "Phone", value: selectedManager.phone },
-                { label: "Address", value: selectedManager.address || "N/A" },
-                { label: "Department", value: selectedManager.department || "Admissions" },
-                { label: "Role", value: selectedManager.role },
-                { label: "Status", value: selectedManager.status },
-                { label: "Joined Date", value: selectedManager.joinedDate },
-                { label: "Institute ID", value: selectedManager.institute_id || "N/A" },
-                { label: "Branch ID", value: selectedManager.branch_id || "N/A" }
-              ]
-            : []
-        }
-      />
+      {selectedManager && (
+        <DetailsModal
+          isOpen={!!selectedManager}
+          onClose={() => setSelectedManager(null)}
+          title="Admission Manager Details"
+          subtitle={`Manager ID: ${selectedManager.id}`}
+          badge={{
+            text: getManagerEffectiveStatus(selectedManager, presenceMap),
+            variant: getManagerEffectiveStatus(selectedManager, presenceMap) === "Active" ? "success" : "warning"
+          }}
+          fields={getManagerFields(selectedManager)}
+        />
+      )}
 
       {/* Add Admission Manager Modal */}
       {isAddModalOpen && (
@@ -585,6 +604,7 @@ export default function AdmissionManagersPage() {
             )}
 
             <form onSubmit={handleAddSubmit} className="mt-4 space-y-3 text-xs">
+              {/* 1. Full Name */}
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Full Name *</label>
                 <div className="relative">
@@ -600,37 +620,25 @@ export default function AdmissionManagersPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Phone Number *</label>
-                  <div className="relative">
-                    <Phone className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input
-                      type="tel"
-                      inputMode="numeric"
-                      maxLength={10}
-                      required
-                      placeholder="10-digit number"
-                      value={formData.phone}
-                      onChange={(e) => handlePhoneChange(e.target.value)}
-                      className="w-full h-9 border border-slate-200 rounded-lg pl-9 pr-3 text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] font-medium"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Department</label>
-                  <div className="relative">
-                    <EduSelect
-                      value={formData.department}
-                      onChange={(val) => setFormData({ ...formData, department: val })}
-                      options={DEPARTMENT_OPTIONS}
-                      size="sm"
-                    />
-                  </div>
+              {/* 2. Phone Number */}
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Phone Number *</label>
+                <div className="relative">
+                  <Phone className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
+                    required
+                    placeholder="10-digit number"
+                    value={formData.phone}
+                    onChange={(e) => handlePhoneChange(e.target.value)}
+                    className="w-full h-9 border border-slate-200 rounded-lg pl-9 pr-3 text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#613AF5]/20 focus:border-[#613AF5] font-medium"
+                  />
                 </div>
               </div>
 
+              {/* 3. Address */}
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Address *</label>
                 <div className="relative">
@@ -646,6 +654,7 @@ export default function AdmissionManagersPage() {
                 </div>
               </div>
 
+              {/* 4. Login Email */}
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Login Email *</label>
                 <div className="relative">
@@ -661,6 +670,7 @@ export default function AdmissionManagersPage() {
                 </div>
               </div>
 
+              {/* 5. Password */}
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Password *</label>
                 <div className="relative">
@@ -677,11 +687,13 @@ export default function AdmissionManagersPage() {
                 </div>
               </div>
 
+              {/* 6. Role / Authorization Info */}
               <div className="p-3 bg-violet-50/60 border border-violet-100 rounded-xl text-[11px] text-slate-600 font-medium space-y-1">
                 <p>• Role will automatically be set to <strong>Admission Manager</strong>.</p>
                 <p>• Institute & Branch will be derived securely from your Branch Manager profile.</p>
               </div>
 
+              {/* 7 & 8. Action Buttons */}
               <div className="pt-3 flex items-center justify-end gap-2 border-t border-slate-100">
                 <button
                   type="button"

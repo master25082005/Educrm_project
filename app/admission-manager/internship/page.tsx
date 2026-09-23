@@ -269,6 +269,8 @@ export default function InternshipPage() {
   // Modals state
   const [viewingOpportunity, setViewingOpportunity] = useState<InternshipRow | null>(null);
   const [editingOpportunity, setEditingOpportunity] = useState<InternshipRow | null>(null);
+  const [deleteConfirmItem, setDeleteConfirmItem] = useState<InternshipRow | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   // Edit Opportunity Form states
   const [formCompany, setFormCompany] = useState("");
@@ -659,23 +661,10 @@ export default function InternshipPage() {
     }
   };
 
-  const handleDelete = async (id: string) => {
-    if (confirm("Are you sure you want to delete this internship opportunity?")) {
-      try {
-        const { error } = await supabase
-          .from("internships")
-          .delete()
-          .eq("id", Number(id));
-
-        if (error) throw error;
-        setInternships((prev) => prev.filter((opp) => opp.id !== id));
-        addToast("Opportunity removed.", "warning");
-      } catch (err: any) {
-        addToast(`Error deleting internship: ${err.message}`, "warning");
-      }
-      setActiveActionsId(null);
-      setDropdownCoords(null);
-    }
+  const handleDelete = (opp: InternshipRow) => {
+    setDeleteConfirmItem(opp);
+    setActiveActionsId(null);
+    setDropdownCoords(null);
   };
 
   const handleToggleStatus = async (id: string) => {
@@ -1126,7 +1115,7 @@ export default function InternshipPage() {
                   </button>
                   <div className="border-t border-slate-100 my-1" />
                   <button
-                    onClick={() => handleDelete(opp.id)}
+                    onClick={() => handleDelete(opp)}
                     className="w-full flex items-center gap-2 px-2.5 py-1.5 text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
                   >
                     <Trash2 className="w-4 h-4 text-rose-500" />
@@ -1137,6 +1126,62 @@ export default function InternshipPage() {
             })()}
           </div>
         </>,
+        document.body
+      )}
+
+      {/* DELETE CONFIRMATION MODAL */}
+      {deleteConfirmItem && isMounted && typeof document !== "undefined" && createPortal(
+        <div className="fixed inset-0 bg-slate-900/40 z-[9999] flex items-center justify-center p-4 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-white border border-slate-200/90 rounded-2xl w-full max-w-md shadow-2xl p-6 text-left space-y-4 animate-in zoom-in-95 duration-150">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-600 flex-shrink-0">
+                <Trash2 className="w-5 h-5 text-rose-600" />
+              </div>
+              <div>
+                <h3 className="text-[16px] font-bold text-slate-800">Delete Internship</h3>
+                <p className="text-[12px] text-slate-500 font-semibold mt-0.5">Are you sure you want to delete this record?</p>
+              </div>
+            </div>
+            <p className="text-[13px] text-slate-600 font-medium">
+              This will permanently remove the internship opportunity for <strong className="text-slate-800">{deleteConfirmItem.companyName}</strong> ({deleteConfirmItem.role}). This action cannot be undone.
+            </p>
+            <div className="flex justify-end gap-2.5 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={() => setDeleteConfirmItem(null)}
+                className="h-10 px-4 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold rounded-xl text-[13px] cursor-pointer transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={async () => {
+                  setIsDeleting(true);
+                  try {
+                    const { error } = await supabase
+                      .from("internships")
+                      .delete()
+                      .eq("id", Number(deleteConfirmItem.id));
+
+                    if (error) throw error;
+                    setInternships((prev) => prev.filter((opp) => opp.id !== deleteConfirmItem.id));
+                    addToast("Opportunity removed successfully.", "success");
+                    setDeleteConfirmItem(null);
+                  } catch (err: any) {
+                    addToast(`Error deleting internship: ${err.message}`, "warning");
+                  } finally {
+                    setIsDeleting(false);
+                  }
+                }}
+                className="h-10 px-5 bg-rose-600 hover:bg-rose-700 text-white font-semibold rounded-xl text-[13px] shadow-sm cursor-pointer transition-all disabled:opacity-50 flex items-center gap-2"
+              >
+                {isDeleting ? "Deleting..." : "Delete"}
+              </button>
+            </div>
+          </div>
+        </div>,
         document.body
       )}
 

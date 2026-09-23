@@ -75,7 +75,6 @@ export const sidebarConfig: Record<string, SidebarItem[]> = {
     { label: "Expenses", href: "/branch-manager/expenses", icon: "TrendingDown", section: "FINANCE" },
     { label: "Announcements", href: "/branch-manager/announcements", icon: "Megaphone", section: "COMMUNICATION" },
     { label: "Messages", href: "/branch-manager/messages", icon: "MessageCircle", section: "COMMUNICATION" },
-    { label: "Analytics", href: "/branch-manager/analytics", icon: "LineChart", section: "REPORTS" },
   ],
   [ROLES.ADMISSION_MANAGER]: [
     { label: "Dashboard", href: "/admission-manager/dashboard", icon: "LayoutDashboard", section: "ADMISSIONS" },
@@ -89,8 +88,6 @@ export const sidebarConfig: Record<string, SidebarItem[]> = {
     { label: "Internship", href: "/admission-manager/internship", icon: "Briefcase", section: "CRM & COMMUNICATION" },
     { label: "Admission Reports", href: "/admission-manager/admission-reports", icon: "BarChart2", section: "REPORTS & ANALYTICS" },
     { label: "Analytics", href: "/admission-manager/analytics", icon: "LineChart", section: "REPORTS & ANALYTICS" },
-    { label: "Users", href: "/admission-manager/users", icon: "Users", section: "SETTINGS" },
-    { label: "Admission Settings", href: "/admission-manager/admission-settings", icon: "Settings", section: "SETTINGS" },
   ],
   [ROLES.ACCOUNTANT]: [
     { label: "Dashboard", href: "/accountant/dashboard", icon: "LayoutDashboard", section: "FINANCE" },

@@ -26,9 +26,24 @@ import {
 } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
 import DetailsModal, { DetailField } from "@/components/ui/DetailsModal";
+import EduSelect, { EduSelectOption } from "@/components/ui/EduSelect";
+
+const DEFAULT_DEPARTMENT_OPTIONS: EduSelectOption[] = [
+  { value: "Training", label: "Training" },
+  { value: "Computer Science", label: "Computer Science" },
+  { value: "Information Technology", label: "Information Technology" },
+  { value: "Academic Operations", label: "Academic Operations" },
+  { value: "Admissions", label: "Admissions" },
+  { value: "Administration", label: "Administration" },
+  { value: "Finance", label: "Finance" },
+  { value: "Student Affairs", label: "Student Affairs" },
+  { value: "General", label: "General" }
+];
 
 export default function BranchManagerTrainersPage() {
   const [trainers, setTrainers] = useState<any[]>([]);
+  const [presenceMap, setPresenceMap] = useState<Record<string, string>>({});
+  const [departmentOptions, setDepartmentOptions] = useState<EduSelectOption[]>(DEFAULT_DEPARTMENT_OPTIONS);
   const [loading, setLoading] = useState(true);
   const [queryError, setQueryError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -49,7 +64,7 @@ export default function BranchManagerTrainersPage() {
     name: "",
     phone: "",
     address: "",
-    department: "",
+    department: "Training",
     email: "",
     password: ""
   });
@@ -61,6 +76,19 @@ export default function BranchManagerTrainersPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const rowsPerPage = 10;
 
+  const getTrainerEffectiveStatus = (trainer: any, pMap: Record<string, string>): "Active" | "Inactive" => {
+    if (!trainer) return "Inactive";
+    const accountStatus = (trainer.status || "Active").toLowerCase();
+    if (accountStatus === "inactive" || accountStatus === "held" || accountStatus === "disabled") {
+      return "Inactive";
+    }
+    const userPresence = pMap[trainer.id];
+    if (userPresence === "online") {
+      return "Active";
+    }
+    return "Inactive";
+  };
+
   const fetchTrainers = async () => {
     setLoading(true);
     setQueryError(null);
@@ -69,23 +97,27 @@ export default function BranchManagerTrainersPage() {
       let userInstId: number | string | null = null;
 
       if (user) {
-        const { data: profile } = await supabase
+        const { data: profile, error: profErr } = await supabase
           .from("users")
-          .select("institute_id, branch_id")
+          .select("institute_id")
           .eq("id", user.id)
           .maybeSingle();
 
+        if (profErr) {
+          console.error("Error fetching user profile for trainers:", profErr);
+        }
         if (profile?.institute_id) userInstId = profile.institute_id;
       }
 
+      // 1. Strict Trainer Role query with tenant isolation
       let query = supabase
         .from("users")
         .select("*")
-        .ilike("role", "%trainer%")
+        .eq("role", "Trainer")
         .order("created_at", { ascending: false });
 
       if (userInstId) {
-        query = query.or(`institute_id.eq.${userInstId},institute_id.is.null`);
+        query = query.eq("institute_id", userInstId);
       }
 
       const { data, error } = await query;
@@ -99,6 +131,42 @@ export default function BranchManagerTrainersPage() {
       } else {
         setTrainers([]);
       }
+
+      // 2. Fetch real-time presence data from user_presence
+      const { data: presenceData, error: presErr } = await supabase
+        .from("user_presence")
+        .select("user_id, status, last_seen");
+
+      if (presErr) {
+        console.error("Error fetching user presence for trainers:", presErr);
+      } else if (presenceData) {
+        const map: Record<string, string> = {};
+        presenceData.forEach((p: any) => {
+          if (p.user_id) {
+            map[p.user_id] = p.status;
+          }
+        });
+        setPresenceMap(map);
+      }
+
+      // 3. Fetch departments if present in database for this institution
+      try {
+        let deptQuery = supabase.from("departments").select("id, name, institution_id").eq("is_active", true);
+        if (userInstId) {
+          deptQuery = deptQuery.eq("institution_id", userInstId);
+        }
+        const { data: deptData } = await deptQuery;
+        if (deptData && deptData.length > 0) {
+          const loadedDepts: EduSelectOption[] = deptData.map((d: any) => ({
+            value: d.name,
+            label: d.name
+          }));
+          setDepartmentOptions(loadedDepts);
+        }
+      } catch (deptFetchErr) {
+        console.warn("Using default department options:", deptFetchErr);
+      }
+
     } catch (err: any) {
       console.error("Fetch trainers exception:", err?.message || err);
       setQueryError("Unable to load trainers. Please try again.");
@@ -111,9 +179,11 @@ export default function BranchManagerTrainersPage() {
   useEffect(() => {
     fetchTrainers();
     const channel = supabase
-      .channel("bm-trainers-channel")
+      .channel("bm-trainers-realtime")
       .on("postgres_changes", { event: "*", schema: "public", table: "users" }, () => fetchTrainers())
+      .on("postgres_changes", { event: "*", schema: "public", table: "user_presence" }, () => fetchTrainers())
       .subscribe();
+
     return () => {
       supabase.removeChannel(channel);
     };
@@ -174,7 +244,7 @@ export default function BranchManagerTrainersPage() {
       }
 
       setAddSuccess("Trainer account created successfully!");
-      setFormData({ name: "", phone: "", address: "", department: "", email: "", password: "" });
+      setFormData({ name: "", phone: "", address: "", department: "Training", email: "", password: "" });
       fetchTrainers();
 
       setTimeout(() => {
@@ -257,24 +327,25 @@ export default function BranchManagerTrainersPage() {
         (t.phone || "").toLowerCase().includes(search.toLowerCase()) ||
         (t.department || "").toLowerCase().includes(search.toLowerCase());
 
+      const effectiveStatus = getTrainerEffectiveStatus(t, presenceMap);
       const matchesStatus =
         statusFilter === "all" ||
-        (t.status || "Active").toLowerCase() === statusFilter.toLowerCase();
+        effectiveStatus.toLowerCase() === statusFilter.toLowerCase();
 
       return matchesSearch && matchesStatus;
     });
-  }, [trainers, search, statusFilter]);
+  }, [trainers, search, statusFilter, presenceMap]);
 
   useEffect(() => {
     setCurrentPage(1);
   }, [search, statusFilter]);
 
   const statsSummary = useMemo(() => {
-    const total = filteredTrainers.length;
-    const active = filteredTrainers.filter((t) => t.status === "Active" || !t.status || t.status === "active").length;
-    const inactive = filteredTrainers.filter((t) => t.status === "Inactive" || t.status === "inactive" || t.status === "held").length;
+    const total = trainers.length;
+    const active = trainers.filter((t) => getTrainerEffectiveStatus(t, presenceMap) === "Active").length;
+    const inactive = trainers.filter((t) => getTrainerEffectiveStatus(t, presenceMap) === "Inactive").length;
     return { total, active, inactive };
-  }, [filteredTrainers]);
+  }, [trainers, presenceMap]);
 
   const totalPages = Math.ceil(filteredTrainers.length / rowsPerPage) || 1;
   const paginatedData = useMemo(() => {
@@ -284,13 +355,15 @@ export default function BranchManagerTrainersPage() {
 
   const getTrainerFields = (t: any): DetailField[] => {
     if (!t) return [];
+    const effectiveStatus = getTrainerEffectiveStatus(t, presenceMap);
     return [
       { label: "Trainer Name", value: t.name },
       { label: "Email Address", value: t.email },
       { label: "Phone Number", value: t.phone },
-      { label: "Department / Specialization", value: t.department || "General" },
+      { label: "Department / Specialization", value: t.department || "Training" },
       { label: "Role", value: t.role || "Trainer" },
-      { label: "Status", value: t.status || "Active" },
+      { label: "Presence Status", value: effectiveStatus },
+      { label: "Account Status", value: t.status || "Active" },
       { label: "Location / Address", value: t.campus || t.address || "N/A" },
       { label: "Joined Date", value: t.created_at ? new Date(t.created_at).toLocaleDateString() : undefined }
     ].filter(f => f.value !== undefined && f.value !== null && f.value !== "");
@@ -316,7 +389,7 @@ export default function BranchManagerTrainersPage() {
               Trainer Directory
             </h1>
             <p className="text-[12px] font-semibold text-[#64748B] mt-1.5">
-              Manage trainer credentials, specialization, and account status for your branch.
+              Manage trainer credentials, specialization, and real-time presence for your branch.
             </p>
           </div>
 
@@ -325,7 +398,7 @@ export default function BranchManagerTrainersPage() {
               onClick={() => {
                 setAddError("");
                 setAddSuccess("");
-                setFormData({ name: "", phone: "", address: "", department: "", email: "", password: "" });
+                setFormData({ name: "", phone: "", address: "", department: "Training", email: "", password: "" });
                 setIsAddModalOpen(true);
               }}
               className="flex items-center gap-1.5 bg-[#613AF5] hover:bg-[#4f2de8] text-white px-3.5 py-2 rounded-xl font-bold transition shadow-xs cursor-pointer"
@@ -336,9 +409,9 @@ export default function BranchManagerTrainersPage() {
           </div>
         </div>
 
-        {/* KPI Cards */}
+        {/* KPI Cards with card-specific hover border colors matching icon colors */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-shrink-0">
-          <div className="bg-white border border-slate-300 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-none">
+          <div className="bg-white border border-slate-300 hover:border-violet-500 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-none transition-colors duration-200">
             <div className="w-10 h-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center border border-violet-100 flex-shrink-0">
               <Users className="w-4.5 h-4.5" />
             </div>
@@ -348,7 +421,7 @@ export default function BranchManagerTrainersPage() {
             </div>
           </div>
 
-          <div className="bg-white border border-slate-300 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-none">
+          <div className="bg-white border border-slate-300 hover:border-emerald-500 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-none transition-colors duration-200">
             <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100 flex-shrink-0">
               <UserCheck className="w-4.5 h-4.5" />
             </div>
@@ -358,7 +431,7 @@ export default function BranchManagerTrainersPage() {
             </div>
           </div>
 
-          <div className="bg-white border border-slate-300 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-none">
+          <div className="bg-white border border-slate-300 hover:border-amber-500 rounded-2xl py-3 px-3.5 flex items-center gap-3 shadow-none transition-colors duration-200">
             <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100 flex-shrink-0">
               <PauseCircle className="w-4.5 h-4.5" />
             </div>
@@ -393,7 +466,7 @@ export default function BranchManagerTrainersPage() {
         <div className="bg-white border border-slate-200/80 rounded-2xl flex flex-col shadow-sm overflow-hidden h-auto">
           {loading ? (
             <div className="p-10 text-center text-xs text-slate-400 font-semibold">
-              Loading trainers from Supabase...
+              Loading trainers...
             </div>
           ) : queryError ? (
             <div className="p-10 text-center text-xs text-rose-500 font-semibold flex items-center justify-center gap-2">
@@ -419,70 +492,76 @@ export default function BranchManagerTrainersPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
-                  {paginatedData.map((t) => (
-                    <tr
-                      key={t.id}
-                      tabIndex={0}
-                      role="button"
-                      aria-label={`View details for trainer ${t.name}`}
-                      onClick={() => { setSelectedTrainer(t); setIsViewModalOpen(true); }}
-                      className="hover:bg-violet-50/40 transition-colors duration-150 cursor-pointer focus:outline-none"
-                    >
-                      <td className="py-3 px-4 font-bold text-slate-800">{t.name || "Trainer"}</td>
-                      <td className="py-3 px-4 font-mono font-medium text-slate-600">{t.email}</td>
-                      <td className="py-3 px-4 font-semibold text-slate-700">{t.phone || "N/A"}</td>
-                      <td className="py-3 px-4 font-medium text-slate-600">{t.department || "General"}</td>
-                      <td className="py-3 px-4">
-                        <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${t.status === "Inactive" || t.status === "inactive" || t.status === "held" ? "bg-amber-50 text-amber-700 border-amber-200" : "bg-emerald-50 text-emerald-700 border-emerald-200"}`}>
-                          {t.status || "Active"}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-slate-500 font-medium">
-                        {t.created_at ? new Date(t.created_at).toLocaleDateString() : "N/A"}
-                      </td>
-                      <td className="py-3 px-4 text-center relative" onClick={(e) => e.stopPropagation()}>
-                        <div className="relative inline-block text-left">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setActiveActionsId(activeActionsId === t.id ? null : t.id);
-                            }}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
-                          >
-                            <MoreVertical className="w-4 h-4" />
-                          </button>
+                  {paginatedData.map((t) => {
+                    const effectiveStatus = getTrainerEffectiveStatus(t, presenceMap);
+                    const isOnline = effectiveStatus === "Active";
 
-                          {activeActionsId === t.id && (
-                            <div className="absolute right-0 top-8 z-50 w-36 bg-white border border-slate-200 rounded-xl shadow-lg py-1 text-left text-xs font-semibold">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleHoldAccount(t);
-                                }}
-                                className="w-full flex items-center gap-2 px-3 py-2 text-amber-700 hover:bg-amber-50 transition-colors"
-                              >
-                                <PauseCircle className="w-3.5 h-3.5 text-amber-600" />
-                                <span>Hold Account</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleDeleteAccount(t);
-                                }}
-                                className="w-full flex items-center gap-2 px-3 py-2 text-rose-600 hover:bg-rose-50 transition-colors border-t border-slate-100"
-                              >
-                                <Trash2 className="w-3.5 h-3.5 text-rose-500" />
-                                <span>Delete Account</span>
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                    return (
+                      <tr
+                        key={t.id}
+                        tabIndex={0}
+                        role="button"
+                        aria-label={`View details for trainer ${t.name}`}
+                        onClick={() => { setSelectedTrainer(t); setIsViewModalOpen(true); }}
+                        className="hover:bg-violet-50/40 transition-colors duration-150 cursor-pointer focus:outline-none"
+                      >
+                        <td className="py-3 px-4 font-bold text-slate-800">{t.name || "Trainer"}</td>
+                        <td className="py-3 px-4 font-mono font-medium text-slate-600">{t.email}</td>
+                        <td className="py-3 px-4 font-semibold text-slate-700">{t.phone || "N/A"}</td>
+                        <td className="py-3 px-4 font-medium text-slate-600">{t.department || "Training"}</td>
+                        <td className="py-3 px-4">
+                          <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${isOnline ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-amber-50 text-amber-700 border-amber-200"}`}>
+                            <span className={`w-1.5 h-1.5 rounded-full ${isOnline ? "bg-emerald-500" : "bg-amber-500"}`} />
+                            {effectiveStatus}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-slate-500 font-medium">
+                          {t.created_at ? new Date(t.created_at).toLocaleDateString() : "N/A"}
+                        </td>
+                        <td className="py-3 px-4 text-center relative" onClick={(e) => e.stopPropagation()}>
+                          <div className="relative inline-block text-left">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setActiveActionsId(activeActionsId === t.id ? null : t.id);
+                              }}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                            >
+                              <MoreVertical className="w-4 h-4" />
+                            </button>
+
+                            {activeActionsId === t.id && (
+                              <div className="absolute right-0 top-8 z-50 w-36 bg-white border border-slate-200 rounded-xl shadow-lg py-1 text-left text-xs font-semibold">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleHoldAccount(t);
+                                  }}
+                                  className="w-full flex items-center gap-2 px-3 py-2 text-amber-700 hover:bg-amber-50 transition-colors"
+                                >
+                                  <PauseCircle className="w-3.5 h-3.5 text-amber-600" />
+                                  <span>Hold Account</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleDeleteAccount(t);
+                                  }}
+                                  className="w-full flex items-center gap-2 px-3 py-2 text-rose-600 hover:bg-rose-50 transition-colors border-t border-slate-100"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5 text-rose-500" />
+                                  <span>Delete Account</span>
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -531,8 +610,8 @@ export default function BranchManagerTrainersPage() {
           title="Trainer Details"
           subtitle={`Trainer ID: ${selectedTrainer.id}`}
           badge={{
-            text: selectedTrainer.status || "Active",
-            variant: selectedTrainer.status === "Inactive" ? "warning" : "success"
+            text: getTrainerEffectiveStatus(selectedTrainer, presenceMap),
+            variant: getTrainerEffectiveStatus(selectedTrainer, presenceMap) === "Active" ? "success" : "warning"
           }}
           fields={getTrainerFields(selectedTrainer)}
         />
@@ -600,16 +679,13 @@ export default function BranchManagerTrainersPage() {
                   <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">
                     Department / Specialization
                   </label>
-                  <div className="relative">
-                    <Briefcase className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={formData.department}
-                      onChange={(e) => setFormData({ ...formData, department: e.target.value })}
-                      placeholder="e.g. Computer Science"
-                      className="w-full bg-slate-50 border border-slate-200 rounded-lg pl-9 pr-3 py-2 text-xs font-medium focus:outline-none focus:border-indigo-500 focus:bg-white transition"
-                    />
-                  </div>
+                  <EduSelect
+                    value={formData.department}
+                    onChange={(val) => setFormData({ ...formData, department: val })}
+                    options={departmentOptions}
+                    placeholder="Select Department"
+                    size="sm"
+                  />
                 </div>
               </div>
 

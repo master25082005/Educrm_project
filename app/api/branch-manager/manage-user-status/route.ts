@@ -39,7 +39,7 @@ export async function POST(request: NextRequest) {
     // 2. Authorize Branch Manager Role Permissions & Institute Scope
     const { data: bmProfile, error: profileErr } = await supabaseAdmin
       .from("users")
-      .select("id, role, institute_id, branch_id, status")
+      .select("id, role, institute_id, status")
       .eq("id", currentUser.id)
       .maybeSingle();
 

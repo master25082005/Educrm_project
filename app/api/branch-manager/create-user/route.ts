@@ -41,7 +41,7 @@ export async function POST(request: NextRequest) {
     // 2. Authorize Branch Manager Profile via Service Role Client (Bypasses Client RLS)
     const { data: bmProfile, error: profileErr } = await supabaseAdmin
       .from("users")
-      .select("id, role, institute_id, branch_id, status")
+      .select("id, role, institute_id, status")
       .eq("id", currentUser.id)
       .maybeSingle();
 
@@ -50,7 +50,7 @@ export async function POST(request: NextRequest) {
 
     const isAuthorized =
       bmProfile &&
-      (statusLower === "active" || statusLower === "held" || statusLower === "inactive" ? statusLower === "active" : true) &&
+      statusLower === "active" &&
       (roleLower.includes("branch") ||
        roleLower.includes("institution admin") ||
        roleLower.includes("institute admin") ||
@@ -58,6 +58,7 @@ export async function POST(request: NextRequest) {
        roleLower.includes("owner"));
 
     if (profileErr || !isAuthorized) {
+      console.error("[create-user] Unauthorized attempt:", { profileErr, bmProfile, currentUser: currentUser.id });
       return NextResponse.json(
         { success: false, code: "FORBIDDEN", message: "Only Branch Managers are authorized to perform this operation." },
         { status: 403 }
@@ -66,7 +67,7 @@ export async function POST(request: NextRequest) {
 
     if (!bmProfile.institute_id && !roleLower.includes("super")) {
       return NextResponse.json(
-        { success: false, code: "MISSING_INSTITUTE", message: "Your Branch Manager account is missing an associated institute ID." },
+        { success: false, code: "MISSING_INSTITUTE", message: "Your Branch Manager account is missing an associated institute." },
         { status: 400 }
       );
     }
@@ -81,7 +82,7 @@ export async function POST(request: NextRequest) {
     const emailClean = (email || "").trim().toLowerCase();
     const phoneClean = (phone || "").replace(/\D/g, "");
     const addressClean = (address || "").trim();
-    const deptClean = (department || "").trim() || (targetRole === "Admission Manager" ? "Admissions" : "General");
+    const deptClean = (department || "").trim() || (targetRole === "Admission Manager" ? "Admissions" : "Training");
     const passwordClean = (password || "").trim();
 
     if (!nameClean) {
@@ -136,7 +137,7 @@ export async function POST(request: NextRequest) {
 
     if (existingUser) {
       return NextResponse.json(
-        { success: false, code: "EMAIL_ALREADY_EXISTS", message: "An account with this email address already exists in the system." },
+        { success: false, code: "EMAIL_ALREADY_EXISTS", message: "This email is already registered." },
         { status: 400 }
       );
     }
@@ -154,7 +155,6 @@ export async function POST(request: NextRequest) {
 
     // 5. Create Real Supabase Auth User
     const targetInstituteId = bmProfile.institute_id;
-    const targetBranchId = bmProfile.branch_id || null;
 
     const { data: newAuthData, error: createAuthError } = await supabaseAdmin.auth.admin.createUser({
       email: emailClean,
@@ -164,14 +164,14 @@ export async function POST(request: NextRequest) {
         name: nameClean,
         role: targetRole,
         phone: phoneClean,
-        institute_id: targetInstituteId,
-        branch_id: targetBranchId
+        institute_id: targetInstituteId
       }
     });
 
     if (createAuthError || !newAuthData?.user?.id) {
+      console.error("[create-user] Failed to create auth user:", createAuthError);
       return NextResponse.json(
-        { success: false, code: "AUTH_CREATION_FAILED", message: `Failed to create authentication account: ${createAuthError?.message || "Unknown error"}` },
+        { success: false, code: "AUTH_CREATION_FAILED", message: createAuthError?.message || "Failed to create authentication account." },
         { status: 500 }
       );
     }
@@ -187,7 +187,6 @@ export async function POST(request: NextRequest) {
       role: targetRole,
       status: "Active",
       institute_id: targetInstituteId,
-      branch_id: targetBranchId,
       department: deptClean,
       campus: addressClean,
       created_by_id: currentUser.id,
@@ -222,7 +221,6 @@ export async function POST(request: NextRequest) {
         phone: phoneClean,
         role: targetRole,
         institute_id: targetInstituteId,
-        branch_id: targetBranchId,
         status: "Active"
       },
       message: `${targetRole} created successfully with real Supabase Auth credentials.`

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import {
   Layers,
@@ -232,6 +233,14 @@ export default function AdmissionManagerBatchesPage() {
 
   // Row actions menu dropdown toggle
   const [activeActionsId, setActiveActionsId] = useState<string | null>(null);
+  const [dropdownCoords, setDropdownCoords] = useState<{ top: number; left: number; openUpward: boolean } | null>(null);
+  const [mounted, setMounted] = useState(false);
+  const [deleteConfirmBatch, setDeleteConfirmBatch] = useState<Batch | null>(null);
+  const [isDeletingBatch, setIsDeletingBatch] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   // Single open dropdown state to coordinate closing other dropdowns
   const [openDropdown, setOpenDropdown] = useState<"course" | "trainer" | "status" | null>(null);
@@ -412,16 +421,45 @@ export default function AdmissionManagerBatchesPage() {
     fetchBatches();
   };
 
-  const handleDeleteBatch = async (id: string, name: string) => {
-    if (confirm(`Are you sure you want to delete batch "${name}"?`)) {
-      const { error } = await supabase.from("batches").delete().eq("id", id);
+  const handleToggleActions = (e: React.MouseEvent<HTMLButtonElement>, b: Batch) => {
+    e.stopPropagation();
+    if (activeActionsId === b.id) {
+      setActiveActionsId(null);
+      setDropdownCoords(null);
+    } else {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const popoverHeight = 90;
+      const popoverWidth = 140;
+      const spaceBelow = window.innerHeight - rect.bottom - 12;
+      const spaceAbove = rect.top - 12;
+      const openUpward = spaceBelow < popoverHeight && spaceAbove > spaceBelow;
+      const top = openUpward ? rect.top - popoverHeight - 6 : rect.bottom + 6;
+      let left = rect.right - popoverWidth;
+      if (left < 12) left = 12;
+      if (left + popoverWidth > window.innerWidth - 12) left = window.innerWidth - popoverWidth - 12;
+      setDropdownCoords({ top, left, openUpward });
+      setActiveActionsId(b.id);
+    }
+  };
+
+  const confirmDeleteBatch = async () => {
+    if (!deleteConfirmBatch) return;
+    setIsDeletingBatch(true);
+    try {
+      const { error } = await supabase.from("batches").delete().eq("id", deleteConfirmBatch.id);
       if (error) {
         console.error("Delete error:", error);
         triggerToast(`Failed to delete batch: ${error.message}`);
         return;
       }
-      triggerToast(`Batch "${name}" deleted.`);
+      triggerToast(`Batch "${deleteConfirmBatch.name}" deleted successfully.`);
+      setDeleteConfirmBatch(null);
       fetchBatches();
+    } catch (err: any) {
+      console.error("Delete exception:", err);
+      triggerToast("Failed to delete batch.");
+    } finally {
+      setIsDeletingBatch(false);
     }
   };
 
@@ -624,43 +662,12 @@ export default function AdmissionManagerBatchesPage() {
                         </span>
                       </td>
                       <td className="py-3 px-5 text-center relative overflow-visible">
-                        <div className="relative inline-block text-left">
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setActiveActionsId(activeActionsId === b.id ? null : b.id);
-                            }}
-                            className={`w-8 h-8 flex items-center justify-center border rounded-lg hover:bg-slate-50 text-slate-500 cursor-pointer shadow-xs bg-white transition-all active:scale-95 ${activeActionsId === b.id ? "border-[#613AF5] text-[#613AF5] bg-violet-50/50" : "border-slate-200"}`}
-                          >
-                            <MoreVertical className="h-4 w-4" />
-                          </button>
-                          
-                          {activeActionsId === b.id && (
-                            <>
-                              <div className="fixed inset-0 z-10" onClick={() => setActiveActionsId(null)} />
-                              <div className="absolute right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-lg py-1 w-32 z-20 animate-in fade-in slide-in-from-top-1 duration-100 text-left">
-                                <button
-                                  onClick={() => {
-                                    setActiveActionsId(null);
-                                    openEditModal(b);
-                                  }}
-                                  className="w-full px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors flex items-center gap-2 cursor-pointer"
-                                >
-                                  <Edit2 className="w-3.5 h-3.5 text-slate-400" /> Edit
-                                </button>
-                                <button
-                                  onClick={() => {
-                                    setActiveActionsId(null);
-                                    handleDeleteBatch(b.id, b.name);
-                                  }}
-                                  className="w-full px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors flex items-center gap-2 cursor-pointer"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5 text-rose-500" /> Delete
-                                </button>
-                              </div>
-                            </>
-                          )}
-                        </div>
+                        <button
+                          onClick={(e) => handleToggleActions(e, b)}
+                          className={`w-8 h-8 inline-flex items-center justify-center border rounded-lg hover:bg-slate-50 text-slate-500 cursor-pointer shadow-xs bg-white transition-all active:scale-95 ${activeActionsId === b.id ? "border-[#613AF5] text-[#613AF5] bg-violet-50/50" : "border-slate-200"}`}
+                        >
+                          <MoreVertical className="h-4 w-4" />
+                        </button>
                       </td>
                     </tr>
                   ))
@@ -825,6 +832,92 @@ export default function AdmissionManagerBatchesPage() {
             </form>
           </div>
         </div>
+      )}
+
+      {/* Action Menu Portal */}
+      {activeActionsId && dropdownCoords && mounted && typeof document !== "undefined" && createPortal(
+        <>
+          <div
+            className="fixed inset-0 z-[9998] bg-transparent"
+            onClick={() => {
+              setActiveActionsId(null);
+              setDropdownCoords(null);
+            }}
+          />
+          <div
+            style={{ top: dropdownCoords.top, left: dropdownCoords.left }}
+            className="fixed z-[9999] bg-white border border-slate-200 rounded-xl shadow-xl py-1 w-[140px] text-left animate-in fade-in zoom-in-95 duration-100"
+          >
+            {(() => {
+              const b = batches.find((item) => item.id === activeActionsId);
+              if (!b) return null;
+              return (
+                <>
+                  <button
+                    onClick={() => {
+                      setActiveActionsId(null);
+                      setDropdownCoords(null);
+                      openEditModal(b);
+                    }}
+                    className="w-full px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors flex items-center gap-2 cursor-pointer"
+                  >
+                    <Edit2 className="w-3.5 h-3.5 text-slate-400" /> Edit
+                  </button>
+                  <button
+                    onClick={() => {
+                      setActiveActionsId(null);
+                      setDropdownCoords(null);
+                      setDeleteConfirmBatch(b);
+                    }}
+                    className="w-full px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors flex items-center gap-2 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5 text-rose-500" /> Delete
+                  </button>
+                </>
+              );
+            })()}
+          </div>
+        </>,
+        document.body
+      )}
+
+      {/* Delete Confirmation Modal Portal */}
+      {deleteConfirmBatch && mounted && typeof document !== "undefined" && createPortal(
+        <div className="fixed inset-0 bg-slate-900/40 z-[9999] flex items-center justify-center p-4 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-white border border-slate-200/90 rounded-2xl w-full max-w-md shadow-2xl p-6 text-left space-y-4 animate-in zoom-in-95 duration-150">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-600 flex-shrink-0">
+                <Trash2 className="w-5 h-5 text-rose-600" />
+              </div>
+              <div>
+                <h3 className="text-[16px] font-bold text-slate-800">Delete Batch</h3>
+                <p className="text-[12px] text-slate-500 font-semibold mt-0.5">Are you sure you want to delete this batch?</p>
+              </div>
+            </div>
+            <p className="text-[13px] text-slate-600 font-medium">
+              This will permanently remove <strong className="text-slate-800">{deleteConfirmBatch.name}</strong> ({deleteConfirmBatch.code}). This action cannot be undone.
+            </p>
+            <div className="flex justify-end gap-2.5 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                disabled={isDeletingBatch}
+                onClick={() => setDeleteConfirmBatch(null)}
+                className="h-10 px-4 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold rounded-xl text-[13px] cursor-pointer transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isDeletingBatch}
+                onClick={confirmDeleteBatch}
+                className="h-10 px-5 bg-rose-600 hover:bg-rose-700 text-white font-semibold rounded-xl text-[13px] shadow-sm cursor-pointer transition-all disabled:opacity-50 flex items-center gap-2"
+              >
+                {isDeletingBatch ? "Deleting..." : "Delete"}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
       )}
     </div>
   );
