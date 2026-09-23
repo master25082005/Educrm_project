@@ -48,10 +48,6 @@ export default function TelecallerLoginPage() {
         const userEmail = session.user.email.toLowerCase().trim();
         
         // Check if user is an Admission Manager
-        if (userEmail === "rahul.verma@educrm.ai") {
-          router.replace("/admission-manager/dashboard");
-          return;
-        }
         try {
           const { data: managerUser } = await supabase
             .from("users")
@@ -90,11 +86,6 @@ export default function TelecallerLoginPage() {
     const loginPassword = password.trim();
 
     // Check if the user is an Admission Manager
-    if (loginEmail === "rahul.verma@educrm.ai") {
-      setError("Admission Managers cannot log in here. Please use the main portal login page.");
-      setIsLoading(false);
-      return;
-    }
     try {
       const { data: managerUser } = await supabase
         .from("users")

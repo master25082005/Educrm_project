@@ -2,7 +2,6 @@
 
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 import { supabase } from "@/lib/supabaseClient";
 import {
   Lock,
@@ -29,8 +28,6 @@ import { getRoleDashboard } from "@/lib/auth/roleGuard";
 interface RoleOption {
   id: string;
   label: string;
-  email: string;
-  defaultPass: string;
   targetPath: string;
   icon: React.ComponentType<any>;
   color: string;
@@ -41,8 +38,6 @@ const ROLE_OPTIONS: RoleOption[] = [
   {
     id: "student",
     label: "Student",
-    email: "loklokesh969@gmail.com",
-    defaultPass: "student123",
     targetPath: "/student/dashboard",
     icon: GraduationCap,
     color: "from-blue-500 to-cyan-500",
@@ -51,8 +46,6 @@ const ROLE_OPTIONS: RoleOption[] = [
   {
     id: "super_admin",
     label: "Super Admin",
-    email: "admin@educrm.ai",
-    defaultPass: "admin123",
     targetPath: "/super-admin/dashboard",
     icon: Shield,
     color: "from-indigo-600 to-violet-600",
@@ -61,8 +54,6 @@ const ROLE_OPTIONS: RoleOption[] = [
   {
     id: "institution_owner",
     label: "Institution Owner",
-    email: "indirani@educrm.ai",
-    defaultPass: "owner123",
     targetPath: "/institution-owner/dashboard",
     icon: Building,
     color: "from-emerald-500 to-teal-600",
@@ -71,8 +62,6 @@ const ROLE_OPTIONS: RoleOption[] = [
   {
     id: "institution_admin",
     label: "Institution Admin",
-    email: "saranya@educrm.ai",
-    defaultPass: "admin123",
     targetPath: "/institution-admin/dashboard",
     icon: UserCheck,
     color: "from-purple-500 to-pink-600",
@@ -81,8 +70,6 @@ const ROLE_OPTIONS: RoleOption[] = [
   {
     id: "branch_manager",
     label: "Branch Manager",
-    email: "janani@educrm.ai",
-    defaultPass: "branch123",
     targetPath: "/branch-manager/dashboard",
     icon: Briefcase,
     color: "from-amber-500 to-orange-600",
@@ -91,8 +78,6 @@ const ROLE_OPTIONS: RoleOption[] = [
   {
     id: "admission_manager",
     label: "Admission Manager",
-    email: "rahul.verma@educrm.ai",
-    defaultPass: "manager123",
     targetPath: "/admission-manager/dashboard",
     icon: UserCheck,
     color: "from-sky-500 to-blue-600",
@@ -101,8 +86,6 @@ const ROLE_OPTIONS: RoleOption[] = [
   {
     id: "accountant",
     label: "Accountant",
-    email: "amit.kumar@educrm.ai",
-    defaultPass: "accountant123",
     targetPath: "/accountant/dashboard",
     icon: DollarSign,
     color: "from-emerald-600 to-green-700",
@@ -111,8 +94,6 @@ const ROLE_OPTIONS: RoleOption[] = [
   {
     id: "telecaller",
     label: "Telecaller",
-    email: "jayapriyad28@gmail.com",
-    defaultPass: "123456",
     targetPath: "/telecaller/dashboard",
     icon: PhoneCall,
     color: "from-rose-500 to-pink-600",
@@ -121,8 +102,6 @@ const ROLE_OPTIONS: RoleOption[] = [
   {
     id: "trainer",
     label: "Trainer",
-    email: "trainer1@gmail.com",
-    defaultPass: "test@123",
     targetPath: "/trainer/dashboard",
     icon: BookOpen,
     color: "from-violet-500 to-purple-700",
@@ -193,28 +172,23 @@ export default function LoginPage() {
     checkAuthSession();
   }, [router]);
 
-  // Update email & password when active role tab changes (UI convenience only)
-  useEffect(() => {
-    setEmail(activeRole.email);
-    setPassword(activeRole.defaultPass);
-    setError("");
-  }, [selectedRoleId]);
-
-  const performLogin = async (loginEmail: string, loginPassword?: string) => {
+  const performLogin = async (loginEmail: string, loginPassword: string) => {
     setError("");
     setIsLoading(true);
 
     try {
-      console.log(`[performLogin] Attempting sign-in for: ${loginEmail}`);
+      const emailToUse = loginEmail.trim();
+      const passToUse = loginPassword.trim();
 
-      const passToUse = (loginPassword ?? password).trim();
-      if (!passToUse) {
-        throw new Error("Password is required to sign in.");
+      if (!emailToUse || !passToUse) {
+        throw new Error("Please enter both email and password.");
       }
+
+      console.log(`[performLogin] Attempting sign-in for: ${emailToUse}`);
 
       // Step 1: Authenticate with Supabase Auth
       const { data, error: authError } = await supabase.auth.signInWithPassword({
-        email: loginEmail.toLowerCase().trim(),
+        email: emailToUse.toLowerCase(),
         password: passToUse
       });
 
@@ -300,7 +274,7 @@ export default function LoginPage() {
         console.warn("[performLogin] Live presence update notice:", presenceErr);
       }
 
-      // Step 5: Derive authoritative dashboard destination from database role ONLY
+      // Step 7: Derive authoritative dashboard destination from database role ONLY
       const destinationPath = getRoleDashboard(profile.role);
       if (!destinationPath || destinationPath === "/") {
         console.error(`[performLogin] Unmapped role: "${profile.role}"`);
@@ -308,14 +282,14 @@ export default function LoginPage() {
         throw new Error(`Your assigned role "${profile.role}" does not have an authorized portal.`);
       }
 
-      // Step 6: Store UI role preference (for non-authoritative presentation only)
+      // Step 8: Store UI role preference (for non-authoritative presentation only)
       if (typeof window !== "undefined") {
         localStorage.setItem("crm_user_role", JSON.stringify({ role: profile.role }));
         localStorage.removeItem("crm_user");
         localStorage.removeItem("educrm_auth_user");
       }
 
-      // Step 7: Redirect to authoritative dashboard
+      // Step 9: Redirect to authoritative dashboard
       console.log(`[performLogin] Successfully authorized as "${profile.role}". Redirecting to: ${destinationPath}`);
       router.replace(destinationPath);
     } catch (err: any) {
@@ -384,7 +358,7 @@ export default function LoginPage() {
               Welcome to <span className="text-transparent bg-clip-text bg-gradient-to-r from-indigo-400 via-purple-300 to-pink-400">EduCRM AI</span>
             </h2>
             <p className="text-xs sm:text-sm text-slate-400 mt-2 font-medium leading-relaxed">
-              Select your role below to log into your dashboard, manage courses, track admissions, and access support tools.
+              Select your role below to configure your portal interface and enter your authorized credentials to access your dashboard.
             </p>
           </div>
 
@@ -419,8 +393,8 @@ export default function LoginPage() {
                     <span className="text-xs font-bold text-slate-200 group-hover:text-white truncate w-full">
                       {role.label}
                     </span>
-                    <span className="text-[9px] text-slate-500 font-medium truncate w-full mt-0.5">
-                      {role.email.split("@")[0]}
+                    <span className="text-[9px] text-slate-400 font-medium line-clamp-1 w-full mt-0.5">
+                      {role.desc.split(",")[0]}
                     </span>
                   </button>
                 );
@@ -452,7 +426,7 @@ export default function LoginPage() {
             <form onSubmit={handleFormSubmit} className="space-y-4">
               <div>
                 <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">
-                  Work / Student Email
+                  Email Address
                 </label>
                 <div className="relative">
                   <Mail className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -461,7 +435,7 @@ export default function LoginPage() {
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="user@educrm.ai"
+                    placeholder="Enter your email"
                     autoComplete="email"
                     className="w-full bg-slate-900/80 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:bg-slate-900 transition-all font-medium"
                   />
@@ -517,22 +491,11 @@ export default function LoginPage() {
               </button>
             </form>
 
-            {/* Fast Demo Login Button */}
-            <div className="mt-5 pt-4 border-t border-slate-800/80 space-y-2 text-center">
-              <button
-                type="button"
-                onClick={() => performLogin(activeRole.email, activeRole.defaultPass)}
-                className="w-full py-2 px-3 rounded-xl bg-slate-900 hover:bg-slate-850 border border-slate-800 text-[11px] font-bold text-indigo-300 hover:text-white transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
-                <span>1-Click Demo Sign In ({activeRole.label})</span>
-              </button>
-
-              <p className="text-xs text-slate-400 font-medium pt-1">
-                Don't have an account?{" "}
-                <Link href="/signup" className="text-indigo-400 font-bold hover:underline">
-                  Sign up here
-                </Link>
+            {/* Enterprise Security Notice */}
+            <div className="mt-5 pt-4 border-t border-slate-800/80 text-center">
+              <p className="text-[10px] text-slate-500 font-medium leading-relaxed">
+                Access is restricted to authorized personnel and enrolled students.<br />
+                Contact your institution administrator for account credentials.
               </p>
             </div>
           </div>
