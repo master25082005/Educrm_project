@@ -48,14 +48,8 @@ export default function BranchesPage() {
       const { data, error } = await query;
 
       if (error) {
-        console.warn("Error fetching branches, checking institutes fallback:", error);
-        // Fallback to institutes table if branches is empty/errored
-        let instQuery = supabase.from("institutes").select("*").order("created_at", { ascending: false });
-        if (userInstituteId) {
-          instQuery = instQuery.eq("id", userInstituteId);
-        }
-        const { data: instData } = await instQuery;
-        setBranches(instData || []);
+        console.error("Error fetching branches:", error);
+        setBranches([]);
       } else if (data) {
         setBranches(data);
       }

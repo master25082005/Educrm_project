@@ -180,6 +180,8 @@ export async function createBranchAndManagerAction(
         phone: cleanBranchPhone || null,
         role: "Branch Manager", // Canonical DB role string
         status: "Active",
+        account_status: "active",
+        campus: cleanBranchName,
         last_login: "Never",
         institute_id: adminInstituteId,
       },

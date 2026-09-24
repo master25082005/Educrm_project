@@ -26,7 +26,7 @@ export const sidebarConfig: Record<string, SidebarItem[]> = {
     { label: "Batches", href: "/institution-owner/batches", icon: "Layers", section: "INSTITUTE" },
     { label: "Students", href: "/institution-owner/students", icon: "GraduationCap", section: "INSTITUTE" },
     { label: "Trainer", href: "/institution-owner/trainer", icon: "UserCheck", section: "INSTITUTE" },
-    { label: "Users & Roles", href: "/institution-owner/users-roles", icon: "Users", section: "INSTITUTE" },
+    { label: "Institute Admin", href: "/institution-owner/users-roles", icon: "Users", section: "INSTITUTE" },
     { label: "Leads", href: "/institution-owner/leads", icon: "UserPlus", section: "ADMISSIONS CRM" },
     { label: "Applications", href: "/institution-owner/applications", icon: "FileText", section: "ADMISSIONS CRM" },
     { label: "Admissions", href: "/institution-owner/admissions", icon: "ClipboardCheck", section: "ADMISSIONS CRM" },
