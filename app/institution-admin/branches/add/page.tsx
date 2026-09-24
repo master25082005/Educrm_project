@@ -39,6 +39,7 @@ export default function AddBranchPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setErrorMsg("");
     setSuccessMsg("");
 
