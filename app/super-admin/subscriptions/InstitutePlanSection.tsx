@@ -11,14 +11,8 @@ interface InstitutePlanSectionProps {
   onPlanChange: (value: string) => void;
   onPlanVariantChange: (value: string) => void;
   onBillingCycleChange: (value: string) => void;
+  instituteOptions?: { label: string; value: string }[];
 }
-
-const institutes = [
-  'Excel Computer Institute',
-  'Future Tech Academy',
-  'Bright Career Institute',
-  'Success Coaching Center',
-];
 
 const plans = ['Basic', 'Professional', 'Enterprise'];
 const planVariants = ['Standard', 'Pro', 'Premium'];
@@ -33,6 +27,7 @@ export default function InstitutePlanSection({
   onPlanChange,
   onPlanVariantChange,
   onBillingCycleChange,
+  instituteOptions = [],
 }: InstitutePlanSectionProps) {
   return (
     <section className="crm-card p-6">
@@ -55,9 +50,9 @@ export default function InstitutePlanSection({
             <option value="" disabled>
               Select institute
             </option>
-            {institutes.map((name) => (
-              <option key={name} value={name}>
-                {name}
+            {instituteOptions.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
               </option>
             ))}
           </select>
