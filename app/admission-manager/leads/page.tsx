@@ -236,6 +236,8 @@ function LeadsContent() {
 
   // Dynamic Telecallers list and map (moved to top of LeadsContent to prevent TS2448)
   const [telecallersList, setTelecallersList] = useState<{ id: string; name: string }[]>([]);
+  const [loadingTelecallers, setLoadingTelecallers] = useState<boolean>(true);
+  const [telecallersError, setTelecallersError] = useState<string | null>(null);
   const [usersMap, setUsersMap] = useState<Record<string, string>>({});
 
   const leadFields: FieldDefinition[] = [
@@ -329,26 +331,56 @@ function LeadsContent() {
   }, [usersMap]);
 
   const loadUsersAndLeads = useCallback(async () => {
-    // 1. Fetch all users for name lookup
-    const { data: usersData } = await supabase
-      .from("users")
-      .select("id, name, role, status");
-    
-    let activeTelecallers: { id: string; name: string }[] = [];
-    const newMap: Record<string, string> = {};
-    if (usersData) {
-      usersData.forEach(u => {
-        newMap[u.id] = u.name;
-        if (u.role === "Telecaller" && u.status === "Active") {
-          activeTelecallers.push({ id: u.id, name: u.name });
-        }
-      });
+    try {
+      setLoadingTelecallers(true);
+      setTelecallersError(null);
+
+      const { data: { user } } = await supabase.auth.getUser();
+      let userInstId: number | null = null;
+      if (user) {
+        const { data: profile } = await supabase
+          .from("users")
+          .select("institute_id")
+          .eq("id", user.id)
+          .single();
+        if (profile?.institute_id) userInstId = profile.institute_id;
+      }
+
+      let usersQuery = supabase
+        .from("users")
+        .select("id, name, email, role, status, institute_id");
+
+      if (userInstId) {
+        usersQuery = usersQuery.or(`institute_id.eq.${userInstId},institute_id.is.null`);
+      }
+
+      const { data: usersData, error: usersErr } = await usersQuery;
+      if (usersErr) {
+        console.error("Error loading users for telecallers:", usersErr);
+        setTelecallersError("Unable to load telecallers");
+      }
+
+      let activeTelecallers: { id: string; name: string }[] = [];
+      const newMap: Record<string, string> = {};
+      if (usersData) {
+        usersData.forEach(u => {
+          const displayName = u.name || u.email || "Telecaller";
+          newMap[u.id] = displayName;
+          if (u.role === "Telecaller") {
+            activeTelecallers.push({ id: u.id, name: displayName });
+          }
+        });
+      }
+      setUsersMap(newMap);
+      setTelecallersList(activeTelecallers);
+
+      await fetchLeads(newMap);
+    } catch (err) {
+      console.error("loadUsersAndLeads exception:", err);
+      setTelecallersError("Unable to load telecallers");
+    } finally {
+      setLoadingTelecallers(false);
     }
-    setUsersMap(newMap);
-    setTelecallersList(activeTelecallers);
-    
-    // 2. Fetch leads using the newly built map
-    await fetchLeads(newMap);
   }, [fetchLeads]);
 
   useEffect(() => {
@@ -965,7 +997,7 @@ const handleAssignCounsellor = async (leadId: number, counsellorName: string) =>
   };
 
   const validateStep2Silent = () => {
-    if (!newLeadCourse || !newLeadBatch || !newLeadSource || !newLeadStatus || !newLeadAssigned) return false;
+    if (!newLeadCourse || !newLeadBatch || !newLeadSource || !newLeadAssigned) return false;
     if (newLeadScore === null || newLeadScore === undefined || newLeadScore.trim() === "") return false;
     const scoreNum = Number(newLeadScore);
     if (isNaN(scoreNum) || scoreNum < 0 || scoreNum > 100) return false;
@@ -1057,11 +1089,6 @@ const handleAssignCounsellor = async (leadId: number, counsellorName: string) =>
     // Source
     if (!newLeadSource) {
       errors.source = "Please select a source.";
-    }
-
-    // Status
-    if (!newLeadStatus) {
-      errors.status = "Please select a status.";
     }
 
     if (!newLeadAssigned) {
@@ -1297,7 +1324,7 @@ const handleAssignCounsellor = async (leadId: number, counsellorName: string) =>
         phone: `${newLeadPhonePrefix} ${newLeadPhone.trim()}`,
         course: newLeadCourse,
         source: newLeadSource,
-        status: newLeadStatus === "New" || newLeadStatus === "New Leads" || !newLeadStatus ? "New Leads" : newLeadStatus === "In Progress" ? "Follow up" : newLeadStatus,
+        status: "New Leads",
         counsellor: usersMap[newLeadAssigned] || newLeadAssigned,
         assigned_telecaller_id: newLeadAssigned,
         dob: newLeadDob || null,
@@ -1960,39 +1987,21 @@ const handleAssignCounsellor = async (leadId: number, counsellorName: string) =>
                       />
                     </div>
                     <div className="space-y-1.5 text-left">
-                      <label className="text-[12px] font-semibold text-slate-700 block">Status <span className="text-rose-500">*</span></label>
-                      <EduSelect
-                        placeholder="Select status"
-                        value={newLeadStatus}
-                        options={[
-                          { value: "New Leads", label: "New Leads" },
-                          { value: "Contacted", label: "Contacted" },
-                          { value: "Follow up", label: "Follow up / In Progress" },
-                          { value: "Converted", label: "Converted" }
-                        ]}
-                        onChange={(val) => {
-                          setNewLeadStatus(val);
-                          setFormErrors(prev => { const copy = { ...prev }; delete copy.status; return copy; });
-                        }}
-                        error={formErrors.status}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mt-4">
-                    <div className="space-y-1.5 text-left">
                       <label className="text-[12px] font-semibold text-slate-700 block">Assigned Telecaller <span className="text-rose-500">*</span></label>
                       <EduSelect
-                        placeholder="Select Telecaller"
+                        placeholder={loadingTelecallers ? "Loading telecallers..." : telecallersError || (telecallersList.length === 0 ? "No telecallers available" : "Select Telecaller")}
                         value={newLeadAssigned}
                         options={telecallersList.map(t => ({ value: t.id, label: t.name }))}
                         onChange={(val) => {
                           setNewLeadAssigned(val);
                           setFormErrors(prev => { const copy = { ...prev }; delete copy.assigned; return copy; });
                         }}
-                        error={formErrors.assigned}
+                        error={formErrors.assigned || telecallersError || undefined}
                       />
                     </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mt-4">
                     <div className="space-y-1.5">
                       <label className="text-[12px] font-semibold text-slate-700 block">Lead Score <span className="text-rose-500">*</span></label>
                       <input

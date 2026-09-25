@@ -18,7 +18,8 @@ export default function TopNav() {
   const [showInstituteDropdown, setShowInstituteDropdown] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
 
-  const [userSession, setUserSession] = useState<{
+  const [userProfile, setUserProfile] = useState<{
+    id?: string;
     name?: string;
     email?: string;
     role?: string;
@@ -26,43 +27,56 @@ export default function TopNav() {
   } | null>(null);
 
   useEffect(() => {
-    const loadSession = () => {
-      if (typeof window !== "undefined") {
-        try {
-          const raw = localStorage.getItem("crm_user") || localStorage.getItem("educrm_auth_user") || localStorage.getItem("telecaller_session");
-          if (raw) {
-            const parsed = JSON.parse(raw);
-            if (parsed && (parsed.name || parsed.email)) {
-              setUserSession(parsed);
-              return;
-            }
-          }
-        } catch (e) {}
-      }
-    };
-    loadSession();
+    let isMounted = true;
 
-    const handleSync = () => loadSession();
-    window.addEventListener("storage", handleSync);
-    window.addEventListener("user_profile_updated", handleSync);
+    async function loadAuthUserProfile() {
+      try {
+        const { data: { user: authUser } } = await supabase.auth.getUser();
+        if (authUser?.id) {
+          const { data: profile } = await supabase
+            .from("users")
+            .select("id, name, email, role, avatar")
+            .eq("id", authUser.id)
+            .maybeSingle();
+
+          if (isMounted) {
+            setUserProfile({
+              id: authUser.id,
+              name: profile?.name || authUser.user_metadata?.name || authUser.email?.split("@")[0] || "User",
+              email: profile?.email || authUser.email || "",
+              role: profile?.role || authUser.user_metadata?.role || "User",
+              avatar: profile?.avatar && (profile.avatar.startsWith("http") || profile.avatar.startsWith("data:")) ? profile.avatar : undefined,
+            });
+          }
+        }
+      } catch (err) {
+        console.warn("TopNav auth profile fetch notice:", err);
+      }
+    }
+
+    loadAuthUserProfile();
+
+    const { data: authListener } = supabase.auth.onAuthStateChange(() => {
+      loadAuthUserProfile();
+    });
 
     return () => {
-      window.removeEventListener("storage", handleSync);
-      window.removeEventListener("user_profile_updated", handleSync);
+      isMounted = false;
+      authListener.subscription.unsubscribe();
     };
   }, []);
 
-  const displayName = userSession?.name || authUser?.name || authUser?.user_metadata?.full_name || "Rajesh Kumar";
-  const shortName = displayName.trim() ? displayName.trim().split(" ")[0] : "Rajesh";
-  const userEmail = userSession?.email || authUser?.email || "rajesh.kumar@educrm.ai";
-  const userRole = userSession?.role || "Institution Owner";
+  const displayName = userProfile?.name || authUser?.name || "User";
+  const shortName = displayName.trim() ? displayName.trim().split(" ")[0] : "User";
+  const userEmail = userProfile?.email || authUser?.email || "";
+  const userRole = userProfile?.role || authUser?.user_metadata?.role || "User";
   const initials = displayName
     .split(" ")
     .filter(Boolean)
     .map((n: string) => n[0])
     .join("")
     .toUpperCase()
-    .slice(0, 2) || "RK";
+    .slice(0, 2) || "U";
 
   const handleLogout = async () => {
     if (typeof window !== "undefined") {
@@ -139,8 +153,8 @@ export default function TopNav() {
             className="flex items-center gap-2.5 cursor-pointer p-1.5 rounded-xl hover:bg-slate-50 border border-transparent hover:border-slate-100 transition-all duration-200 select-none"
           >
             <div className="w-9 h-9 rounded-xl overflow-hidden border border-slate-100 bg-indigo-50 text-indigo-600 shadow-3xs flex items-center justify-center font-extrabold text-xs">
-              {userSession?.avatar ? (
-                <img src={userSession.avatar} alt={displayName} className="w-full h-full object-cover" />
+              {userProfile?.avatar ? (
+                <img src={userProfile.avatar} alt={displayName} className="w-full h-full object-cover" />
               ) : (
                 initials
               )}

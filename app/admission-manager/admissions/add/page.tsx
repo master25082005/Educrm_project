@@ -140,7 +140,6 @@ export default function AddAdmissionPage() {
   const [country, setCountry] = useState("");
   const [address, setAddress] = useState("");
   const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [profileImagePreview, setProfileImagePreview] = useState<string | null>(null);
   const [profileImage, setProfileImage] = useState<File | null>(null);
@@ -166,7 +165,6 @@ export default function AddAdmissionPage() {
   const districtRef = useRef<HTMLDivElement>(null);
   const genderRef = useRef<HTMLDivElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
-  const confirmPasswordRef = useRef<HTMLInputElement>(null);
   const addressRef = useRef<HTMLTextAreaElement>(null);
   const admissionDateRef = useRef<HTMLInputElement>(null);
 
@@ -332,7 +330,6 @@ export default function AddAdmissionPage() {
     const trimmedAddress = address.trim();
     if (!trimmedAddress || trimmedAddress.length > 100) return false;
     if (!password || password.length < 8) return false;
-    if (!confirmPassword || password !== confirmPassword) return false;
     if (duplicateErrors.phone || duplicateErrors.email) return false;
     return true;
   };
@@ -402,7 +399,7 @@ export default function AddAdmissionPage() {
     if (!pincode) {
       errors.pincode = "Pincode is required.";
     } else if (!/^\d{6}$/.test(pincode)) {
-      errors.pincode = "Pincode must be exactly 6 digits.";
+      errors.pincode = "Enter a valid 6-digit pincode.";
     }
 
     // Location
@@ -428,12 +425,6 @@ export default function AddAdmissionPage() {
       errors.password = "Password is required.";
     } else if (password.length < 8) {
       errors.password = "Password must be at least 8 characters.";
-    }
-
-    if (!confirmPassword) {
-      errors.confirmPassword = "Confirm Password is required.";
-    } else if (password !== confirmPassword) {
-      errors.confirmPassword = "Passwords do not match.";
     }
 
     setFormErrors(errors);
@@ -473,9 +464,6 @@ export default function AddAdmissionPage() {
         } else if (errors.password) {
           passwordRef.current?.focus();
           passwordRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-        } else if (errors.confirmPassword) {
-          confirmPasswordRef.current?.focus();
-          confirmPasswordRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
         }
       }, 100);
 
@@ -999,13 +987,13 @@ export default function AddAdmissionPage() {
                   <input
                     ref={pincodeRef}
                     type="text"
-                    placeholder="Pincode"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    placeholder="6-digit pincode"
                     value={pincode}
-                    maxLength={country === "India" ? 6 : undefined}
+                    maxLength={6}
                     onChange={(e) => {
-                      const sanitized = country === "India"
-                        ? e.target.value.replace(/\D/g, "").slice(0, 6)
-                        : e.target.value;
+                      const sanitized = e.target.value.replace(/\D/g, "").slice(0, 6);
                       setPincode(sanitized);
                       if (formErrors.pincode) {
                         setFormErrors(prev => { const copy = { ...prev }; delete copy.pincode; return copy; });
@@ -1135,67 +1123,39 @@ export default function AddAdmissionPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-[13px] font-semibold text-slate-700">Create Password <span className="text-rose-500">*</span></label>
-                  <div className="relative">
-                    <input
-                      ref={passwordRef}
-                      type={showPassword ? "text" : "password"}
-                      required
-                      placeholder="Min. 8 characters"
-                      value={password}
-                      onChange={(e) => {
-                        setPassword(e.target.value);
-                        if (formErrors.password) {
-                          setFormErrors(prev => { const copy = { ...prev }; delete copy.password; return copy; });
-                        }
-                      }}
-                      className={cn(
-                        "w-full h-[42px] bg-white border rounded-xl pl-3.5 pr-10 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 transition-colors font-semibold",
-                        formErrors.password
-                          ? "border-rose-500 focus:ring-rose-500/20 focus:border-rose-500"
-                          : "border-slate-200 focus:ring-[#613AF5]/20 focus:border-[#613AF5]"
-                      )}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-                    >
-                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                  {formErrors.password && (
-                    <span className="text-rose-500 text-[10px] block mt-1 font-bold">{formErrors.password}</span>
-                  )}
-                </div>
-
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-[13px] font-semibold text-slate-700">Confirm Password <span className="text-rose-500">*</span></label>
+              <div className="flex flex-col gap-1.5">
+                <label className="text-[13px] font-semibold text-slate-700">Create Password <span className="text-rose-500">*</span></label>
+                <div className="relative">
                   <input
-                    ref={confirmPasswordRef}
-                    type="password"
+                    ref={passwordRef}
+                    type={showPassword ? "text" : "password"}
                     required
-                    placeholder="Confirm password"
-                    value={confirmPassword}
+                    placeholder="Min. 8 characters"
+                    value={password}
                     onChange={(e) => {
-                      setConfirmPassword(e.target.value);
-                      if (formErrors.confirmPassword) {
-                        setFormErrors(prev => { const copy = { ...prev }; delete copy.confirmPassword; return copy; });
+                      setPassword(e.target.value);
+                      if (formErrors.password) {
+                        setFormErrors(prev => { const copy = { ...prev }; delete copy.password; return copy; });
                       }
                     }}
                     className={cn(
-                      "w-full h-[42px] bg-white border rounded-xl px-3.5 text-[14px] text-slate-800 focus:outline-none transition-colors",
-                      formErrors.confirmPassword
+                      "w-full h-[42px] bg-white border rounded-xl pl-3.5 pr-10 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 transition-colors font-semibold",
+                      formErrors.password
                         ? "border-rose-500 focus:ring-rose-500/20 focus:border-rose-500"
                         : "border-slate-200 focus:ring-[#613AF5]/20 focus:border-[#613AF5]"
                     )}
                   />
-                  {formErrors.confirmPassword && (
-                    <span className="text-rose-505 text-[11px] block mt-0.5 font-bold">{formErrors.confirmPassword}</span>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
                 </div>
+                {formErrors.password && (
+                  <span className="text-rose-500 text-[10px] block mt-1 font-bold">{formErrors.password}</span>
+                )}
               </div>
 
               <div className="flex justify-end gap-3 pt-5 border-t border-slate-100 mt-6">

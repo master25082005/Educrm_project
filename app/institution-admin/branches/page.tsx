@@ -13,11 +13,13 @@ import {
   MapPin
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
+import { useRealtimePresenceMap } from "@/lib/hooks/useRealtimePresenceMap";
 
 export default function BranchesPage() {
   const [branches, setBranches] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
+  const { isUserOnline } = useRealtimePresenceMap();
 
   const [selectedBranch, setSelectedBranch] = useState<any | null>(null);
   const [isViewModalOpen, setIsViewModalOpen] = useState(false);
@@ -73,14 +75,35 @@ export default function BranchesPage() {
     };
   }, []);
 
-  const handleDeleteBranch = async (e: React.MouseEvent, id: string | number) => {
+  const [deleteConfirmBranch, setDeleteConfirmBranch] = useState<any | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+
+  const handlePromptDeleteBranch = (e: React.MouseEvent, b: any) => {
     e.stopPropagation();
-    if (!confirm("Are you sure you want to delete this campus / branch?")) return;
+    setDeleteConfirmBranch(b);
+    setDeleteError("");
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteConfirmBranch) return;
     try {
-      await supabase.from("branches").delete().eq("id", id);
+      setDeleting(true);
+      setDeleteError("");
+      const { error } = await supabase.from("branches").delete().eq("id", deleteConfirmBranch.id);
+      if (error) {
+        console.error("Delete branch error:", error);
+        setDeleteError(error.message || "Failed to delete branch due to foreign key or database constraint.");
+        setDeleting(false);
+        return;
+      }
+      setDeleteConfirmBranch(null);
       fetchBranches();
-    } catch (e) {
-      console.error("Delete branch error:", e);
+    } catch (e: any) {
+      console.error("Delete branch exception:", e);
+      setDeleteError(e?.message || "An error occurred while deleting the branch.");
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -102,7 +125,7 @@ export default function BranchesPage() {
     );
   });
 
-  const activeCount = branches.filter(b => b.status === "Active" || !b.status).length;
+  const activeCount = branches.filter(b => isUserOnline(b.manager_user_id)).length;
 
   return (
     <div className="space-y-5 text-slate-800 font-sans text-xs">
@@ -208,13 +231,19 @@ export default function BranchesPage() {
                       {b.head_name || b.contact_person || b.manager || "Branch Manager"}
                     </td>
                     <td className="py-2.5 px-4">
-                      <span className="px-2 py-0.5 rounded-md font-bold text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200">
-                        {b.status || "Active"}
-                      </span>
+                      {isUserOnline(b.manager_user_id) ? (
+                        <span className="px-2 py-0.5 rounded-md font-bold text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          Active
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-md font-bold text-[10px] bg-slate-100 text-slate-600 border border-slate-200">
+                          Inactive
+                        </span>
+                      )}
                     </td>
                     <td className="py-2.5 px-4 text-right">
                       <button
-                        onClick={(e) => handleDeleteBranch(e, b.id)}
+                        onClick={(e) => handlePromptDeleteBranch(e, b)}
                         className="p-1.5 hover:bg-rose-50 rounded-md text-rose-600 transition cursor-pointer"
                         title="Delete Branch"
                       >
@@ -246,6 +275,45 @@ export default function BranchesPage() {
             { label: "Address Location", value: selectedBranch.address || selectedBranch.location || "N/A" },
           ]}
         />
+      )}
+
+      {/* Delete Confirmation Modal */}
+      {deleteConfirmBranch && (
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-sm w-full shadow-2xl overflow-hidden p-5 space-y-4 animate-in fade-in zoom-in duration-150">
+            <div>
+              <h3 className="text-base font-extrabold text-slate-900">Delete Branch?</h3>
+              <p className="text-xs text-slate-500 font-medium mt-1">
+                Are you sure you want to delete <span className="font-bold text-slate-900">&quot;{deleteConfirmBranch.name}&quot;</span>? This action cannot be undone.
+              </p>
+            </div>
+
+            {deleteError && (
+              <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-700 font-semibold text-[11px]">
+                {deleteError}
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setDeleteConfirmBranch(null)}
+                disabled={deleting}
+                className="px-3.5 py-1.5 border border-slate-200 rounded-lg text-xs font-bold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDelete}
+                disabled={deleting}
+                className="px-4 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold shadow-xs transition disabled:opacity-50 cursor-pointer flex items-center gap-1.5"
+              >
+                {deleting ? "Deleting..." : "Delete"}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

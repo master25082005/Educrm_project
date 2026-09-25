@@ -33,7 +33,21 @@ export default function AddBranchPage() {
     const { name, value } = e.target;
     // Guard: Prevent editing of auto-generated branch code
     if (name === "code") return;
+    if (name === "phone") {
+      const digitsOnly = value.replace(/\D/g, "").slice(0, 10);
+      setFormData(prev => ({ ...prev, phone: digitsOnly }));
+      if (errorMsg) setErrorMsg("");
+      return;
+    }
     setFormData(prev => ({ ...prev, [name]: value }));
+    if (errorMsg) setErrorMsg("");
+  };
+
+  const handlePhonePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    e.preventDefault();
+    const pastedText = e.clipboardData.getData("text");
+    const digitsOnly = pastedText.replace(/\D/g, "").slice(0, 10);
+    setFormData(prev => ({ ...prev, phone: digitsOnly }));
     if (errorMsg) setErrorMsg("");
   };
 
@@ -44,6 +58,11 @@ export default function AddBranchPage() {
 
     if (!formData.name.trim()) {
       setErrorMsg("Please enter Campus / Branch Name.");
+      return;
+    }
+
+    if (formData.phone.trim() && formData.phone.replace(/\D/g, "").length !== 10) {
+      setErrorMsg("Phone number must be exactly 10 numeric digits.");
       return;
     }
 
@@ -113,21 +132,21 @@ export default function AddBranchPage() {
 
       {/* Error & Success Banners */}
       {errorMsg && (
-        <div className="bg-rose-50 border border-rose-200 text-rose-800 p-3.5 rounded-xl flex items-start gap-2.5 max-w-2xl font-semibold text-xs animate-in fade-in">
+        <div className="bg-rose-50 border border-rose-200 text-rose-800 p-3.5 rounded-xl flex items-start gap-2.5 max-w-2xl mx-auto font-semibold text-xs animate-in fade-in">
           <AlertCircle className="w-4 h-4 text-rose-600 flex-shrink-0 mt-0.5" />
           <span>{errorMsg}</span>
         </div>
       )}
 
       {successMsg && (
-        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 p-3.5 rounded-xl flex items-start gap-2.5 max-w-2xl font-semibold text-xs animate-in fade-in">
+        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 p-3.5 rounded-xl flex items-start gap-2.5 max-w-2xl mx-auto font-semibold text-xs animate-in fade-in">
           <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0 mt-0.5" />
           <span>{successMsg}</span>
         </div>
       )}
 
-      {/* Main Form Container */}
-      <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs space-y-6 max-w-2xl">
+      {/* Main Form Container - Centered horizontally */}
+      <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs space-y-6 max-w-2xl mx-auto">
         
         {/* SECTION 1: BRANCH DETAILS */}
         <div className="space-y-4">
@@ -172,11 +191,14 @@ export default function AddBranchPage() {
               <input
                 type="text"
                 name="phone"
+                maxLength={10}
                 value={formData.phone}
                 onChange={handleInputChange}
-                placeholder="Enter branch contact number"
-                className="w-full px-3 py-2 border border-slate-200 rounded-lg font-medium focus:outline-none focus:border-indigo-500 max-w-md"
+                onPaste={handlePhonePaste}
+                placeholder="Enter 10-digit phone number"
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg font-medium focus:outline-none focus:border-indigo-500 max-w-md font-mono"
               />
+              <p className="text-[11px] text-slate-400 font-medium mt-1">Must contain exactly 10 numeric digits</p>
             </div>
           </div>
 

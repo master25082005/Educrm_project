@@ -77,14 +77,6 @@ interface Batch {
   status: "Active" | "Upcoming" | "Completed";
 }
 
-const AVAILABLE_TRAINERS = [
-  "Priya Mehta",
-  "Kavita Joshi",
-  "Ronish Trainer",
-  "Donia Patel",
-  "Anjali Verma"
-];
-
 const AVAILABLE_COURSES = [
   "Full Stack Web Development",
   "Data Science & AI",
@@ -221,7 +213,11 @@ export default function AdmissionManagerBatchesPage() {
   const [formName, setFormName] = useState("");
   const [formCode, setFormCode] = useState("");
   const [formCourse, setFormCourse] = useState(AVAILABLE_COURSES[0]);
-  const [formTrainer, setFormTrainer] = useState(AVAILABLE_TRAINERS[0]);
+  const [formTrainer, setFormTrainer] = useState("");
+  const [formTrainerId, setFormTrainerId] = useState("");
+  const [trainersList, setTrainersList] = useState<{ id: string; name: string }[]>([]);
+  const [loadingTrainers, setLoadingTrainers] = useState<boolean>(true);
+  const [trainersError, setTrainersError] = useState<string | null>(null);
   const [formBranch, setFormBranch] = useState("New Delhi Branch");
   const [formStartDate, setFormStartDate] = useState("");
   const [formEndDate, setFormEndDate] = useState("");
@@ -287,8 +283,50 @@ export default function AdmissionManagerBatchesPage() {
     }
   };
 
+  const fetchTrainers = async () => {
+    try {
+      setLoadingTrainers(true);
+      setTrainersError(null);
+
+      const { data: { user } } = await supabase.auth.getUser();
+      let userInstId: number | null = null;
+      if (user) {
+        const { data: profile } = await supabase
+          .from("users")
+          .select("institute_id")
+          .eq("id", user.id)
+          .single();
+        if (profile?.institute_id) userInstId = profile.institute_id;
+      }
+
+      let query = supabase
+        .from("users")
+        .select("id, name, email, role, institute_id")
+        .eq("role", "Trainer");
+
+      if (userInstId) {
+        query = query.or(`institute_id.eq.${userInstId},institute_id.is.null`);
+      }
+
+      const { data, error } = await query;
+      if (error) {
+        console.error("Error fetching trainers:", error);
+        setTrainersError("Unable to load trainers");
+      } else if (data) {
+        const mapped = data.map(t => ({ id: t.id, name: t.name || t.email || "Trainer" }));
+        setTrainersList(mapped);
+      }
+    } catch (err) {
+      console.error("fetchTrainers exception:", err);
+      setTrainersError("Unable to load trainers");
+    } finally {
+      setLoadingTrainers(false);
+    }
+  };
+
   useEffect(() => {
     fetchBatches();
+    fetchTrainers();
     const channel = supabase
       .channel("adm-batches-ch")
       .on("postgres_changes", { event: "*", schema: "public", table: "batches" }, () => fetchBatches())
@@ -303,7 +341,8 @@ export default function AdmissionManagerBatchesPage() {
     setFormName("");
     setFormCode(`BTC-${Math.floor(100 + Math.random() * 900)}`);
     setFormCourse(AVAILABLE_COURSES[0]);
-    setFormTrainer(AVAILABLE_TRAINERS[0]);
+    setFormTrainer(trainersList.length > 0 ? trainersList[0].name : "");
+    setFormTrainerId(trainersList.length > 0 ? trainersList[0].id : "");
     setFormBranch("New Delhi Branch");
     setFormStartDate(new Date().toISOString().split("T")[0]);
     setFormEndDate("");
@@ -376,11 +415,14 @@ export default function AdmissionManagerBatchesPage() {
 
     const finalTiming = `${formatTimeTo12Hour(formTimingStart)} - ${formatTimeTo12Hour(formTimingEnd)}`;
 
-    const payload = {
+    const selectedTrainerObj = trainersList.find(t => t.name === formTrainer || t.id === formTrainerId);
+
+    const payload: any = {
       title: formName.trim(),
       code: formCode.trim(),
       course: formCourse,
-      instructor_name: formTrainer,
+      instructor_name: selectedTrainerObj ? selectedTrainerObj.name : formTrainer,
+      instructor_id: selectedTrainerObj ? selectedTrainerObj.id : (formTrainerId || null),
       start_date: formStartDate,
       end_date: formEndDate,
       max_seats: parseInt(formMaxSeats) || 30,
@@ -742,12 +784,16 @@ export default function AdmissionManagerBatchesPage() {
               <div className="grid grid-cols-2 gap-4">
                 <CustomSelect
                   label="Assign Trainer"
-                  value={formTrainer}
-                  options={AVAILABLE_TRAINERS}
+                  value={loadingTrainers ? "Loading trainers..." : trainersError ? "Unable to load trainers" : trainersList.length === 0 ? "No trainers available" : (formTrainer || "Select Trainer")}
+                  options={trainersList.length === 0 ? [] : trainersList.map(t => t.name)}
                   isOpen={openDropdown === "trainer"}
                   onToggle={() => setOpenDropdown(openDropdown === "trainer" ? null : "trainer")}
                   onClose={() => setOpenDropdown(null)}
-                  onChange={(val) => setFormTrainer(val)}
+                  onChange={(val) => {
+                    setFormTrainer(val);
+                    const sel = trainersList.find(t => t.name === val);
+                    if (sel) setFormTrainerId(sel.id);
+                  }}
                   required
                 />
                 <CustomSelect

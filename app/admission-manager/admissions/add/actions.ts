@@ -100,6 +100,13 @@ export async function createStudentAdmissionAction(
       };
     }
 
+    if (!input.pincode || !/^\d{6}$/.test(input.pincode.trim())) {
+      return {
+        success: false,
+        message: "Enter a valid 6-digit pincode.",
+      };
+    }
+
     // 2. Check duplicate email in auth.users
     const { data: usersList } = await admin.auth.admin.listUsers({ perPage: 1000 });
     const existingAuthUser = usersList?.users?.find(

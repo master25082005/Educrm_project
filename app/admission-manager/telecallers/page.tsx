@@ -11,7 +11,7 @@ import { supabase } from "@/lib/supabaseClient";
 import { Download, Upload } from "lucide-react";
 import { jsPDF } from "jspdf";
 import EduSelect from "@/components/ui/EduSelect";
-import TelecallerMonitoringDrawer from "@/components/admission-manager/TelecallerMonitoringDrawer";
+import DetailsModal, { DetailField } from "@/components/ui/DetailsModal";
 import {
   getAdmissionManagerTelecallers,
   getNextTelecallerEmployeeId,
@@ -140,8 +140,9 @@ function TelecallersContent() {
   } | null>(null);
   const [liveDataLoading, setLiveDataLoading] = useState(true);
   const [dateRange, setDateRange] = useState<{ from: string; to: string } | undefined>(undefined);
-  // Separate state for the live drawer (replaces old viewDetails modal for monitoring)
-  const [monitoringTarget, setMonitoringTarget] = useState<any>(null);
+  // Compact View Details Modal state
+  const [selectedViewTelecaller, setSelectedViewTelecaller] = useState<any | null>(null);
+  const [isViewModalOpen, setIsViewModalOpen] = useState(false);
 
   const telecallerFields: FieldDefinition[] = [
     { key: "name", label: "Telecaller Name", required: true },
@@ -524,11 +525,9 @@ function TelecallersContent() {
   const [formConversionTarget, setFormConversionTarget] = useState("");
   const [formLoginEmail, setFormLoginEmail] = useState("");
   const [formPassword, setFormPassword] = useState("");
-  const [formConfirmPassword, setFormConfirmPassword] = useState("");
   const [formSendCredentials, setFormSendCredentials] = useState(true);
   const [formStatus, setFormStatus] = useState<"Active" | "Inactive">("Active");
   const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   // Multi-step form states
   const [formStep, setFormStep] = useState(1);
@@ -552,7 +551,6 @@ function TelecallersContent() {
   const connectTargetRef = useRef<HTMLInputElement>(null);
   const loginEmailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
-  const confirmPasswordRef = useRef<HTMLInputElement>(null);
 
   // Popup & Toast states
   const [viewDetails, setViewDetails] = useState<Telecaller | null>(null);
@@ -716,12 +714,6 @@ function TelecallersContent() {
       } else if (formPassword.length < 6) {
         errors.password = "Password must be at least 6 characters long.";
       }
-
-      if (!formConfirmPassword) {
-        errors.confirmPassword = "Confirm password is required.";
-      } else if (formPassword !== formConfirmPassword) {
-        errors.confirmPassword = "Passwords do not match.";
-      }
     }
 
     setFormErrors(errors);
@@ -762,9 +754,6 @@ function TelecallersContent() {
       } else if (errors.password && passwordRef.current) {
         passwordRef.current.focus();
         passwordRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
-      } else if (errors.confirmPassword && confirmPasswordRef.current) {
-        confirmPasswordRef.current.focus();
-        confirmPasswordRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
       }
     }
   };
@@ -976,7 +965,6 @@ function TelecallersContent() {
       ? caller.avatar.substring(4)
       : "••••••••";
     setFormPassword(storedPwd);
-    setFormConfirmPassword(storedPwd);
     setFormSendCredentials(true);
     setFormStatus(caller.status === "Inactive" ? "Inactive" : "Active");
     setViewMode("add");
@@ -1020,7 +1008,6 @@ function TelecallersContent() {
     setFormConversionTarget("");
     setFormLoginEmail("");
     setFormPassword("");
-    setFormConfirmPassword("");
     setFormSendCredentials(true);
     setFormStatus("Active");
   };
@@ -1207,40 +1194,7 @@ function TelecallersContent() {
                     paginatedTelecallers.map((item) => (
                       <tr 
                         key={item.id}
-                        onClick={() => {
-                          // Resolve live telecaller entry for monitoring drawer
-                          const liveEntry = liveData?.telecallers?.find((t: any) => t.email?.toLowerCase() === item.email?.toLowerCase());
-                          if (liveEntry) {
-                            setMonitoringTarget(liveEntry);
-                          } else {
-                            // Fallback: convert old telecaller record shape to live shape
-                            setMonitoringTarget({
-                              id: item.email,
-                              name: item.name,
-                              email: item.email,
-                              avatar: item.avatar,
-                              status: item.status,
-                              zone: item.zone,
-                              team: item.team,
-                              designation: item.designation || "Telecaller",
-                              employee_id: item.employee_id || "-",
-                              reporting_manager: item.reporting_manager || "-",
-                              work_location: item.work_location || "-",
-                              doj: item.doj || "-",
-                              dob: item.dob || "-",
-                              gender: item.gender || "-",
-                              notes: item.notes || "",
-                              assignedLeads: item.leads || 0,
-                              calls: item.callsThisWeek || 0,
-                              connectedCalls: item.connectedCalls || 0,
-                              pendingFollowUps: 0,
-                              conversions: 0,
-                              conversionRate: item.conversionRate || 0,
-                              workload: (item.leads || 0) > 15 ? "High" : (item.leads || 0) > 5 ? "Medium" : "Low",
-                            });
-                          }
-                        }}
-                        className="hover:bg-[#F8FAFC] text-slate-655 transition-colors duration-150 text-[12px] cursor-pointer"
+                        className="hover:bg-[#F8FAFC] text-slate-655 transition-colors duration-150 text-[12px]"
                       >
                         <td className="py-3 px-4">
                           <div className="flex items-center gap-3">
@@ -1901,9 +1855,7 @@ function TelecallersContent() {
                         <span className="text-rose-500 text-[10px] block mt-1 font-bold">{formErrors.loginEmail}</span>
                       )}
                     </div>
-                  </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                     <div className="flex flex-col gap-1.5 relative">
                       <label className="text-[13px] font-semibold text-slate-700">Password <span className="text-rose-500">*</span></label>
                       <div className="relative">
@@ -1935,40 +1887,6 @@ function TelecallersContent() {
                       </div>
                       {formErrors.password && (
                         <span className="text-rose-500 text-[10px] block mt-1 font-bold">{formErrors.password}</span>
-                      )}
-                    </div>
-
-                    <div className="flex flex-col gap-1.5 relative">
-                      <label className="text-[13px] font-semibold text-slate-700">Confirm Password <span className="text-rose-500">*</span></label>
-                      <div className="relative">
-                        <input
-                          ref={confirmPasswordRef}
-                          type={showConfirmPassword ? "text" : "password"}
-                          placeholder="Re-enter password"
-                          value={formConfirmPassword}
-                          onChange={(e) => {
-                            setFormConfirmPassword(e.target.value);
-                            if (formErrors.confirmPassword) {
-                              setFormErrors(prev => { const copy = { ...prev }; delete copy.confirmPassword; return copy; });
-                            }
-                          }}
-                          className={cn(
-                            "w-full h-[42px] bg-white border rounded-xl pl-3.5 pr-10 text-[14px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 transition-colors",
-                            formErrors.confirmPassword || (formConfirmPassword && formPassword !== formConfirmPassword)
-                              ? "border-rose-500 focus:ring-rose-500/20 focus:border-rose-500"
-                              : "border-slate-200 focus:ring-[#613AF5]/20 focus:border-[#613AF5]"
-                          )}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                          className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-655"
-                        >
-                          {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                        </button>
-                      </div>
-                      {formErrors.confirmPassword && (
-                        <span className="text-rose-500 text-[10px] block mt-1 font-bold">{formErrors.confirmPassword}</span>
                       )}
                     </div>
                   </div>
@@ -2199,15 +2117,30 @@ function TelecallersContent() {
         onImport={handleImportTelecallers}
       />
 
-      {/* Monitoring Drawer - replaces old basic viewDetails modal */}
-      {monitoringTarget && (
-        <TelecallerMonitoringDrawer
-          telecaller={monitoringTarget}
-          allTelecallers={(liveData?.telecallers || []).map((t: any) => ({ id: t.id, name: t.name }))}
-          dateRange={dateRange}
-          onClose={() => setMonitoringTarget(null)}
-          onToast={addToast}
-          onReassigned={() => loadLiveData(dateRange)}
+      {/* Compact Read-Only View Details Modal */}
+      {selectedViewTelecaller && (
+        <DetailsModal
+          isOpen={isViewModalOpen}
+          onClose={() => {
+            setIsViewModalOpen(false);
+            setSelectedViewTelecaller(null);
+          }}
+          title="Telecaller Profile"
+          subtitle={`Employee ID: ${selectedViewTelecaller.employee_id || selectedViewTelecaller.id}`}
+          badge={{
+            text: selectedViewTelecaller.status || "Active",
+            variant: selectedViewTelecaller.status === "Active" ? "success" : "default"
+          }}
+          fields={[
+            { label: "Full Name", value: selectedViewTelecaller.name },
+            { label: "Email", value: selectedViewTelecaller.email },
+            { label: "Phone", value: selectedViewTelecaller.phone },
+            { label: "Employee ID", value: selectedViewTelecaller.employee_id || selectedViewTelecaller.id },
+            { label: "Role", value: selectedViewTelecaller.designation || "Telecaller" },
+            { label: "Status", value: selectedViewTelecaller.status || "Active" },
+            { label: "Date of Joining", value: selectedViewTelecaller.doj && selectedViewTelecaller.doj !== "-" ? new Date(selectedViewTelecaller.doj).toLocaleDateString() : undefined },
+            { label: "Branch / Location", value: selectedViewTelecaller.work_location && selectedViewTelecaller.work_location !== "-" ? selectedViewTelecaller.work_location : selectedViewTelecaller.zone },
+          ].filter(f => f.value !== undefined && f.value !== null && f.value !== "" && f.value !== "-")}
         />
       )}
 
@@ -2231,39 +2164,12 @@ function TelecallersContent() {
               return (
                 <>
                   <button 
-                     onClick={() => {
-                       const liveEntry = liveData?.telecallers?.find((t: any) => t.email?.toLowerCase() === item.email?.toLowerCase());
-                       if (liveEntry) {
-                         setMonitoringTarget(liveEntry);
-                       } else {
-                         setMonitoringTarget({
-                           id: item.email,
-                           name: item.name,
-                           email: item.email,
-                           avatar: item.avatar,
-                           status: item.status,
-                           zone: item.zone,
-                           team: item.team,
-                           designation: item.designation || "Telecaller",
-                           employee_id: item.employee_id || "-",
-                           reporting_manager: item.reporting_manager || "-",
-                           work_location: item.work_location || "-",
-                           doj: item.doj || "-",
-                           dob: item.dob || "-",
-                           gender: item.gender || "-",
-                           notes: item.notes || "",
-                           assignedLeads: item.leads || 0,
-                           calls: item.callsThisWeek || 0,
-                           connectedCalls: item.connectedCalls || 0,
-                           pendingFollowUps: 0,
-                           conversions: 0,
-                           conversionRate: item.conversionRate || 0,
-                           workload: (item.leads || 0) > 15 ? "High" : (item.leads || 0) > 5 ? "Medium" : "Low",
-                         });
-                       }
-                       setActiveDropdownId(null);
-                       setDropdownCoords(null);
-                     }}
+                    onClick={() => {
+                      setSelectedViewTelecaller(item);
+                      setIsViewModalOpen(true);
+                      setActiveDropdownId(null);
+                      setDropdownCoords(null);
+                    }}
                     className="w-full flex items-center gap-2 px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 rounded-lg cursor-pointer font-semibold text-[12px] transition-colors"
                   >
                     <Eye className="w-4 h-4 text-slate-400" /> View Details

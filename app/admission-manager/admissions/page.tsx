@@ -373,10 +373,24 @@ export default function AdmissionsPage() {
   const fetchStudents = async () => {
     try {
       setLoading(true);
-      const { data, error } = await supabase
-        .from("students")
-        .select("*")
-        .order("created_at", { ascending: false });
+
+      const { data: { user } } = await supabase.auth.getUser();
+      let userInstId: number | null = null;
+      if (user) {
+        const { data: profile } = await supabase
+          .from("users")
+          .select("institute_id")
+          .eq("id", user.id)
+          .single();
+        if (profile?.institute_id) userInstId = profile.institute_id;
+      }
+
+      let query = supabase.from("students").select("*").order("created_at", { ascending: false });
+      if (userInstId) {
+        query = query.or(`institute_id.eq.${userInstId},institute_id.is.null`);
+      }
+
+      const { data, error } = await query;
       if (error) throw error;
       if (data) {
         const mapped: Student[] = data.map((row: any) => {
@@ -385,6 +399,21 @@ export default function AdmissionsPage() {
             const match = row.notes.match(/Trainer:\s*([^;,\n|]+)/);
             if (match) trainerName = match[1].trim();
           }
+
+          let resolvedStatus: "Active" | "Inactive" = "Active";
+          if (row.status === "Active" || row.status === "Inactive") {
+            resolvedStatus = row.status;
+          } else if (row.joining_date) {
+            const cleanDate = String(row.joining_date).split("T")[0];
+            const [y, m, d] = cleanDate.split("-").map(Number);
+            if (y && m && d) {
+              const jDate = new Date(y, m - 1, d);
+              const today = new Date();
+              today.setHours(0, 0, 0, 0);
+              resolvedStatus = jDate > today ? "Inactive" : "Active";
+            }
+          }
+
           return {
             id: row.id,
             name: row.name || "",
@@ -394,7 +423,7 @@ export default function AdmissionsPage() {
             course: row.course || "",
             batch: row.batch || "",
             trainer: trainerName,
-            status: (row.status as "Active" | "Inactive") || "Active",
+            status: resolvedStatus,
             avatarUrl: row.avatar_url || null,
             admissionDate: row.admission_date || "",
             dob: row.dob || "",

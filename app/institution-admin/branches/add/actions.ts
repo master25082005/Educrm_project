@@ -46,8 +46,15 @@ export async function createBranchAndManagerAction(
 
     // 3. Clean and validate inputs
     const cleanBranchName = (input.name || "").trim();
-    const cleanBranchPhone = (input.phone || "").trim();
+    const cleanBranchPhone = (input.phone || "").replace(/\D/g, "");
     const cleanBranchAddress = (input.address || "").trim();
+
+    if (cleanBranchPhone && cleanBranchPhone.length !== 10) {
+      return {
+        success: false,
+        message: "Phone number must be exactly 10 numeric digits.",
+      };
+    }
 
     const cleanManagerName = (input.managerName || "").trim();
     const cleanManagerEmail = (input.managerEmail || "").trim().toLowerCase();

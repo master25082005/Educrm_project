@@ -14,12 +14,15 @@ import {
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import DetailsModal, { DetailField } from "@/components/ui/DetailsModal";
+import { useRealtimePresenceMap } from "@/lib/hooks/useRealtimePresenceMap";
 
 export default function StudentsManagementPage() {
   const [students, setStudents] = useState<any[]>([]);
+  const [usersMap, setUsersMap] = useState<Record<string, string>>({}); // email -> user_id
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
+  const { isUserOnline } = useRealtimePresenceMap();
 
   const [selectedStudent, setSelectedStudent] = useState<any | null>(null);
   const [isViewModalOpen, setIsViewModalOpen] = useState(false);
@@ -40,6 +43,21 @@ export default function StudentsManagementPage() {
       }
 
       const { data, error } = await query;
+
+      // Fetch public.users for student role to map email/id to presence
+      const { data: studentUsers } = await supabase
+        .from("users")
+        .select("id, email")
+        .eq("role", "Student");
+
+      if (studentUsers) {
+        const uMap: Record<string, string> = {};
+        studentUsers.forEach((u) => {
+          if (u.email) uMap[u.email.toLowerCase()] = u.id;
+          if (u.id) uMap[u.id] = u.id;
+        });
+        setUsersMap(uMap);
+      }
 
       if (error) {
         console.warn("Supabase fetch error for students:", error);
@@ -265,9 +283,15 @@ export default function StudentsManagementPage() {
                       {s.phone || s.email || "N/A"}
                     </td>
                     <td className="py-2.5 px-4">
-                      <span className="px-2 py-0.5 rounded-md font-bold text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200">
-                        {s.status || "Active"}
-                      </span>
+                      {isUserOnline(s.user_id || usersMap[s.email?.toLowerCase()] || s.id) ? (
+                        <span className="px-2 py-0.5 rounded-md font-bold text-[10px] bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          Active
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-md font-bold text-[10px] bg-slate-100 text-slate-600 border border-slate-200">
+                          Inactive
+                        </span>
+                      )}
                     </td>
                   </tr>
                 ))

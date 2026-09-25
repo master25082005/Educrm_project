@@ -25,32 +25,18 @@ const roleTitles: { [key: string]: string } = {
   college_student: "College Student Dashboard",
 };
 
-const roleUsernames: { [key: string]: { name: string; shortName: string; label: string; initials: string; overviewText: string } } = {
-  super_admin: { name: "Admin User", shortName: "Admin", label: "Super Admin", initials: "AD", overviewText: "platform" },
-  institution_owner: { name: "Indirani", shortName: "Indirani", label: "Institution Owner", initials: "IN", overviewText: "institution" },
-  institution_admin: { name: "Saranya", shortName: "Saranya", label: "Institution Admin", initials: "SA", overviewText: "portal" },
-  branch_manager: { name: "Janani", shortName: "Janani", label: "Branch Manager", initials: "JA", overviewText: "branch" },
-  admission_manager: { name: "Lokesh", shortName: "Lokesh", label: "Admission Manager", initials: "LO", overviewText: "admission" },
-  accountant: { name: "Amit Kumar", shortName: "Amit", label: "Accountant", initials: "AK", overviewText: "financial" },
-  telecaller: { name: "Sarvesha", shortName: "Sarvesha", label: "Telecaller", initials: "SR", overviewText: "calling" },
-  trainer: { name: "Jaya Priya", shortName: "Jaya", label: "Trainer", initials: "JP", overviewText: "class" },
-  staff: { name: "Jaya Priya", shortName: "Jaya", label: "Staff", initials: "JP", overviewText: "portal" },
-  academy_student: { name: "Harini", shortName: "Harini", label: "Academy Student", initials: "HA", overviewText: "learning" },
-  college_student: { name: "Harini", shortName: "Harini", label: "College Student", initials: "HA", overviewText: "academic" },
-};
-
-const roleAvatars: { [key: string]: string } = {
-  super_admin: "https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?w=150",
-  institution_owner: "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150",
-  institution_admin: "https://images.unsplash.com/photo-1580489944761-15a19d654956?w=150",
-  branch_manager: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150",
-  admission_manager: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150",
-  accountant: "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150",
-  telecaller: "https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=150",
-  trainer: "https://images.unsplash.com/photo-1548142813-c348350df52b?w=150",
-  staff: "https://images.unsplash.com/photo-1548142813-c348350df52b?w=150",
-  academy_student: "https://images.unsplash.com/photo-1531746020798-e6953c6e8e04?w=150",
-  college_student: "https://images.unsplash.com/photo-1531746020798-e6953c6e8e04?w=150",
+const roleOverviewLabels: { [key: string]: string } = {
+  super_admin: "platform",
+  institution_owner: "institution",
+  institution_admin: "portal",
+  branch_manager: "branch",
+  admission_manager: "admission",
+  accountant: "financial",
+  telecaller: "calling",
+  trainer: "class",
+  staff: "portal",
+  academy_student: "learning",
+  college_student: "academic",
 };
 
 const MONTH_NAMES = [
@@ -130,6 +116,74 @@ export default function RoleLayout({
     };
   }, []);
 
+  const [currentUserData, setCurrentUserData] = useState<{
+    id?: string;
+    name?: string;
+    email?: string;
+    role?: string;
+    avatarUrl?: string;
+  } | null>(null);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    async function fetchAuthProfile() {
+      try {
+        const { data: { user: authUser } } = await supabase.auth.getUser();
+        if (authUser?.id) {
+          const { data: profile } = await supabase
+            .from("users")
+            .select("id, name, email, role, avatar")
+            .eq("id", authUser.id)
+            .maybeSingle();
+
+          if (isMounted) {
+            setCurrentUserData({
+              id: authUser.id,
+              name: profile?.name || authUser.user_metadata?.name || authUser.email?.split("@")[0] || "User",
+              email: profile?.email || authUser.email || "",
+              role: profile?.role || authUser.user_metadata?.role || "User",
+              avatarUrl: profile?.avatar && (profile.avatar.startsWith("http") || profile.avatar.startsWith("data:")) ? profile.avatar : undefined,
+            });
+
+            // Update user_presence to online
+            await supabase.from("user_presence").upsert(
+              { user_id: authUser.id, status: "online", last_seen: new Date().toISOString() },
+              { onConflict: "user_id" }
+            );
+          }
+        }
+      } catch (err) {
+        console.warn("RoleLayout auth profile error:", err);
+      }
+    }
+
+    fetchAuthProfile();
+
+    const { data: authSub } = supabase.auth.onAuthStateChange(() => {
+      fetchAuthProfile();
+    });
+
+    // Heartbeat online status update every 30 seconds
+    const heartbeatInterval = setInterval(async () => {
+      try {
+        const { data: { user: authUser } } = await supabase.auth.getUser();
+        if (authUser?.id) {
+          await supabase.from("user_presence").upsert(
+            { user_id: authUser.id, status: "online", last_seen: new Date().toISOString() },
+            { onConflict: "user_id" }
+          );
+        }
+      } catch (e) {}
+    }, 30000);
+
+    return () => {
+      isMounted = false;
+      authSub.subscription.unsubscribe();
+      clearInterval(heartbeatInterval);
+    };
+  }, []);
+
   // Client-side fallback authentication check
   useEffect(() => {
     async function checkClientAuth() {
@@ -144,10 +198,10 @@ export default function RoleLayout({
         }
       }
     }
-    if (!userProfile) {
+    if (!userProfile && !currentUserData) {
       checkClientAuth();
     }
-  }, [userProfile, router]);
+  }, [userProfile, currentUserData, router]);
 
   // Lock body scrolling when mobile sidebar is open
   useEffect(() => {
@@ -279,20 +333,24 @@ export default function RoleLayout({
 
   const dashboardTitle = roleTitles[currentRole] || "Dashboard";
   
-  const resolvedName = userProfile?.name || roleUsernames[currentRole]?.name || "User";
-  const resolvedRole = userProfile?.role || roleUsernames[currentRole]?.label || "Dashboard";
+  const resolvedName = currentUserData?.name || userProfile?.name || "User";
+  const resolvedRole = currentUserData?.role || userProfile?.role || currentRole.replace(/_/g, " ").toUpperCase();
 
   const userDetails = {
     name: resolvedName,
-    shortName: userProfile?.name ? userProfile.name.split(" ")[0] : (roleUsernames[currentRole]?.shortName || "User"),
+    shortName: resolvedName.split(" ")[0] || "User",
     label: resolvedRole,
-    initials: userProfile?.name
-      ? userProfile.name.split(" ").filter(Boolean).map(n => n[0]).join("").substring(0, 2).toUpperCase()
-      : (roleUsernames[currentRole]?.initials || "US"),
-    overviewText: roleUsernames[currentRole]?.overviewText || "portal"
+    initials: resolvedName
+      .split(" ")
+      .filter(Boolean)
+      .map(n => n[0])
+      .join("")
+      .substring(0, 2)
+      .toUpperCase() || "U",
+    overviewText: roleOverviewLabels[currentRole] || "portal"
   };
 
-  const avatarUrl = userProfile?.avatarUrl || roleAvatars[currentRole] || "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150";
+  const avatarUrl = currentUserData?.avatarUrl || userProfile?.avatarUrl;
 
 
 
@@ -380,12 +438,16 @@ export default function RoleLayout({
                 onClick={() => setShowUserDropdown((prev) => !prev)}
                 className="flex items-center gap-2 focus:outline-none cursor-pointer rounded-xl p-1 hover:bg-slate-100/80 transition-colors"
               >
-                <div className="w-8 h-8 rounded-full overflow-hidden border border-slate-200 flex-shrink-0 flex items-center justify-center bg-slate-50">
-                  <img
-                    src={avatarUrl}
-                    alt={userDetails.name}
-                    className="w-full h-full object-cover"
-                  />
+                <div className="w-8 h-8 rounded-full overflow-hidden border border-slate-200 flex-shrink-0 flex items-center justify-center bg-indigo-50 text-indigo-700 font-extrabold text-xs">
+                  {avatarUrl ? (
+                    <img
+                      src={avatarUrl}
+                      alt={userDetails.name}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    userDetails.initials
+                  )}
                 </div>
                 <div className="hidden xl:flex flex-col text-left leading-none justify-center">
                   <span className="text-[11px] font-bold text-[#1e1b4b] leading-tight">{userDetails.name}</span>
